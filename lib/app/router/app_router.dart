@@ -1,0 +1,448 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../features/analytics/presentation/screens/analytics_screen.dart';
+import '../../features/authentication/presentation/providers/auth_provider.dart';
+import '../../features/authentication/presentation/screens/login_screen.dart';
+import '../../features/authentication/presentation/screens/signup_screen.dart';
+import '../../features/concepts/presentation/screens/key_concepts_screen.dart';
+import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
+import '../../features/documents/presentation/screens/document_details_screen.dart';
+import '../../features/documents/presentation/screens/document_preview_screen.dart';
+import '../../features/documents/presentation/screens/document_processing_screen.dart';
+import '../../features/documents/presentation/screens/documents_screen.dart';
+import '../../features/documents/presentation/screens/upload_document_screen.dart';
+import '../../features/navigation/presentation/screens/main_shell.dart';
+import '../../features/notifications/presentation/screens/notifications_screen.dart';
+import '../../features/onboarding/presentation/providers/onboarding_provider.dart';
+import '../../features/onboarding/presentation/screens/onboarding_screen.dart';
+import '../../features/onboarding/presentation/screens/splash_screen.dart';
+import '../../features/plagiarism/presentation/screens/plagiarism_screen.dart';
+import '../../features/profile/presentation/screens/profile_screen.dart';
+import '../../features/profile/presentation/screens/profile_type_screen.dart';
+import '../../features/settings/presentation/screens/settings_screen.dart';
+import '../../features/study/presentation/screens/study_screen.dart';
+import '../../features/action_items/presentation/screens/action_items_screen.dart';
+import '../../features/summarizer/domain/models/summary_source.dart';
+import '../../features/summarizer/presentation/screens/generated_summary_screen.dart';
+import '../../features/summarizer/presentation/screens/summary_options_screen.dart';
+import '../../features/summarizer/presentation/screens/summary_workspace_screen.dart';
+import '../../features/tasks/presentation/screens/tasks_screen.dart';
+import '../../features/smart_recall/presentation/screens/smart_recall_dashboard_screen.dart';
+import '../../features/smart_recall/presentation/screens/smart_recall_setup_screen.dart';
+import '../../features/flashcards/presentation/screens/flashcards_screen.dart';
+import '../../features/quiz/presentation/screens/answer_explanation_screen.dart';
+import '../../features/quiz/presentation/screens/mcq_generator_screen.dart';
+import '../../features/quiz/presentation/screens/mcq_practice_screen.dart';
+import '../../features/quiz/presentation/screens/practice_results_screen.dart';
+import '../../features/study_plan/presentation/screens/revision_calendar_screen.dart';
+import '../../features/study_plan/presentation/screens/study_plan_setup_screen.dart';
+import '../../features/study_plan/presentation/screens/daily_study_goals_screen.dart';
+import '../../features/curriculum/presentation/screens/subject_library_screen.dart';
+import '../../features/curriculum/presentation/screens/chapter_explorer_screen.dart';
+import '../../features/curriculum/presentation/screens/topic_explorer_screen.dart';
+import '../../shared/widgets/coming_soon_screen.dart';
+import 'route_names.dart';
+import 'route_paths.dart';
+
+final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
+final shellNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'shell');
+
+class RouterNotifier extends ChangeNotifier {
+  final Ref _ref;
+
+  RouterNotifier(this._ref) {
+    _ref.listen(authNotifierProvider, (_, __) => notifyListeners());
+    _ref.listen(onboardingCompletedProvider, (_, __) => notifyListeners());
+  }
+}
+
+final routerNotifierProvider = Provider<RouterNotifier>((ref) {
+  return RouterNotifier(ref);
+});
+
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final notifier = ref.watch(routerNotifierProvider);
+
+  return GoRouter(
+    navigatorKey: rootNavigatorKey,
+    initialLocation: RoutePaths.splash,
+    refreshListenable: notifier,
+    debugLogDiagnostics: false,
+    redirect: (context, state) {
+      final currentPath = state.uri.path;
+      final onboardingState = ref.read(onboardingCompletedProvider);
+      final authState = ref.read(authNotifierProvider);
+
+      // Wait until initial local storage checks finish
+      if (onboardingState.isLoading || authState.isLoading) {
+        return null;
+      }
+
+      final isOnboardingDone = onboardingState.value ?? false;
+      final user = authState.value;
+      final isAuthenticated = user != null;
+
+      final isAuthPath =
+          currentPath == RoutePaths.login || currentPath == RoutePaths.signup;
+      final isSplashOrOnboarding =
+          currentPath == RoutePaths.splash ||
+          currentPath == RoutePaths.onboarding;
+
+      // 1. First launch -> Onboarding
+      if (!isOnboardingDone) {
+        if (currentPath == RoutePaths.splash ||
+            currentPath == RoutePaths.onboarding) {
+          return null;
+        }
+        return RoutePaths.onboarding;
+      }
+
+      // 2. Unauthenticated user -> Login
+      if (!isAuthenticated) {
+        if (isAuthPath || isSplashOrOnboarding) {
+          return null;
+        }
+        return RoutePaths.login;
+      }
+
+      // 3. Authenticated user on auth/splash screen -> Home Dashboard
+      if (isAuthPath ||
+          isSplashOrOnboarding ||
+          currentPath == RoutePaths.profileType) {
+        return RoutePaths.home;
+      }
+
+      return null;
+    },
+    routes: [
+      // Splash
+      GoRoute(
+        path: RoutePaths.splash,
+        name: RouteNames.splash,
+        builder: (context, state) => const SplashScreen(),
+      ),
+
+      // Onboarding
+      GoRoute(
+        path: RoutePaths.onboarding,
+        name: RouteNames.onboarding,
+        builder: (context, state) => const OnboardingScreen(),
+      ),
+
+      // Auth Routes
+      GoRoute(
+        path: RoutePaths.login,
+        name: RouteNames.login,
+        builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.signup,
+        name: RouteNames.signup,
+        builder: (context, state) => const SignupScreen(),
+      ),
+
+      // Profile Type
+      GoRoute(
+        path: RoutePaths.profileType,
+        name: RouteNames.profileType,
+        builder: (context, state) => const ProfileTypeScreen(),
+      ),
+
+      // Main Stateful Shell with 5 branches
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) {
+          return MainShell(navigationShell: navigationShell);
+        },
+        branches: [
+          // Branch 0: Home
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.home,
+                name: RouteNames.home,
+                builder: (context, state) => const DashboardScreen(),
+              ),
+            ],
+          ),
+
+          // Branch 1: Documents / Library
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.documents,
+                name: RouteNames.documents,
+                builder: (context, state) => const DocumentsScreen(),
+              ),
+            ],
+          ),
+
+          // Branch 2: Study
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.study,
+                name: RouteNames.study,
+                builder: (context, state) => const StudyScreen(),
+              ),
+            ],
+          ),
+
+          // Branch 3: Recall
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.recall,
+                name: RouteNames.recall,
+                builder: (context, state) => const SmartRecallDashboardScreen(),
+              ),
+            ],
+          ),
+
+          // Branch 4: Profile
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.profile,
+                name: RouteNames.profile,
+                builder: (context, state) => const ProfileScreen(),
+              ),
+            ],
+          ),
+        ],
+      ),
+
+      // Sub-screens (Detail & Push Navigation)
+      GoRoute(
+        path: RoutePaths.notifications,
+        name: RouteNames.notifications,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const NotificationsScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.analytics,
+        name: RouteNames.analytics,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const AnalyticsScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.plagiarism,
+        name: RouteNames.plagiarism,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const PlagiarismScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.settings,
+        name: RouteNames.settings,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SettingsScreen(),
+      ),
+
+      // Summary Workspace Route
+      GoRoute(
+        path: RoutePaths.summarize,
+        name: RouteNames.summarize,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SummaryWorkspaceScreen(),
+      ),
+
+      // Screens 10-16 Detail Routes
+      GoRoute(
+        path: RoutePaths.uploadDocument,
+        name: RouteNames.uploadDocument,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const UploadDocumentScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.documentProcessing,
+        name: RouteNames.documentProcessing,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          return DocumentProcessingScreen(documentId: id);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.documentDetails,
+        name: RouteNames.documentDetails,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          return DocumentDetailsScreen(documentId: id);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.documentPreview,
+        name: RouteNames.documentPreview,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          return DocumentPreviewScreen(documentId: id);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.summaryOptions,
+        name: RouteNames.summaryOptions,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          final source = state.extra is SummarySource
+              ? state.extra as SummarySource
+              : null;
+          return SummaryOptionsScreen(documentId: id, initialSource: source);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.generatedSummary,
+        name: RouteNames.generatedSummary,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          final source = state.extra is SummarySource
+              ? state.extra as SummarySource
+              : null;
+          return GeneratedSummaryScreen(documentId: id, initialSource: source);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.actionItems,
+        name: RouteNames.actionItems,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          return ActionItemsScreen(documentId: id);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.keyConcepts,
+        name: RouteNames.keyConcepts,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          return KeyConceptsScreen(documentId: id);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.mcqGenerator,
+        name: RouteNames.mcqGenerator,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          return McqGeneratorScreen(documentId: id);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.mcqPractice,
+        name: RouteNames.mcqPractice,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final sessionId = state.pathParameters['sessionId'] ?? '';
+          return McqPracticeScreen(sessionId: sessionId);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.answerExplanation,
+        name: RouteNames.answerExplanation,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final sessionId = state.pathParameters['sessionId'] ?? '';
+          final qIndex =
+              int.tryParse(state.uri.queryParameters['questionIndex'] ?? '0') ??
+              0;
+          return AnswerExplanationScreen(
+            sessionId: sessionId,
+            questionIndex: qIndex,
+          );
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.flashcards,
+        name: RouteNames.flashcards,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          return FlashcardsScreen(documentId: id);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.practiceResults,
+        name: RouteNames.practiceResults,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final sessionId = state.pathParameters['sessionId'] ?? '';
+          return PracticeResultsScreen(sessionId: sessionId);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.studyPlanSetup,
+        name: RouteNames.studyPlanSetup,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          return StudyPlanSetupScreen(documentId: id);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.revisionCalendar,
+        name: RouteNames.revisionCalendar,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const RevisionCalendarScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.smartRecallSetup,
+        name: RouteNames.smartRecallSetup,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SmartRecallSetupScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.tasks,
+        name: RouteNames.tasks,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const TasksScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.subjects,
+        name: RouteNames.subjects,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SubjectLibraryScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.chapters,
+        name: RouteNames.chapters,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'doc-1';
+          return ChapterExplorerScreen(documentId: id);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.topics,
+        name: RouteNames.topics,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final chapterId = state.pathParameters['chapterId'] ?? 'chap-101';
+          return TopicExplorerScreen(chapterId: chapterId);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.dailyStudyGoals,
+        name: RouteNames.dailyStudyGoals,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const DailyStudyGoalsScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.comingSoon,
+        name: RouteNames.comingSoon,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final title =
+              state.uri.queryParameters['title'] ?? 'Feature Coming Soon';
+          final desc =
+              state.uri.queryParameters['desc'] ??
+              'This feature is part of upcoming phase modules and will be integrated with full AI capabilities.';
+          return ComingSoonScreen(title: title, description: desc);
+        },
+      ),
+    ],
+  );
+});
