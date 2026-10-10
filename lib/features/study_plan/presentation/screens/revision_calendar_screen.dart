@@ -23,308 +23,218 @@ class RevisionCalendarScreen extends ConsumerWidget {
 
     return AppScaffold(
       appBar: AppBar(
-        title: const Text('Revision Calendar'),
+        title: Text('Study Planner', style: AppTypography.titleMedium.copyWith(color: Colors.white, fontWeight: FontWeight.w700)),
+        centerTitle: true,
+        backgroundColor: AppColors.primaryDark,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          onPressed: () {
+            if (context.canPop()) context.pop();
+          },
+        ),
         actions: [
           IconButton(
-            icon: Icon(
-              calendarState.isWeeklyView
-                  ? Icons.calendar_view_month_rounded
-                  : Icons.calendar_view_week_rounded,
-            ),
-            tooltip: calendarState.isWeeklyView
-                ? 'Switch to Month'
-                : 'Switch to Week',
-            onPressed: () => notifier.toggleView(),
+            icon: const Icon(Icons.history_rounded, color: Colors.white),
+            tooltip: 'Review History',
+            onPressed: () {
+              // TODO: Navigate to history
+            },
           ),
         ],
       ),
-      body: eventsAsync.when(
-        loading: () => const Center(
-          child: AppLoading(message: 'Loading revision schedule...'),
-        ),
-        error: (err, _) => Center(child: Text('Error: $err')),
-        data: (allEvents) {
-          // Normalized selected day comparison
-          final selected = calendarState.selectedDate;
+      body: Column(
+        children: [
+          // Header section
+          Container(
+            color: AppColors.primaryDark,
+            padding: const EdgeInsets.only(
+              left: AppSpacing.lg,
+              right: AppSpacing.lg,
+              bottom: AppSpacing.xl,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Upload your material and schedule smart revision.',
+                  style: AppTypography.bodyMedium.copyWith(color: Colors.white70),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                ElevatedButton.icon(
+                  onPressed: () => context.pushNamed(RouteNames.studyPlanSetup),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: AppColors.primaryDark,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.add_rounded),
+                  label: Text(
+                    'Create Study Plan',
+                    style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700, color: AppColors.primaryDark),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          
+          Expanded(
+            child: eventsAsync.when(
+              loading: () => const Center(child: AppLoading(message: 'Loading schedule...')),
+              error: (err, _) => Center(child: Text('Error: $err')),
+              data: (allEvents) {
+                final selected = calendarState.selectedDate;
 
-          final dayEvents = allEvents.where((e) {
-            final dt = e.scheduledDateTime;
-            final isSameDay =
-                dt.year == selected.year &&
-                dt.month == selected.month &&
-                dt.day == selected.day;
+                final dayEvents = allEvents.where((e) {
+                  final dt = e.scheduledDateTime;
+                  return dt.year == selected.year && dt.month == selected.month && dt.day == selected.day;
+                }).toList();
 
-            if (calendarState.statusFilter != null) {
-              return isSameDay && e.status == calendarState.statusFilter;
-            }
-            return isSameDay;
-          }).toList();
-
-          return Column(
-            children: [
-              // Top Calendar Strip / Week Selector
-              Container(
-                color: AppColors.surface,
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-                child: Column(
+                return Column(
                   children: [
-                    // Month / Year Label and View Mode Badge
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    // Calendar Strip
+                    Container(
+                      color: AppColors.surface,
+                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+                      child: Column(
                         children: [
-                          Expanded(
-                            child: Text(
-                              _getMonthYear(selected),
-                              style: AppTypography.titleMedium.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                            child: Row(
+                              children: [
+                                Text(
+                                  _getMonthYear(selected),
+                                  style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(width: AppSpacing.xs),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryLight,
-                              borderRadius: AppSpacing.roundedSm,
-                            ),
-                            child: Text(
-                              calendarState.isWeeklyView
-                                  ? 'Week View'
-                                  : 'Month View',
-                              style: AppTypography.labelSmall.copyWith(
-                                color: AppColors.primaryDark,
-                                fontWeight: FontWeight.w700,
-                              ),
+                          const SizedBox(height: AppSpacing.md),
+                          SizedBox(
+                            height: 72,
+                            child: ListView.builder(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                              itemCount: 30, // Simplified month view logic for now
+                              itemBuilder: (context, index) {
+                                final now = DateTime.now();
+                                final day = DateTime(now.year, now.month, 1).add(Duration(days: index));
+
+                                final isSelected = day.year == selected.year &&
+                                    day.month == selected.month &&
+                                    day.day == selected.day;
+
+                                final hasEvents = allEvents.any((e) =>
+                                    e.scheduledDateTime.year == day.year &&
+                                    e.scheduledDateTime.month == day.month &&
+                                    e.scheduledDateTime.day == day.day);
+
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4.0),
+                                  child: InkWell(
+                                    onTap: () => notifier.selectDate(day),
+                                    borderRadius: AppSpacing.roundedMd,
+                                    child: Container(
+                                      width: 52,
+                                      decoration: BoxDecoration(
+                                        color: isSelected ? AppColors.primary : AppColors.background,
+                                        borderRadius: AppSpacing.roundedMd,
+                                        border: Border.all(
+                                          color: isSelected ? AppColors.primary : AppColors.border,
+                                          width: isSelected ? 2 : 1,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            _getDayAbbreviation(day.weekday),
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: isSelected ? Colors.white70 : AppColors.textSecondary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${day.day}',
+                                            style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w800,
+                                              color: isSelected ? Colors.white : AppColors.textPrimary,
+                                            ),
+                                          ),
+                                          if (hasEvents) ...[
+                                            const SizedBox(height: 3),
+                                            Container(
+                                              width: 5,
+                                              height: 5,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: isSelected ? Colors.white : AppColors.primary,
+                                              ),
+                                            ),
+                                          ] else
+                                            const SizedBox(height: 8),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    // Day Strip
-                    SizedBox(
-                      height: 72,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                        ),
-                        itemCount: calendarState.isWeeklyView ? 7 : 30,
-                        itemBuilder: (context, index) {
-                          final now = DateTime.now();
-                          DateTime day;
-                          if (calendarState.isWeeklyView) {
-                            // Current week starting from Monday
-                            final monday = now.subtract(
-                              Duration(days: now.weekday - 1),
-                            );
-                            day = monday.add(Duration(days: index));
-                          } else {
-                            // Current month days
-                            day = DateTime(
-                              now.year,
-                              now.month,
-                              1,
-                            ).add(Duration(days: index));
-                          }
-
-                          final isSelected =
-                              day.year == selected.year &&
-                              day.month == selected.month &&
-                              day.day == selected.day;
-
-                          final hasEvents = allEvents.any(
-                            (e) =>
-                                e.scheduledDateTime.year == day.year &&
-                                e.scheduledDateTime.month == day.month &&
-                                e.scheduledDateTime.day == day.day,
-                          );
-
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4.0,
-                            ),
-                            child: InkWell(
-                              onTap: () => notifier.selectDate(day),
-                              borderRadius: AppSpacing.roundedMd,
-                              child: Container(
-                                width: 52,
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? AppColors.primary
-                                      : AppColors.background,
-                                  borderRadius: AppSpacing.roundedMd,
-                                  border: Border.all(
-                                    color: isSelected
-                                        ? AppColors.primary
-                                        : AppColors.border,
-                                    width: isSelected ? 2 : 1,
+                    const Divider(height: 1),
+                    
+                    // Sessions List
+                    Expanded(
+                      child: dayEvents.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(Icons.event_available_rounded, size: 48, color: AppColors.textTertiary),
+                                  const SizedBox(height: AppSpacing.md),
+                                  Text(
+                                    'No study plans yet.',
+                                    style: AppTypography.titleSmall.copyWith(color: AppColors.textPrimary),
                                   ),
-                                ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      _getDayAbbreviation(day.weekday),
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: isSelected
-                                            ? Colors.white70
-                                            : AppColors.textTertiary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${day.day}',
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                        color: isSelected
-                                            ? Colors.white
-                                            : AppColors.textPrimary,
-                                      ),
-                                    ),
-                                    if (hasEvents) ...[
-                                      const SizedBox(height: 3),
-                                      Container(
-                                        width: 5,
-                                        height: 5,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: isSelected
-                                              ? Colors.white
-                                              : AppColors.primary,
-                                        ),
-                                      ),
-                                    ] else ...[
-                                      const SizedBox(height: 8),
-                                    ],
-                                  ],
-                                ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    'Upload your study material and create your first revision schedule.',
+                                    style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ],
                               ),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.all(AppSpacing.lg),
+                              itemCount: dayEvents.length,
+                              itemBuilder: (context, index) {
+                                return _SessionCard(event: dayEvents[index]);
+                              },
                             ),
-                          );
-                        },
-                      ),
                     ),
                   ],
-                ),
-              ),
-
-              // Filter Chips (All, Scheduled, Completed, Pending, Missed)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg,
-                  vertical: AppSpacing.sm,
-                ),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      FilterChip(
-                        label: const Text('All Sessions'),
-                        selected: calendarState.statusFilter == null,
-                        onSelected: (_) => notifier.setStatusFilter(null),
-                        selectedColor: AppColors.primaryLight,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      ...ReviewSessionStatus.values.map((status) {
-                        final isSelected = calendarState.statusFilter == status;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: AppSpacing.xs),
-                          child: FilterChip(
-                            avatar: Icon(
-                              status.icon,
-                              size: 14,
-                              color: status.color,
-                            ),
-                            label: Text(status.label),
-                            selected: isSelected,
-                            onSelected: (_) => notifier.setStatusFilter(
-                              isSelected ? null : status,
-                            ),
-                            selectedColor: status.color.withValues(alpha: 0.15),
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-                ),
-              ),
-
-              const Divider(height: 1),
-
-              // Day Sessions List
-              Expanded(
-                child: dayEvents.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.event_available_rounded,
-                              size: 48,
-                              color: AppColors.textTertiary,
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            Text(
-                              'No sessions scheduled for this date.',
-                              style: AppTypography.titleSmall.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            Text(
-                              'Tap any day with a dot indicator to view planned reviews.',
-                              style: AppTypography.bodySmall.copyWith(
-                                color: AppColors.textTertiary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(AppSpacing.lg),
-                        itemCount: dayEvents.length,
-                        itemBuilder: (context, index) {
-                          final event = dayEvents[index];
-                          return _SessionCard(event: event);
-                        },
-                      ),
-              ),
-            ],
-          );
-        },
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
 
   String _getMonthYear(DateTime date) {
-    const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     return '${months[date.month - 1]} ${date.year}';
   }
 
@@ -341,8 +251,10 @@ class _SessionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final timeStr =
-        '${event.scheduledDateTime.hour.toString().padLeft(2, '0')}:${event.scheduledDateTime.minute.toString().padLeft(2, '0')}';
+    final timeStr = '${event.scheduledDateTime.hour.toString().padLeft(2, '0')}:${event.scheduledDateTime.minute.toString().padLeft(2, '0')}';
+    final endTime = event.scheduledDateTime.add(Duration(minutes: event.durationMinutes));
+    final endTimeStr = '${endTime.hour.toString().padLeft(2, '0')}:${endTime.minute.toString().padLeft(2, '0')}';
+    final isCompleted = event.status == ReviewSessionStatus.completed;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -351,139 +263,64 @@ class _SessionCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Time badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: AppSpacing.roundedSm,
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                children: [
-                  const Icon(
-                    Icons.access_time_rounded,
-                    size: 16,
-                    color: AppColors.primary,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    timeStr,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                    ),
-                  ),
+            Column(
+              children: [
+                Text(
+                  '$timeStr–$endTimeStr',
+                  style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                ),
+                if (isCompleted) ...[
+                  const SizedBox(height: 4),
+                  const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 16),
                 ],
-              ),
+                if (event.status == ReviewSessionStatus.scheduled) ...[
+                  const SizedBox(height: 4),
+                  Text('Scheduled', style: AppTypography.labelSmall.copyWith(color: AppColors.primary)),
+                ],
+              ],
             ),
             const SizedBox(width: AppSpacing.md),
-
-            // Event details
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          event.documentTitle,
-                          style: AppTypography.titleSmall.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: event.status.color.withValues(alpha: 0.12),
-                          borderRadius: AppSpacing.roundedFull,
-                          border: Border.all(
-                            color: event.status.color.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              event.status.icon,
-                              size: 12,
-                              color: event.status.color,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              event.status.label,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: event.status.color,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  Text(
+                    event.documentTitle,
+                    style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Icon(
-                        event.mode.icon,
-                        size: 14,
-                        color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          '${event.mode.label} • ${event.durationMinutes} min session',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  // Action Launch button
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: () {
-                        if (event.mode == LearningMode.flashcards) {
-                          context.pushNamed(
-                            RouteNames.flashcards,
-                            pathParameters: {'id': event.documentId},
-                          );
-                        } else {
-                          context.pushNamed(
-                            RouteNames.mcqGenerator,
-                            pathParameters: {'id': event.documentId},
-                          );
-                        }
-                      },
-                      icon: const Icon(
-                        Icons.play_circle_fill_rounded,
-                        size: 18,
-                      ),
-                      label: Text(
-                        event.status == ReviewSessionStatus.completed
-                            ? 'Review Again'
-                            : 'Start Session',
-                      ),
-                    ),
+                  Text(
+                    '${event.mode.label} • ${event.durationMinutes} min',
+                    style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
                   ),
                 ],
               ),
+            ),
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert_rounded, color: AppColors.textSecondary),
+              onSelected: (value) {
+                // Handle manage actions
+              },
+              itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                const PopupMenuItem<String>(
+                  value: 'view',
+                  child: Text('View details'),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'edit',
+                  child: Text('Edit schedule'),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'pause',
+                  child: Text('Pause'),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'delete',
+                  child: Text('Delete', style: TextStyle(color: AppColors.error)),
+                ),
+              ],
             ),
           ],
         ),

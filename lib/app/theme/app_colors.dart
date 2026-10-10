@@ -20,8 +20,8 @@ class AppColors {
 
   // Typography Colors (Enhanced Clarity & Contrast System)
   static const Color textPrimary = Color(0xFF171B13);
-  static const Color textSecondary = Color(0xFF3D4737);
-  static const Color textTertiary = Color(0xFF566250);
+  static const Color textSecondary = Color(0xFF303B2B);
+  static const Color textTertiary = Color(0xFF485442);
   static const Color textLight = Color(0xFFFFFFFF);
 
   // Status & Semantic

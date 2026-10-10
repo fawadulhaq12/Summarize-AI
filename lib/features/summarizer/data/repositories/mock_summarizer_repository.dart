@@ -85,9 +85,9 @@ class MockSummarizerRepository implements SummarizerRepository {
     List<String> keyPoints;
     List<String> sourceReferences;
 
-    if (sourceType == SummarySourceType.pastedText &&
-        rawText != null &&
-        rawText.trim().isNotEmpty) {
+    final hasRawText = rawText != null && rawText.trim().isNotEmpty;
+
+    if (hasRawText) {
       final text = rawText.trim();
       final words = text.split(RegExp(r'\s+'));
       final sentences = text
@@ -99,11 +99,19 @@ class MockSummarizerRepository implements SummarizerRepository {
           ? (sentences.first.length > 50
                 ? '${sentences.first.substring(0, 50)}...'
                 : sentences.first)
-          : 'Input text';
-      sourceReferences = [
-        'Excerpt: "$firstExcerpt"',
-        'Direct text synthesis (${words.length} source words)',
-      ];
+          : (sourceType == SummarySourceType.document
+                ? documentTitle
+                : 'Input text');
+      sourceReferences = sourceType == SummarySourceType.document
+          ? [
+              'Source: "$documentTitle"',
+              'Excerpt: "$firstExcerpt"',
+              'Grounded document extraction (${words.length} source words)',
+            ]
+          : [
+              'Excerpt: "$firstExcerpt"',
+              'Direct text synthesis (${words.length} source words)',
+            ];
 
       switch (type) {
         case SummaryType.simpleExplanation:
@@ -360,16 +368,17 @@ class MockSummarizerRepository implements SummarizerRepository {
             break;
         }
       } else {
-        sourceReferences = const [
+        sourceReferences = [
+          'Document: $documentTitle',
           'Section 1: Executive Overview (Pages 1-3)',
           'Section 2: Fundamental Principles (Pages 4-8)',
         ];
         content =
-            'This learning document covers fundamental concepts, core methodologies, and structured analytical frameworks. Key principles are developed systematically to support conceptual mastery and practical retention.';
-        keyPoints = const [
-          'Systematic analysis of foundational problem statements.',
-          'Structured frameworks optimize conceptual retention.',
-          'Clear criteria validate understanding and recall.',
+            'This structured summary synthesizes the core themes, methodologies, and documented findings of "$documentTitle". Key principles are examined in direct relation to the source material to support accurate comprehension and recall.';
+        keyPoints = [
+          'Core findings and central thesis established in "$documentTitle".',
+          'Systematic analysis grounded in the primary document arguments.',
+          'Actionable takeaways and essential conclusions for study and review.',
         ];
       }
     }

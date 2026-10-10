@@ -230,7 +230,7 @@ Asymptotic analysis quantifies algorithm efficiency as input size N scales towar
       filePath: file.path,
       extractedText: file.bytes != null
           ? String.fromCharCodes(file.bytes!.take(1000))
-          : 'Extracted content for ${file.name}.\n\nThis document was uploaded as a demo file and parsed locally by RecallAI.',
+          : 'Extracted content for ${file.name}.\n\nThis document was uploaded and parsed locally by Summarize AI.',
       isDemo: true,
     );
 

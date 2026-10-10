@@ -378,7 +378,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: RouteNames.studyPlanSetup,
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) {
-          final id = state.pathParameters['id'] ?? 'doc-1';
+          final id = state.uri.queryParameters['id'];
           return StudyPlanSetupScreen(documentId: id);
         },
       ),

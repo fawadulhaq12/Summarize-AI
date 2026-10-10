@@ -18,15 +18,14 @@ class MockStudyPlanRepository implements StudyPlanRepository {
       id: 'plan-doc-1',
       documentId: 'doc-1',
       documentTitle: 'Machine Learning Foundations.pdf',
-      learningMode: LearningMode.mixed,
-      dailyReminderCount: 3,
-      minIntervalMinutes: 120,
+      learningModes: {LearningMode.quiz, LearningMode.flashcards},
+      intervalMinutes: 60,
+      maxNotifications: 5,
       activeStartHour: 9,
       activeStartMinute: 0,
       activeEndHour: 18,
       activeEndMinute: 0,
-      startDate: today.subtract(const Duration(days: 3)),
-      isOngoing: true,
+      date: today.subtract(const Duration(days: 3)),
       notificationsEnabled: true,
     );
 
@@ -49,7 +48,7 @@ class MockStudyPlanRepository implements StudyPlanRepository {
         planId: 'plan-doc-1',
         documentId: 'doc-1',
         documentTitle: 'Machine Learning Foundations.pdf',
-        mode: LearningMode.mcqs,
+        mode: LearningMode.quiz,
         scheduledDateTime: today.subtract(
           const Duration(days: 1, hours: -15),
         ), // 3:00 PM yesterday
@@ -62,7 +61,7 @@ class MockStudyPlanRepository implements StudyPlanRepository {
         planId: 'plan-doc-1',
         documentId: 'doc-1',
         documentTitle: 'Machine Learning Foundations.pdf',
-        mode: LearningMode.mcqs,
+        mode: LearningMode.quiz,
         scheduledDateTime: today.add(
           const Duration(hours: 10),
         ), // 10:00 AM today
@@ -84,7 +83,7 @@ class MockStudyPlanRepository implements StudyPlanRepository {
         planId: 'plan-doc-1',
         documentId: 'doc-1',
         documentTitle: 'Machine Learning Foundations.pdf',
-        mode: LearningMode.keyConcepts,
+        mode: LearningMode.keyPoints,
         scheduledDateTime: today.add(
           const Duration(hours: 17),
         ), // 5:00 PM today
@@ -97,7 +96,7 @@ class MockStudyPlanRepository implements StudyPlanRepository {
         planId: 'plan-doc-1',
         documentId: 'doc-1',
         documentTitle: 'Machine Learning Foundations.pdf',
-        mode: LearningMode.mcqs,
+        mode: LearningMode.quiz,
         scheduledDateTime: today.add(const Duration(days: 1, hours: 10)),
         status: ReviewSessionStatus.scheduled,
       ),
@@ -119,7 +118,7 @@ class MockStudyPlanRepository implements StudyPlanRepository {
         planId: 'plan-doc-1',
         documentId: 'doc-1',
         documentTitle: 'Machine Learning Foundations.pdf',
-        mode: LearningMode.mixed,
+        mode: LearningMode.quiz,
         scheduledDateTime: today.add(const Duration(days: 2, hours: 11)),
         status: ReviewSessionStatus.scheduled,
       ),
@@ -133,7 +132,9 @@ class MockStudyPlanRepository implements StudyPlanRepository {
 
   @override
   Future<void> saveStudyPlan(StudyPlanModel plan) async {
-    _plans[plan.documentId] = plan;
+    if (plan.documentId != null) {
+      _plans[plan.documentId!] = plan;
+    }
 
     // Generate upcoming scheduled review events based on the saved plan
     final now = DateTime.now();
@@ -154,9 +155,9 @@ class MockStudyPlanRepository implements StudyPlanRepository {
           ReviewEventModel(
             id: 'rev-gen-$day-${DateTime.now().millisecondsSinceEpoch}',
             planId: plan.id,
-            documentId: plan.documentId,
-            documentTitle: plan.documentTitle,
-            mode: plan.learningMode,
+            documentId: plan.documentId ?? '',
+            documentTitle: plan.documentTitle ?? 'Unknown',
+            mode: plan.learningModes.isNotEmpty ? plan.learningModes.first : LearningMode.quiz,
             scheduledDateTime: DateTime(
               date.year,
               date.month,

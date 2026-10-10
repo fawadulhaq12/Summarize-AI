@@ -35,7 +35,7 @@ class RoutePaths {
   static const String answerExplanation = '/quiz/:sessionId/explanation';
   static const String flashcards = '/documents/:id/flashcards';
   static const String practiceResults = '/quiz/:sessionId/results';
-  static const String studyPlanSetup = '/documents/:id/study-plan';
+  static const String studyPlanSetup = '/study-plan-setup';
   static const String revisionCalendar = '/study/calendar';
   static const String smartRecallSetup = '/recall/setup';
   static const String dailyStudyGoals = '/study/goals';

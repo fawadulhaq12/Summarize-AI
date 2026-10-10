@@ -83,14 +83,22 @@ class SummarySource {
 
   /// Construct from an existing DocumentModel
   factory SummarySource.fromDocument(DocumentModel document) {
+    final extractedText = document.extractedText;
+    final hasText = extractedText != null && extractedText.trim().isNotEmpty;
+    final wordCount = hasText
+        ? extractedText.trim().split(RegExp(r'\s+')).length
+        : ((document.pageCount ?? 1) * 350);
+    final charCount = hasText
+        ? extractedText.length
+        : ((document.pageCount ?? 1) * 1800);
+
     return SummarySource(
       id: document.id,
       type: SummarySourceType.document,
       title: document.title,
-      rawText: null,
-      characterCount:
-          (document.pageCount ?? 1) * 1800, // approximate characters per page
-      wordCount: (document.pageCount ?? 1) * 350, // approximate words per page
+      rawText: extractedText,
+      characterCount: charCount,
+      wordCount: wordCount,
       documentType: document.type,
       pageCount: document.pageCount,
       formattedSize: document.formattedSize,

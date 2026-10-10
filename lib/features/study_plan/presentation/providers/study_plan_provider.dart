@@ -11,38 +11,57 @@ final studyPlanRepositoryProvider = Provider<StudyPlanRepository>((ref) {
 // Setup Notifier
 class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
   final Ref _ref;
-  final String _documentId;
+  final String? _documentId;
 
-  StudyPlanSetupNotifier(this._ref, this._documentId, String documentTitle)
+  StudyPlanSetupNotifier(this._ref, this._documentId)
     : super(
         StudyPlanModel(
           id: 'plan-${DateTime.now().millisecondsSinceEpoch}',
-          documentId: _documentId,
-          documentTitle: documentTitle,
-          startDate: DateTime.now(),
         ),
       ) {
-    _loadExistingPlan();
+    if (_documentId != null) {
+      _loadExistingPlan();
+    }
   }
 
   Future<void> _loadExistingPlan() async {
     final repo = _ref.read(studyPlanRepositoryProvider);
-    final existing = await repo.getStudyPlanForDocument(_documentId);
+    final existing = await repo.getStudyPlanForDocument(_documentId!);
     if (existing != null) {
       state = existing;
     }
   }
 
-  void setLearningMode(LearningMode mode) {
-    state = state.copyWith(learningMode: mode);
+  void toggleLearningMode(LearningMode mode) {
+    final current = Set<LearningMode>.from(state.learningModes);
+    if (current.contains(mode)) {
+      current.remove(mode);
+    } else {
+      current.add(mode);
+    }
+    state = state.copyWith(learningModes: current);
   }
 
-  void setDailyReminders(int count) {
-    state = state.copyWith(dailyReminderCount: count);
+  void setDate(DateTime? date) {
+    state = state.copyWith(date: date);
   }
 
-  void setMinIntervalMinutes(int minutes) {
-    state = state.copyWith(minIntervalMinutes: minutes);
+  void setDocument(
+      {String? id, String? title, String? fileName, int? fileSize}) {
+    state = state.copyWith(
+      documentId: id,
+      documentTitle: title,
+      fileName: fileName,
+      fileSize: fileSize,
+    );
+  }
+
+  void setIntervalMinutes(int minutes) {
+    state = state.copyWith(intervalMinutes: minutes);
+  }
+
+  void setMaxNotifications(int count) {
+    state = state.copyWith(maxNotifications: count);
   }
 
   void setActiveHours({
@@ -59,20 +78,50 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     );
   }
 
-  void setDateRange({
-    required DateTime start,
-    DateTime? end,
-    required bool isOngoing,
-  }) {
-    state = state.copyWith(
-      startDate: start,
-      endDate: end,
-      isOngoing: isOngoing,
-    );
-  }
-
   void setNotificationsEnabled(bool enabled) {
     state = state.copyWith(notificationsEnabled: enabled);
+  }
+
+  void setFlashcardCount(int count) {
+    state = state.copyWith(flashcardCount: count);
+  }
+
+  void toggleTopic(String topic) {
+    final current = Set<String>.from(state.selectedTopics);
+    if (current.contains(topic)) {
+      current.remove(topic);
+    } else {
+      current.add(topic);
+    }
+    state = state.copyWith(selectedTopics: current);
+  }
+
+  void selectAllTopics(List<String> allTopics) {
+    state = state.copyWith(selectedTopics: Set<String>.from(allTopics));
+  }
+  
+  void clearAllTopics() {
+    state = state.copyWith(selectedTopics: {});
+  }
+
+  void setQuizQuestionCount(int count) {
+    state = state.copyWith(quizQuestionCount: count);
+  }
+
+  void setQuizDifficulty(String difficulty) {
+    state = state.copyWith(quizDifficulty: difficulty);
+  }
+
+  void setQuizQuestionType(String type) {
+    state = state.copyWith(quizQuestionType: type);
+  }
+
+  void setSummaryLength(String length) {
+    state = state.copyWith(summaryLength: length);
+  }
+
+  void setKeyPointCount(int count) {
+    state = state.copyWith(keyPointCount: count);
   }
 
   Future<bool> savePlan() async {
@@ -88,9 +137,9 @@ final studyPlanSetupNotifierProvider =
     StateNotifierProvider.family<
       StudyPlanSetupNotifier,
       StudyPlanModel,
-      (String, String)
-    >((ref, args) {
-      return StudyPlanSetupNotifier(ref, args.$1, args.$2);
+      String?
+    >((ref, documentId) {
+      return StudyPlanSetupNotifier(ref, documentId);
     });
 
 // Calendar State & Notifier

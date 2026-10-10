@@ -24,45 +24,73 @@ class RecentSummariesSection extends ConsumerWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Expanded(
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      'Recent Summaries',
-                      style: AppTypography.titleMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.history_rounded,
+                  size: 17,
+                  color: AppColors.primaryDark,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  'Recent Summaries',
+                  style: AppTypography.titleMedium.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryLight,
+                    borderRadius: AppSpacing.roundedFull,
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: 0.25),
+                      width: 1,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryLight,
-                      borderRadius: AppSpacing.roundedFull,
-                    ),
-                    child: const Text(
-                      'AI Synthesized',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primary,
-                      ),
+                  child: Text(
+                    'AI Synthesized',
+                    style: AppTypography.labelSmall.copyWith(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryDark,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            TextButton(
-              onPressed: () => context.goNamed(RouteNames.documents),
-              child: const Text('View All'),
+            InkWell(
+              onTap: () => context.goNamed(RouteNames.documents),
+              borderRadius: AppSpacing.roundedSm,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'View All',
+                      style: AppTypography.labelMedium.copyWith(
+                        color: AppColors.primaryDark,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 15,
+                      color: AppColors.primaryDark,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
@@ -82,7 +110,7 @@ class RecentSummariesSection extends ConsumerWidget {
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
               color: AppColors.surface,
-              borderRadius: AppSpacing.roundedMd,
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(color: AppColors.border),
             ),
             child: Text('Unable to load summaries: $err'),
@@ -93,7 +121,7 @@ class RecentSummariesSection extends ConsumerWidget {
                 padding: const EdgeInsets.all(AppSpacing.xl),
                 decoration: BoxDecoration(
                   color: AppColors.surface,
-                  borderRadius: AppSpacing.roundedMd,
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.border),
                 ),
                 child: Center(
@@ -108,8 +136,8 @@ class RecentSummariesSection extends ConsumerWidget {
                       Text(
                         'No summaries generated yet',
                         style: AppTypography.titleSmall.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -117,7 +145,7 @@ class RecentSummariesSection extends ConsumerWidget {
                         'Paste notes in the summarizer above or upload a document to get started.',
                         textAlign: TextAlign.center,
                         style: AppTypography.bodySmall.copyWith(
-                          color: AppColors.textTertiary,
+                          color: AppColors.textSecondary,
                         ),
                       ),
                     ],
@@ -166,14 +194,20 @@ class RecentSummaryCard extends ConsumerWidget {
             pathParameters: {'id': summary.documentId},
           );
         },
-        borderRadius: AppSpacing.roundedMd,
+        borderRadius: BorderRadius.circular(14),
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: AppSpacing.roundedMd,
-            border: Border.all(color: AppColors.border),
-            boxShadow: AppSpacing.subtleShadow,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF17213C).withValues(alpha: 0.03),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -184,13 +218,19 @@ class RecentSummaryCard extends ConsumerWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 7,
-                      vertical: 3,
+                      vertical: 2.5,
                     ),
                     decoration: BoxDecoration(
                       color: isPasted
-                          ? const Color(0xFFF5F3FF)
+                          ? const Color(0xFFEDE9FE)
                           : AppColors.primaryLight,
                       borderRadius: AppSpacing.roundedFull,
+                      border: Border.all(
+                        color: isPasted
+                            ? const Color(0xFF8B5CF6).withValues(alpha: 0.25)
+                            : AppColors.primary.withValues(alpha: 0.25),
+                        width: 1,
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -201,18 +241,18 @@ class RecentSummaryCard extends ConsumerWidget {
                               : Icons.description_rounded,
                           size: 11,
                           color: isPasted
-                              ? const Color(0xFF8B5CF6)
-                              : AppColors.primary,
+                              ? const Color(0xFF6D28D9)
+                              : AppColors.primaryDark,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           isPasted ? 'PASTED' : 'DOC',
                           style: TextStyle(
-                            fontSize: 9,
+                            fontSize: 9.5,
                             fontWeight: FontWeight.w700,
                             color: isPasted
-                                ? const Color(0xFF8B5CF6)
-                                : AppColors.primary,
+                                ? const Color(0xFF6D28D9)
+                                : AppColors.primaryDark,
                           ),
                         ),
                       ],
@@ -235,7 +275,8 @@ class RecentSummaryCard extends ConsumerWidget {
                     timeStr,
                     style: AppTypography.bodySmall.copyWith(
                       color: AppColors.textTertiary,
-                      fontSize: 11,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],
@@ -259,7 +300,8 @@ class RecentSummaryCard extends ConsumerWidget {
                 summary.content,
                 style: AppTypography.bodySmall.copyWith(
                   color: AppColors.textSecondary,
-                  height: 1.4,
+                  height: 1.45,
+                  fontSize: 12.5,
                 ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -274,7 +316,7 @@ class RecentSummaryCard extends ConsumerWidget {
                     child: Row(
                       children: [
                         const Icon(
-                          Icons.checklist_rounded,
+                          Icons.format_list_bulleted_rounded,
                           size: 14,
                           color: AppColors.textSecondary,
                         ),
@@ -284,7 +326,8 @@ class RecentSummaryCard extends ConsumerWidget {
                             '${summary.keyPoints.length} key points',
                             style: AppTypography.labelSmall.copyWith(
                               color: AppColors.textSecondary,
-                              fontSize: 11,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -299,15 +342,15 @@ class RecentSummaryCard extends ConsumerWidget {
                       Text(
                         'Read Summary',
                         style: AppTypography.labelSmall.copyWith(
-                          color: AppColors.primary,
+                          color: AppColors.primaryDark,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: 4),
                       const Icon(
-                        Icons.chevron_right_rounded,
-                        size: 16,
-                        color: AppColors.primary,
+                        Icons.arrow_forward_rounded,
+                        size: 13,
+                        color: AppColors.primaryDark,
                       ),
                     ],
                   ),

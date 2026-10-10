@@ -1,428 +1,1355 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../app/router/route_names.dart';
+import 'package:file_picker/file_picker.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
-import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
-import '../../../documents/domain/models/document_model.dart';
-import '../../../documents/presentation/providers/documents_provider.dart';
 import '../../domain/models/study_plan_model.dart';
 import '../providers/study_plan_provider.dart';
+import '../widgets/app_calendar.dart';
 
-class StudyPlanSetupScreen extends ConsumerWidget {
-  final String documentId;
+IconData _getFileIcon(String? fileName) {
+  if (fileName == null) return Icons.insert_drive_file_rounded;
+  final lower = fileName.toLowerCase();
+  if (lower.endsWith('.pdf')) return Icons.picture_as_pdf_rounded;
+  if (lower.endsWith('.ppt') || lower.endsWith('.pptx')) return Icons.present_to_all_rounded;
+  if (lower.endsWith('.docx') || lower.endsWith('.doc')) return Icons.description_rounded;
+  if (lower.endsWith('.txt')) return Icons.text_snippet_rounded;
+  return Icons.insert_drive_file_rounded;
+}
 
-  const StudyPlanSetupScreen({super.key, required this.documentId});
+class StudyPlanSetupScreen extends ConsumerStatefulWidget {
+  final String? documentId;
+  const StudyPlanSetupScreen({super.key, this.documentId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final docAsync = ref.watch(documentDetailsProvider(documentId));
+  ConsumerState<StudyPlanSetupScreen> createState() =>
+      _StudyPlanSetupScreenState();
+}
 
-    return docAsync.when(
-      loading: () => const AppScaffold(
-        body: Center(child: AppLoading(message: 'Loading study plan setup...')),
-      ),
-      error: (err, _) => AppScaffold(
-        appBar: AppBar(title: const Text('Study Plan')),
-        body: Center(child: Text('Error: $err')),
-      ),
-      data: (doc) {
-        final document =
-            doc ??
-            DocumentModel(
-              id: documentId,
-              title: 'Machine Learning Foundations.pdf',
-              type: DocumentType.pdf,
-              sizeBytes: 2450000,
-              createdAt: DateTime.now(),
-              pageCount: 12,
-            );
+class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
+  int _currentStep = 0;
+  bool _isProcessing = false;
 
-        final plan = ref.watch(
-          studyPlanSetupNotifierProvider((document.id, document.title)),
+  void _nextStep() {
+    if (_currentStep == 1) {
+      final plan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
+      if (plan.date == null) {
+        ref.read(studyPlanSetupNotifierProvider(widget.documentId).notifier).setDate(DateTime.now());
+      }
+    }
+    setState(() {
+      _currentStep++;
+    });
+  }
+
+  void _prevStep() {
+    setState(() {
+      _currentStep--;
+    });
+  }
+
+  Future<void> _pickFile(StudyPlanSetupNotifier notifier) async {
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'ppt', 'pptx', 'docx', 'txt'],
+      );
+      if (result != null && result.files.isNotEmpty) {
+        final file = result.files.first;
+        notifier.setDocument(
+          id: 'doc-${DateTime.now().millisecondsSinceEpoch}', // Generate a mock ID for now
+          title: file.name,
+          fileName: file.name,
+          fileSize: file.size,
         );
-        final notifier = ref.read(
-          studyPlanSetupNotifierProvider((
-            document.id,
-            document.title,
-          )).notifier,
-        );
-        final validationError = plan.validationErrorMessage;
-
-        return AppScaffold(
-          appBar: AppBar(title: const Text('Study Plan Setup')),
-          bottomNavigationBar: Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
-              border: Border(top: BorderSide(color: AppColors.border)),
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Error picking file: $e',
+              style: AppTypography.bodyMedium.copyWith(color: Colors.white),
             ),
-            child: AppButton(
-              label: 'Save & View Revision Calendar',
-              icon: Icons.calendar_today_rounded,
-              onPressed: plan.isScheduleValid
-                  ? () async {
-                      final success = await notifier.savePlan();
-                      if (success && context.mounted) {
-                        context.pushNamed(RouteNames.revisionCalendar);
-                      }
-                    }
-                  : null,
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleSavePlan() async {
+    final hasPermission = await _requestNotificationPermission(context);
+    if (!hasPermission) return; // User denied or dismissed
+
+    final notifier = ref.read(
+      studyPlanSetupNotifierProvider(widget.documentId).notifier,
+    );
+    setState(() => _isProcessing = true);
+
+    // Simulate API delay
+    await Future.delayed(const Duration(seconds: 1));
+
+    final success = await notifier.savePlan();
+    setState(() => _isProcessing = false);
+
+    if (success && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Study plan created.',
+            style: AppTypography.bodyMedium.copyWith(color: Colors.white),
+          ),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      context.pop();
+    }
+  }
+
+  Future<bool> _requestNotificationPermission(BuildContext context) async {
+    // Check if permissions are already granted in a real app.
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: AppColors.surface,
+            title: Text(
+              'Enable Notifications',
+              style: AppTypography.titleMedium.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            content: Text(
+              'Summarize AI needs notification permission to deliver your scheduled revision prompts.',
+              style: AppTypography.bodyMedium,
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text(
+                  'Not Now',
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryDark,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Allow'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final plan = ref.watch(studyPlanSetupNotifierProvider(widget.documentId));
+    final notifier = ref.read(
+      studyPlanSetupNotifierProvider(widget.documentId).notifier,
+    );
+
+    // Step sequence
+    final steps = [
+      _buildStep1AddMaterial(plan, notifier),
+      _buildStep2RevisionFormat(plan, notifier),
+      _buildStep3SelectDate(plan, notifier),
+      _buildStep4TimeWindow(plan, notifier),
+      _buildStep5Frequency(plan, notifier),
+      _buildStep6Configuration(plan, notifier),
+      _buildStep7Review(plan),
+    ];
+
+    final isLastStep = _currentStep == steps.length - 1;
+
+    // Validation for next step
+    bool canProceed = true;
+    if (_currentStep == 0 && (plan.documentId == null || plan.documentId!.isEmpty)) canProceed = false;
+    if (_currentStep == 1 && plan.learningModes.isEmpty) canProceed = false;
+    if (_currentStep == 2 && plan.date == null) canProceed = false;
+    if (_currentStep == 3 && plan.activeWindowMinutes <= 0) canProceed = false;
+    if (_currentStep == 4 && !plan.isScheduleValid) canProceed = false;
+    if (_currentStep == 5) {
+      // Step 6 validation
+      if (plan.selectedTopics.isEmpty) {
+        canProceed = false;
+      }
+    }
+
+    return AppScaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: Text(
+          'Create Study Plan',
+          style: AppTypography.titleMedium.copyWith(
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+        centerTitle: true,
+        elevation: 0,
+        backgroundColor: AppColors.primaryDark,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded, color: Colors.white),
+          onPressed: () => context.pop(),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            border: Border(top: BorderSide(color: AppColors.border)),
+          ),
+          child: _currentStep == 0
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: FractionallySizedBox(
+                        widthFactor: 0.85,
+                        child: AppButton(
+                          label: 'Continue',
+                          isLoading: _isProcessing,
+                          onPressed: canProceed ? _nextStep : null,
+                          backgroundColor: AppColors.primaryDark,
+                          textColor: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: AppButton.outline(
+                        label: 'Back',
+                        onPressed: _isProcessing ? null : _prevStep,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      flex: 2,
+                      child: AppButton(
+                        label: isLastStep ? 'Create Study Plan' : 'Continue',
+                        isLoading: _isProcessing,
+                        onPressed: canProceed
+                            ? (isLastStep ? _handleSavePlan : _nextStep)
+                            : null,
+                        backgroundColor: AppColors.primaryDark,
+                        textColor: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+      body: Column(
+        children: [
+          // Progress Indicator
+          Container(
+            color: AppColors.surface,
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(steps.length, (index) {
+                final isActive = index <= _currentStep;
+                return Expanded(
+                  child: Container(
+                    height: 4,
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    decoration: BoxDecoration(
+                      color: isActive ? AppColors.primary : AppColors.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                );
+              }),
             ),
           ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Document Header Card
-                    AppCard(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: document.type.backgroundColor,
-                              borderRadius: AppSpacing.roundedSm,
-                            ),
-                            child: Icon(
-                              document.type.icon,
-                              color: document.type.color,
-                              size: 24,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  document.title,
-                                  style: AppTypography.titleSmall.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Configuring adaptive spaced repetition schedule',
-                                  style: AppTypography.bodySmall.copyWith(
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
 
-                    const SizedBox(height: AppSpacing.xl),
-
-                    // Learning Mode
-                    Text(
-                      'Preferred Learning Mode',
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Choose how you want to be quizzed during review notifications.',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
-                      children: LearningMode.values.map((mode) {
-                        final isSelected = plan.learningMode == mode;
-                        return ChoiceChip(
-                          avatar: Icon(
-                            mode.icon,
-                            size: 16,
-                            color: isSelected
-                                ? Colors.white
-                                : AppColors.primary,
-                          ),
-                          label: Text(mode.label),
-                          selected: isSelected,
-                          onSelected: (_) => notifier.setLearningMode(mode),
-                          selectedColor: AppColors.primary,
-                          labelStyle: TextStyle(
-                            color: isSelected
-                                ? Colors.white
-                                : AppColors.textPrimary,
-                            fontWeight: isSelected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                        );
-                      }).toList(),
-                    ),
-
-                    const SizedBox(height: AppSpacing.xl),
-
-                    // Daily Reminder Count
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Daily Study Reminders',
-                          style: AppTypography.titleSmall.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryLight,
-                            borderRadius: AppSpacing.roundedSm,
-                          ),
-                          child: Text(
-                            '${plan.dailyReminderCount} sessions / day',
-                            style: AppTypography.labelLarge.copyWith(
-                              color: AppColors.primaryDark,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Slider(
-                      value: plan.dailyReminderCount.toDouble(),
-                      min: 1,
-                      max: 6,
-                      divisions: 5,
-                      label: '${plan.dailyReminderCount}',
-                      onChanged: (val) =>
-                          notifier.setDailyReminders(val.round()),
-                    ),
-
-                    const SizedBox(height: AppSpacing.lg),
-
-                    // Minimum Interval between reminders
-                    Text(
-                      'Minimum Spacing Interval',
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Minimum required duration between two review sessions.',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      children: [60, 120, 180, 240].map((mins) {
-                        final isSelected = plan.minIntervalMinutes == mins;
-                        return ChoiceChip(
-                          label: Text(
-                            '${mins ~/ 60} Hour${mins >= 120 ? 's' : ''}',
-                          ),
-                          selected: isSelected,
-                          onSelected: (_) =>
-                              notifier.setMinIntervalMinutes(mins),
-                          selectedColor: AppColors.primary,
-                          labelStyle: TextStyle(
-                            color: isSelected
-                                ? Colors.white
-                                : AppColors.textPrimary,
-                            fontWeight: isSelected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                        );
-                      }).toList(),
-                    ),
-
-                    const SizedBox(height: AppSpacing.xl),
-
-                    // Active Study Hours
-                    Text(
-                      'Active Study Window',
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Reminders are only scheduled during your active hours.',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _TimeBox(
-                            label: 'Start Time',
-                            timeString: _formatTime(
-                              plan.activeStartHour,
-                              plan.activeStartMinute,
-                            ),
-                            onTap: () async {
-                              final picked = await showTimePicker(
-                                context: context,
-                                initialTime: TimeOfDay(
-                                  hour: plan.activeStartHour,
-                                  minute: plan.activeStartMinute,
-                                ),
-                              );
-                              if (picked != null) {
-                                notifier.setActiveHours(
-                                  startHour: picked.hour,
-                                  startMinute: picked.minute,
-                                  endHour: plan.activeEndHour,
-                                  endMinute: plan.activeEndMinute,
-                                );
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: _TimeBox(
-                            label: 'End Time',
-                            timeString: _formatTime(
-                              plan.activeEndHour,
-                              plan.activeEndMinute,
-                            ),
-                            onTap: () async {
-                              final picked = await showTimePicker(
-                                context: context,
-                                initialTime: TimeOfDay(
-                                  hour: plan.activeEndHour,
-                                  minute: plan.activeEndMinute,
-                                ),
-                              );
-                              if (picked != null) {
-                                notifier.setActiveHours(
-                                  startHour: plan.activeStartHour,
-                                  startMinute: plan.activeStartMinute,
-                                  endHour: picked.hour,
-                                  endMinute: picked.minute,
-                                );
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    // Validation Error Banner if schedule is invalid
-                    if (validationError != null) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.1),
-                          borderRadius: AppSpacing.roundedSm,
-                          border: Border.all(
-                            color: AppColors.error.withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.error_outline_rounded,
-                              color: AppColors.error,
-                              size: 20,
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                validationError,
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: AppColors.error,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    const SizedBox(height: AppSpacing.xl),
-
-                    // Schedule Duration (Ongoing toggle)
-                    AppCard(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      child: Column(
-                        children: [
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Ongoing Adaptive Plan'),
-                            subtitle: const Text(
-                              'Automatically schedule reviews until mastery is reached.',
-                            ),
-                            value: plan.isOngoing,
-                            onChanged: (val) {
-                              notifier.setDateRange(
-                                start: plan.startDate,
-                                end: val
-                                    ? null
-                                    : DateTime.now().add(
-                                        const Duration(days: 30),
-                                      ),
-                                isOngoing: val,
-                              );
-                            },
-                          ),
-                          const Divider(),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Push Notifications'),
-                            subtitle: const Text(
-                              'Receive study prompt reminders on your device.',
-                            ),
-                            value: plan.notificationsEnabled,
-                            onChanged: (val) =>
-                                notifier.setNotificationsEnabled(val),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      'Note: System notification scheduling is simulated in this phase until native platform background alarms are connected.',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textTertiary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xxl),
-                  ],
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 600),
+                  child: steps[_currentStep],
                 ),
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStep1AddMaterial(
+    StudyPlanModel plan,
+    StudyPlanSetupNotifier notifier,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Step 1 of 7',
+          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Add Study Material',
+          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        if (plan.documentId != null && plan.documentId!.isNotEmpty)
+          AppCard(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(
+                  _getFileIcon(plan.fileName),
+                  color: AppColors.primary,
+                  size: 40,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        plan.fileName ?? plan.documentTitle ?? 'Document',
+                        style: AppTypography.titleMedium.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        plan.fileSize != null
+                            ? '${(plan.fileSize! / 1024 / 1024).toStringAsFixed(1)} MB'
+                            : 'Ready to use',
+                        style: AppTypography.bodyMedium.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      onPressed: () => _pickFile(notifier),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.primary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(80, 36),
+                      ),
+                      child: const Text('Replace'),
+                    ),
+                    const SizedBox(height: 4),
+                    TextButton(
+                      onPressed: () {
+                        notifier.setDocument(
+                          id: '',
+                          title: '',
+                          fileName: null,
+                          fileSize: null,
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Document removed'),
+                            behavior: SnackBarBehavior.floating,
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                      },
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(80, 36),
+                      ),
+                      child: const Text('Remove'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        else
+          InkWell(
+            onTap: () => _pickFile(notifier),
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.all(AppSpacing.xl),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: AppColors.border,
+                  style: BorderStyle.solid,
+                ),
+              ),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.upload_file_rounded,
+                    size: 48,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'Upload Study Material',
+                    style: AppTypography.titleMedium.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'PDF, PPTX, DOCX, TXT',
+                    style: AppTypography.bodySmall.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: AppColors.border),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Browse Files',
+                      style: AppTypography.labelMedium.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildStep2RevisionFormat(
+    StudyPlanModel plan,
+    StudyPlanSetupNotifier notifier,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Step 2 of 7',
+          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'What would you like to receive?',
+          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: 2,
+          mainAxisSpacing: AppSpacing.sm,
+          crossAxisSpacing: AppSpacing.sm,
+          childAspectRatio: 0.95,
+          children: LearningMode.values.map((mode) {
+            final isSelected = plan.learningModes.contains(mode);
+            return InkWell(
+              onTap: () => notifier.toggleLearningMode(mode),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? AppColors.primaryLight
+                      : AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isSelected ? AppColors.primary : AppColors.border,
+                    width: isSelected ? 2 : 1,
+                  ),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      mode.icon,
+                      color: isSelected
+                          ? AppColors.primaryDark
+                          : AppColors.textSecondary,
+                      size: 32,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      mode.label,
+                      style: AppTypography.titleSmall.copyWith(
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        color: isSelected
+                            ? AppColors.primaryDark
+                            : AppColors.textPrimary,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _getModeDescription(mode),
+                      style: AppTypography.bodySmall.copyWith(
+                        color: isSelected
+                            ? AppColors.primaryDark.withValues(alpha: 0.8)
+                            : AppColors.textSecondary,
+                        fontSize: 11,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStep3SelectDate(
+    StudyPlanModel plan,
+    StudyPlanSetupNotifier notifier,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Step 3 of 7',
+          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Choose your study date',
+          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        AppCalendar(
+          selectedDate: plan.date,
+          firstDate: DateTime.now().subtract(const Duration(days: 1)),
+          lastDate: DateTime.now().add(const Duration(days: 365)),
+          onDateChanged: (date) {
+            notifier.setDate(date);
+          },
+        ),
+        if (plan.date != null) ...[
+          const SizedBox(height: AppSpacing.lg),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight.withOpacity(0.3),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.event_available_rounded, color: AppColors.primaryDark),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Selected date', style: AppTypography.labelMedium.copyWith(color: AppColors.textSecondary)),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${_getWeekday(plan.date!.weekday)}, ${plan.date!.day} ${_getMonth(plan.date!.month)} ${plan.date!.year}',
+                        style: AppTypography.titleSmall.copyWith(color: AppColors.primaryDark, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildStep4TimeWindow(
+    StudyPlanModel plan,
+    StudyPlanSetupNotifier notifier,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Step 4 of 7',
+          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'When should we send notifications?',
+          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        Row(
+          children: [
+            Expanded(
+              child: _buildTimePickerBox(
+                context: context,
+                label: 'FROM',
+                hour: plan.activeStartHour,
+                minute: plan.activeStartMinute,
+                onChanged: (time) {
+                  notifier.setActiveHours(
+                    startHour: time.hour,
+                    startMinute: time.minute,
+                    endHour: plan.activeEndHour,
+                    endMinute: plan.activeEndMinute,
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            const Icon(
+              Icons.arrow_forward_rounded,
+              color: AppColors.textSecondary,
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: _buildTimePickerBox(
+                context: context,
+                label: 'TO',
+                hour: plan.activeEndHour,
+                minute: plan.activeEndMinute,
+                onChanged: (time) {
+                  notifier.setActiveHours(
+                    startHour: plan.activeStartHour,
+                    startMinute: plan.activeStartMinute,
+                    endHour: time.hour,
+                    endMinute: time.minute,
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        if (plan.activeWindowMinutes > 0)
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.access_time_filled_rounded,
+                  color: AppColors.primaryDark,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Text(
+                  'Study window: ${(plan.activeWindowMinutes / 60).toStringAsFixed(1)} hours',
+                  style: AppTypography.titleSmall.copyWith(
+                    color: AppColors.primaryDark,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.error.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.error_outline_rounded, color: AppColors.error),
+                const SizedBox(width: AppSpacing.sm),
+                Text(
+                  'End time must be after start time.',
+                  style: AppTypography.titleSmall.copyWith(
+                    color: AppColors.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTimePickerBox({
+    required BuildContext context,
+    required String label,
+    required int hour,
+    required int minute,
+    required ValueChanged<TimeOfDay> onChanged,
+  }) {
+    final period = hour >= 12 ? 'PM' : 'AM';
+    final h = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour);
+    final m = minute.toString().padLeft(2, '0');
+    final timeStr = '$h:$m $period';
+
+    return InkWell(
+      onTap: () async {
+        final time = await showTimePicker(
+          context: context,
+          initialTime: TimeOfDay(hour: hour, minute: minute),
         );
+        if (time != null) onChanged(time);
       },
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: AppTypography.labelMedium.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              timeStr,
+              style: AppTypography.titleLarge.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStep5Frequency(
+    StudyPlanModel plan,
+    StudyPlanSetupNotifier notifier,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Step 5 of 7',
+          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'How often should we notify you?',
+          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: AppSpacing.xl),
+
+        Text(
+          'Notify me every',
+          style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.md,
+          children: [10, 15, 30, 60].map((mins) {
+            final isSelected = plan.intervalMinutes == mins;
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => notifier.setIntervalMinutes(mins),
+                borderRadius: BorderRadius.circular(12),
+                child: Ink(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: isSelected ? AppColors.primary : AppColors.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isSelected ? AppColors.primary : AppColors.border,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Text(
+                    mins == 60 ? '1 hour' : '$mins min',
+                    style: AppTypography.titleSmall.copyWith(
+                      color: isSelected ? Colors.white : AppColors.textPrimary,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+
+        const SizedBox(height: AppSpacing.xl),
+
+        Text(
+          'Maximum Notifications',
+          style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border, width: 1.5),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: plan.maxNotifications > 1
+                      ? () => notifier.setMaxNotifications(plan.maxNotifications - 1)
+                      : null,
+                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(10)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Icon(
+                      Icons.remove_rounded,
+                      color: plan.maxNotifications > 1 ? AppColors.primary : AppColors.textSecondary.withValues(alpha: 0.3),
+                      size: 24,
+                    ),
+                  ),
+                ),
+              ),
+              Container(
+                width: 56,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: Border.symmetric(
+                    vertical: BorderSide(color: AppColors.border, width: 1.5),
+                  ),
+                ),
+                child: Text(
+                  '${plan.maxNotifications}',
+                  style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => notifier.setMaxNotifications(plan.maxNotifications + 1),
+                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(10)),
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Icon(Icons.add_rounded, color: AppColors.primary, size: 24),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: AppSpacing.xl),
+
+        if (plan.validationErrorMessage != null)
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.warning.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: AppColors.warning.withValues(alpha: 0.3),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      color: AppColors.warning,
+                      size: 20,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        plan.validationErrorMessage!,
+                        style: AppTypography.bodyMedium.copyWith(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AppButton.outline(
+                  label: 'Use ${plan.maxPossibleNotifications}',
+                  height: 40,
+                  onPressed: () => notifier.setMaxNotifications(
+                    plan.maxPossibleNotifications,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+            decoration: BoxDecoration(
+              color: AppColors.success.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.success.withValues(alpha: 0.2)),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_outline_rounded,
+                  color: AppColors.success,
+                  size: 20,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    '${plan.maxNotifications} notifications fit perfectly in this time window.',
+                    style: AppTypography.bodySmall.copyWith(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildStep6Configuration(
+    StudyPlanModel plan,
+    StudyPlanSetupNotifier notifier,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Step 6 of 7',
+          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Configure Generated Content',
+          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: AppSpacing.md),
+
+        if (plan.learningModes.contains(LearningMode.quiz))
+          _buildConfigSection(
+            title: 'Quiz Settings',
+            children: [
+              _buildDropdown(
+                label: 'Number of Questions',
+                options: ['5 Questions', '10 Questions', '20 Questions', '50 Questions'],
+                value: '${plan.quizQuestionCount} Questions',
+                onChanged: (val) {
+                  if (val != null) {
+                    notifier.setQuizQuestionCount(int.parse(val.split(' ').first));
+                  }
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _buildDropdown(
+                label: 'Difficulty Level',
+                options: ['Easy', 'Medium', 'Hard', 'Mixed'],
+                value: plan.quizDifficulty,
+                onChanged: (val) {
+                  if (val != null) notifier.setQuizDifficulty(val);
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _buildDropdown(
+                label: 'Question Type',
+                options: ['Single-Answer Multiple Choice', 'Multiple-Answer Multiple Choice', 'True / False'],
+                value: plan.quizQuestionType,
+                onChanged: (val) {
+                  if (val != null) notifier.setQuizQuestionType(val);
+                },
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              _buildTopicsSelector(plan, notifier),
+            ],
+          ),
+
+        if (plan.learningModes.contains(LearningMode.flashcards))
+          _buildConfigSection(
+            title: 'Flashcard Settings',
+            children: [
+              _buildFlashcardCountSelector(plan, notifier),
+              const SizedBox(height: AppSpacing.xl),
+              _buildTopicsSelector(plan, notifier),
+            ],
+          ),
+
+        if (plan.learningModes.contains(LearningMode.summary))
+          _buildConfigSection(
+            title: 'Summary Settings',
+            children: [
+              _buildDropdown(
+                label: 'Summary Length',
+                options: ['Short', 'Medium', 'Detailed'],
+                value: plan.summaryLength,
+                onChanged: (val) {
+                  if (val != null) notifier.setSummaryLength(val);
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _buildTopicsSelector(plan, notifier),
+            ],
+          ),
+
+        if (plan.learningModes.contains(LearningMode.keyPoints))
+          _buildConfigSection(
+            title: 'Key Point Settings',
+            children: [
+              _buildDropdown(
+                label: 'Number of Key Points',
+                options: ['5 points', '10 points', '15 points', '20 points'],
+                value: '${plan.keyPointCount} points',
+                onChanged: (val) {
+                  if (val != null) {
+                    notifier.setKeyPointCount(int.parse(val.split(' ').first));
+                  }
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _buildTopicsSelector(plan, notifier),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _buildConfigSection({
+    required String title,
+    required List<Widget> children,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ExpansionTile(
+        title: Text(
+          title,
+          style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700),
+        ),
+        initiallyExpanded: true,
+        childrenPadding: const EdgeInsets.all(AppSpacing.lg).copyWith(top: 0),
+        shape: const Border(),
+        children: children,
+      ),
+    );
+  }
+
+  Widget _buildDropdown({
+    required String label,
+    required List<String> options,
+    String? value,
+    ValueChanged<String?>? onChanged,
+  }) {
+    final selectedValue = (value != null && options.contains(value)) ? value : options.first;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: AppTypography.labelMedium.copyWith(
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            border: Border.all(color: AppColors.border),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: selectedValue,
+              icon: const Icon(Icons.expand_more_rounded, color: AppColors.textSecondary, size: 20),
+              dropdownColor: AppColors.surface,
+              borderRadius: BorderRadius.circular(12),
+              items: options
+                  .map((e) => DropdownMenuItem(
+                        value: e,
+                        child: Text(
+                          e,
+                          style: AppTypography.bodyMedium.copyWith(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ))
+                  .toList(),
+              onChanged: onChanged ?? (_) {},
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFlashcardCountSelector(StudyPlanModel plan, StudyPlanSetupNotifier notifier) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Flashcards to Generate',
+          style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Creates a reusable notification pool.',
+          style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.md,
+          children: [10, 20, 30, 50].map((count) {
+            final isSelected = plan.flashcardCount == count;
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => notifier.setFlashcardCount(count),
+                borderRadius: BorderRadius.circular(12),
+                child: Ink(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: isSelected ? AppColors.primary : AppColors.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isSelected ? AppColors.primary : AppColors.border,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Text(
+                    '$count cards',
+                    style: AppTypography.titleSmall.copyWith(
+                      color: isSelected ? Colors.white : AppColors.textPrimary,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTopicsSelector(StudyPlanModel plan, StudyPlanSetupNotifier notifier) {
+    final topics = [
+      'Machine Learning',
+      'Gradient Descent',
+      'Regularization',
+      'Neural Networks',
+    ];
+    
+    final selectedCount = plan.selectedTopics.length;
+    
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Concept Focus',
+                  style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  '$selectedCount of ${topics.length} selected',
+                  style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+            TextButton(
+              onPressed: () {
+                if (selectedCount == topics.length) {
+                  notifier.clearAllTopics();
+                } else {
+                  notifier.selectAllTopics(topics);
+                }
+              },
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                selectedCount == topics.length ? 'Clear All' : 'Select All',
+                style: AppTypography.labelMedium.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: topics.map((topic) {
+            final isSelected = plan.selectedTopics.contains(topic);
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => notifier.toggleTopic(topic),
+                borderRadius: BorderRadius.circular(8),
+                child: Ink(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isSelected ? AppColors.primaryLight.withValues(alpha: 0.3) : AppColors.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isSelected ? AppColors.primary : AppColors.border,
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isSelected) ...[
+                        const Icon(Icons.check_rounded, size: 16, color: AppColors.primaryDark),
+                        const SizedBox(width: 6),
+                      ],
+                      Text(
+                        topic,
+                        style: AppTypography.bodyMedium.copyWith(
+                          color: isSelected ? AppColors.primaryDark : AppColors.textPrimary,
+                          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+        if (selectedCount == 0)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Text(
+              'Select at least one topic.',
+              style: AppTypography.bodySmall.copyWith(
+                color: AppColors.error,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildStep7Review(StudyPlanModel plan) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Step 7 of 7',
+          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Schedule Preview',
+          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: AppSpacing.md),
+
+        AppCard(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _ReviewRow(
+                label: 'Study Material',
+                value: plan.fileName ?? 'Document',
+              ),
+              const Divider(height: 24),
+              _ReviewRow(
+                label: 'Revision Type',
+                value: plan.learningModes.map((e) => e.label).join(' + '),
+              ),
+              const Divider(height: 24),
+              _ReviewRow(
+                label: 'Date',
+                value: plan.date != null
+                    ? '${plan.date!.day} ${_getMonth(plan.date!.month)} ${plan.date!.year}'
+                    : '',
+              ),
+              const Divider(height: 24),
+              _ReviewRow(
+                label: 'Time Window',
+                value:
+                    '${_formatTime(plan.activeStartHour, plan.activeStartMinute)} – ${_formatTime(plan.activeEndHour, plan.activeEndMinute)}',
+              ),
+              const Divider(height: 24),
+              _ReviewRow(
+                label: 'Frequency',
+                value: 'Every ${plan.intervalMinutes} minutes',
+              ),
+              const Divider(height: 24),
+              _ReviewRow(
+                label: 'Notifications',
+                value: '${plan.maxNotifications}',
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -432,61 +1359,66 @@ class StudyPlanSetupScreen extends ConsumerWidget {
     final m = minute.toString().padLeft(2, '0');
     return '$h:$m $period';
   }
+
+  String _getMonth(int m) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return months[m - 1];
+  }
+
+  String _getWeekday(int w) {
+    const weekdays = [
+      'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
+    ];
+    return weekdays[w - 1];
+  }
+
+  String _getModeDescription(LearningMode mode) {
+    switch (mode) {
+      case LearningMode.quiz:
+        return 'Test yourself with quick questions.';
+      case LearningMode.flashcards:
+        return 'Review facts and definitions.';
+      case LearningMode.summary:
+        return 'Receive short revision summaries.';
+      case LearningMode.keyPoints:
+        return 'See the most important concepts.';
+    }
+  }
 }
 
-class _TimeBox extends StatelessWidget {
+class _ReviewRow extends StatelessWidget {
   final String label;
-  final String timeString;
-  final VoidCallback onTap;
-
-  const _TimeBox({
-    required this.label,
-    required this.timeString,
-    required this.onTap,
-  });
+  final String value;
+  const _ReviewRow({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppSpacing.roundedSm,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: AppSpacing.roundedSm,
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: AppTypography.bodySmall.copyWith(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-              ),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 2,
+          child: Text(
+            label,
+            style: AppTypography.bodyMedium.copyWith(
+              color: AppColors.textSecondary,
             ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  timeString,
-                  style: AppTypography.titleMedium.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const Icon(
-                  Icons.access_time_rounded,
-                  size: 18,
-                  color: AppColors.primary,
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
-      ),
+        Expanded(
+          flex: 3,
+          child: Text(
+            value,
+            style: AppTypography.titleSmall.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+            textAlign: TextAlign.right,
+          ),
+        ),
+      ],
     );
   }
 }

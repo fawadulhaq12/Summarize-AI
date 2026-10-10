@@ -17,9 +17,11 @@ while ($true) {
         & $adb -s $device shell am start -n "com.summarizeai.summarizeai/com.summarizeai.summarizeai.MainActivity"
         Write-Host "`n[✓] SUCCESS: RecallAI is now running on your phone!" -ForegroundColor Green
         break
-    } elseif ($output -match "unauthorized") {
+    }
+    elseif ($output -match "unauthorized") {
         Write-Host "[!] Phone connected but UNAUTHORIZED! Check your phone screen and tap 'Always allow'." -ForegroundColor Magenta
-    } else {
+    }
+    else {
         Write-Host "." -NoNewline
     }
     Start-Sleep -Seconds 2
