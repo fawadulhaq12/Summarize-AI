@@ -3,12 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
-import '../../../navigation/presentation/widgets/app_drawer.dart';
 import '../../domain/models/task_model.dart';
 import '../providers/tasks_provider.dart';
 
@@ -24,9 +22,67 @@ class TasksScreen extends ConsumerWidget {
     final overdue = tasksState.overdueTasks;
     final progress = tasksState.progressRatio;
 
+    final allPending = tasksState.tasks.where((t) => !t.isCompleted).toList();
+    allPending.sort((a, b) {
+      if (a.isOverdue != b.isOverdue) return a.isOverdue ? -1 : 1;
+      final dateCompare = a.dueDate.compareTo(b.dueDate);
+      if (dateCompare != 0) return dateCompare;
+      return b.priority.index.compareTo(a.priority.index);
+    });
+    final nextUp = allPending.isNotEmpty ? allPending.first : null;
+
+    Widget buildEmptyState() {
+      if (tasksState.tasks.isEmpty) {
+        return Center(
+          child: Column(
+            children: [
+              const Icon(Icons.task_alt_rounded, size: 52, color: AppColors.textTertiary),
+              const SizedBox(height: AppSpacing.md),
+              Text('No tasks yet', style: AppTypography.titleSmall.copyWith(color: AppColors.textSecondary)),
+              const SizedBox(height: AppSpacing.sm),
+              Text('Add your first task and organize your day.', style: AppTypography.bodySmall.copyWith(color: AppColors.textTertiary)),
+            ],
+          ),
+        );
+      }
+      if (tasksState.activeFilter == 'Pending') {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xl),
+            child: Text('No pending tasks.', style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondary)),
+          ),
+        );
+      }
+      if (tasksState.activeFilter == 'Completed') {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xl),
+            child: Text('No completed tasks yet.', style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondary)),
+          ),
+        );
+      }
+      return const SizedBox.shrink();
+    }
+
     return AppScaffold(
-      drawer: context.isMobile ? const AppDrawer() : null,
-      appBar: AppBar(title: const Text('Daily Tasks')),
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        elevation: 0,
+        backgroundColor: AppColors.primaryDark,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          tooltip: 'Back',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Text(
+          'Daily Tasks',
+          style: AppTypography.titleMedium.copyWith(
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'tasks_fab',
         onPressed: () => _showTaskDialog(context, notifier),
@@ -34,6 +90,7 @@ class TasksScreen extends ConsumerWidget {
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
         label: const Text('Add Task'),
+        elevation: 3,
       ),
       body: tasksState.isLoading
           ? const Center(child: AppLoading(message: 'Loading tasks...'))
@@ -54,57 +111,55 @@ class TasksScreen extends ConsumerWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Daily Productivity Progress',
-                                        style: AppTypography.titleSmall
-                                            .copyWith(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        '${tasksState.completedCount} of ${tasksState.totalCount} tasks completed',
-                                        style: AppTypography.bodySmall.copyWith(
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ],
+                                Text(
+                                  'Daily Progress',
+                                  style: AppTypography.titleSmall.copyWith(
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                const SizedBox(width: AppSpacing.sm),
                                 Text(
                                   '${(progress * 100).toInt()}%',
-                                  style: AppTypography.headlineMedium.copyWith(
+                                  style: AppTypography.titleMedium.copyWith(
                                     fontWeight: FontWeight.w800,
                                     color: AppColors.primary,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: AppSpacing.md),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(5),
-                              child: LinearProgressIndicator(
-                                value: progress,
-                                minHeight: 8,
-                                backgroundColor: AppColors.border,
-                                valueColor: const AlwaysStoppedAnimation<Color>(
-                                  AppColors.primary,
-                                ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${tasksState.completedCount} of ${tasksState.totalCount} tasks completed',
+                              style: AppTypography.bodySmall.copyWith(
+                                color: AppColors.textSecondary,
                               ),
                             ),
+                            const SizedBox(height: AppSpacing.md),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: progress,
+                                minHeight: 6,
+                                backgroundColor: AppColors.border,
+                                valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
+                              ),
+                            ),
+                            if (tasksState.totalCount > 0 && tasksState.completedCount == tasksState.totalCount)
+                              Padding(
+                                padding: const EdgeInsets.only(top: AppSpacing.md),
+                                child: Text(
+                                  'All tasks completed for today 🎉',
+                                  style: AppTypography.labelMedium.copyWith(
+                                    color: AppColors.primaryDark,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
 
                       // Overdue Warning Banner
-                      if (overdue.isNotEmpty &&
-                          tasksState.activeFilter != 'Completed') ...[
+                      if (overdue.isNotEmpty && tasksState.activeFilter != 'Completed') ...[
                         const SizedBox(height: AppSpacing.md),
                         Container(
                           padding: const EdgeInsets.all(AppSpacing.md),
@@ -117,10 +172,7 @@ class TasksScreen extends ConsumerWidget {
                           ),
                           child: Row(
                             children: [
-                              const Icon(
-                                Icons.warning_amber_rounded,
-                                color: AppColors.error,
-                              ),
+                              const Icon(Icons.warning_amber_rounded, color: AppColors.error),
                               const SizedBox(width: AppSpacing.sm),
                               Expanded(
                                 child: Text(
@@ -138,31 +190,35 @@ class TasksScreen extends ConsumerWidget {
 
                       const SizedBox(height: AppSpacing.lg),
 
-                      // Filter Chips Row
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
+                      // Segmented Filter Controls
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
                         child: Row(
-                          children: ['All', 'Pending', 'Completed'].map((
-                            filter,
-                          ) {
-                            final isSelected =
-                                tasksState.activeFilter == filter;
-                            return Padding(
-                              padding: const EdgeInsets.only(
-                                right: AppSpacing.sm,
-                              ),
-                              child: ChoiceChip(
-                                label: Text(filter),
-                                selected: isSelected,
-                                onSelected: (_) => notifier.setFilter(filter),
-                                selectedColor: AppColors.primary,
-                                labelStyle: TextStyle(
-                                  color: isSelected
-                                      ? Colors.white
-                                      : AppColors.textPrimary,
-                                  fontWeight: isSelected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
+                          children: ['All', 'Pending', 'Completed'].map((filter) {
+                            final isSelected = tasksState.activeFilter == filter;
+                            return Expanded(
+                              child: GestureDetector(
+                                onTap: () => notifier.setFilter(filter),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
+                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: isSelected ? AppColors.primary : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    filter,
+                                    style: AppTypography.labelMedium.copyWith(
+                                      color: isSelected ? Colors.white : AppColors.textPrimary,
+                                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                                    ),
+                                  ),
                                 ),
                               ),
                             );
@@ -170,46 +226,60 @@ class TasksScreen extends ConsumerWidget {
                         ),
                       ),
 
-                      const SizedBox(height: AppSpacing.md),
+                      const SizedBox(height: AppSpacing.lg),
 
-                      // Tasks List or Empty State
-                      if (filtered.isEmpty) ...[
-                        const SizedBox(height: AppSpacing.xl),
-                        Center(
-                          child: Column(
+                      // Next Up Feature
+                      if (nextUp != null && tasksState.activeFilter != 'Completed') ...[
+                        Text('Next Up', style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: AppSpacing.sm),
+                        AppCard(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          child: Row(
                             children: [
-                              const Icon(
-                                Icons.task_alt_rounded,
-                                size: 52,
-                                color: AppColors.textTertiary,
-                              ),
-                              const SizedBox(height: AppSpacing.md),
-                              Text(
-                                'No ${tasksState.activeFilter.toLowerCase()} tasks found.',
-                                style: AppTypography.titleSmall.copyWith(
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                              Text(
-                                'Tap "Add Task" to create your first goal.',
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: AppColors.textTertiary,
+                              const Icon(Icons.play_circle_fill_rounded, color: AppColors.primary, size: 28),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      nextUp.title,
+                                      style: AppTypography.labelLarge.copyWith(fontWeight: FontWeight.w600),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Row(
+                                      children: [
+                                        Text(nextUp.category, style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary, fontSize: 11)),
+                                        if (nextUp.reminderTime != null) ...[
+                                          const SizedBox(width: 4),
+                                          const Text('•', style: TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                                          const SizedBox(width: 4),
+                                          Text(nextUp.reminderTime!.format(context), style: AppTypography.bodySmall.copyWith(color: AppColors.primary, fontSize: 11, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
                         ),
+                        const SizedBox(height: AppSpacing.xl),
+                      ],
+
+                      // Tasks List or Empty State
+                      if (filtered.isEmpty) ...[
+                        const SizedBox(height: AppSpacing.xl),
+                        buildEmptyState(),
                       ] else ...[
                         ...filtered.map((task) {
                           return _TaskCard(
                             task: task,
-                            onToggle: () =>
-                                notifier.toggleTaskCompleted(task.id),
-                            onEdit: () =>
-                                _showTaskDialog(context, notifier, task: task),
-                            onDelete: () =>
-                                _confirmDelete(context, notifier, task.id),
+                            onToggle: () => notifier.toggleTaskCompleted(task.id),
+                            onEdit: () => _showTaskDialog(context, notifier, task: task),
+                            onDelete: () => _confirmDelete(context, notifier, task.id),
                           );
                         }),
                       ],
@@ -499,15 +569,20 @@ class _TaskCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Checkbox
-            Checkbox(
-              value: task.isCompleted,
-              activeColor: AppColors.primary,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(4),
+            SizedBox(
+              height: 24,
+              width: 24,
+              child: Checkbox(
+                value: task.isCompleted,
+                activeColor: AppColors.success,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                onChanged: (_) => onToggle(),
               ),
-              onChanged: (_) => onToggle(),
             ),
-            const SizedBox(width: AppSpacing.xs),
+            const SizedBox(width: AppSpacing.md),
 
             // Main Task Content
             Expanded(
@@ -521,48 +596,45 @@ class _TaskCard extends StatelessWidget {
                         child: Text(
                           task.title,
                           style: AppTypography.titleSmall.copyWith(
-                            fontWeight: FontWeight.w700,
-                            decoration: task.isCompleted
-                                ? TextDecoration.lineThrough
-                                : TextDecoration.none,
-                            color: task.isCompleted
-                                ? AppColors.textTertiary
-                                : AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                            decoration: task.isCompleted ? TextDecoration.lineThrough : TextDecoration.none,
+                            decorationColor: AppColors.textTertiary,
+                            color: task.isCompleted ? AppColors.textSecondary : AppColors.textPrimary,
                           ),
                         ),
                       ),
                       // Priority Badge
                       Container(
+                        margin: const EdgeInsets.only(left: AppSpacing.sm),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
+                          horizontal: 8,
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: task.priority.color.withValues(alpha: 0.12),
+                          color: task.priority.color.withValues(alpha: 0.1),
                           borderRadius: AppSpacing.roundedSm,
                         ),
                         child: Text(
                           task.priority.label,
                           style: TextStyle(
                             fontSize: 10,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                             color: task.priority.color,
                           ),
                         ),
                       ),
                     ],
                   ),
-                  if (task.description != null &&
-                      task.description!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
+                  if (task.description != null && task.description!.isNotEmpty) ...[
+                    const SizedBox(height: 4),
                     Text(
                       task.description!,
                       style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                        color: task.isCompleted ? AppColors.textTertiary : AppColors.textSecondary,
                       ),
                     ),
                   ],
-                  const SizedBox(height: AppSpacing.sm),
+                  const SizedBox(height: AppSpacing.md),
                   Wrap(
                     spacing: AppSpacing.sm,
                     runSpacing: 4,
@@ -590,18 +662,18 @@ class _TaskCard extends StatelessWidget {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              Icons.notifications_active_outlined,
+                            Icon(
+                              Icons.schedule_rounded,
                               size: 13,
-                              color: AppColors.primary,
+                              color: task.isCompleted ? AppColors.textTertiary : AppColors.textSecondary,
                             ),
-                            const SizedBox(width: 2),
+                            const SizedBox(width: 4),
                             Text(
                               task.reminderTime!.format(context),
                               style: AppTypography.bodySmall.copyWith(
                                 fontSize: 11,
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w600,
+                                color: task.isCompleted ? AppColors.textTertiary : AppColors.textSecondary,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ],
@@ -634,42 +706,46 @@ class _TaskCard extends StatelessWidget {
             ),
 
             // Actions Menu
-            PopupMenuButton<String>(
-              icon: const Icon(
-                Icons.more_vert_rounded,
-                size: 20,
-                color: AppColors.textTertiary,
+            SizedBox(
+              height: 24,
+              child: PopupMenuButton<String>(
+                padding: EdgeInsets.zero,
+                icon: const Icon(
+                  Icons.more_vert_rounded,
+                  size: 20,
+                  color: AppColors.textTertiary,
+                ),
+                onSelected: (val) {
+                  if (val == 'edit') onEdit();
+                  if (val == 'delete') onDelete();
+                },
+                itemBuilder: (ctx) => [
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit_outlined, size: 18),
+                        SizedBox(width: 8),
+                        Text('Edit'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: AppColors.error,
+                        ),
+                        SizedBox(width: 8),
+                        Text('Delete', style: TextStyle(color: AppColors.error)),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              onSelected: (val) {
-                if (val == 'edit') onEdit();
-                if (val == 'delete') onDelete();
-              },
-              itemBuilder: (ctx) => [
-                const PopupMenuItem(
-                  value: 'edit',
-                  child: Row(
-                    children: [
-                      Icon(Icons.edit_outlined, size: 18),
-                      SizedBox(width: 8),
-                      Text('Edit'),
-                    ],
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: 'delete',
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.delete_outline_rounded,
-                        size: 18,
-                        color: AppColors.error,
-                      ),
-                      SizedBox(width: 8),
-                      Text('Delete', style: TextStyle(color: AppColors.error)),
-                    ],
-                  ),
-                ),
-              ],
             ),
           ],
         ),
