@@ -177,24 +177,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
 
-          // Branch 2: Study
+          // Branch 2: Planner (Study Planner Overview / Calendar)
           StatefulShellBranch(
             routes: [
               GoRoute(
                 path: RoutePaths.study,
                 name: RouteNames.study,
-                builder: (context, state) => const StudyScreen(),
+                builder: (context, state) => const RevisionCalendarScreen(),
               ),
             ],
           ),
 
-          // Branch 3: Recall
+          // Branch 3: Tasks
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: RoutePaths.recall,
-                name: RouteNames.recall,
-                builder: (context, state) => const SmartRecallDashboardScreen(),
+                path: RoutePaths.tasks,
+                name: RouteNames.tasks,
+                builder: (context, state) => const TasksScreen(),
               ),
             ],
           ),
@@ -395,11 +395,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SmartRecallSetupScreen(),
       ),
       GoRoute(
-        path: RoutePaths.tasks,
-        name: RouteNames.tasks,
+        path: RoutePaths.recall,
+        name: RouteNames.recall,
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const TasksScreen(),
+        builder: (context, state) => const SmartRecallDashboardScreen(),
       ),
+
       GoRoute(
         path: RoutePaths.subjects,
         name: RouteNames.subjects,
@@ -442,6 +443,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               'This feature is part of upcoming phase modules and will be integrated with full AI capabilities.';
           return ComingSoonScreen(title: title, description: desc);
         },
+      ),
+      GoRoute(
+        path: '/study-center',
+        name: 'studyCenter',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const StudyScreen(),
       ),
     ],
   );

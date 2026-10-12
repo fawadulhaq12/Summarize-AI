@@ -53,9 +53,18 @@ final filteredDocumentsProvider = Provider<List<DocumentModel>>((ref) {
   return docsAsync.when(
     data: (docs) {
       return docs.where((doc) {
-        final matchesFilter =
-            filter == 'All' ||
-            doc.type.label.toUpperCase() == filter.toUpperCase();
+        bool matchesFilter = false;
+        if (filter == 'All') {
+          matchesFilter = true;
+        } else if (filter == 'Documents') {
+          matchesFilter = doc.type == DocumentType.pdf ||
+              doc.type == DocumentType.docx ||
+              doc.type == DocumentType.txt;
+        } else {
+          // 'Summaries' or 'Generated' - currently no distinct models for these in the document list
+          matchesFilter = false;
+        }
+
         final matchesQuery =
             query.isEmpty || doc.title.toLowerCase().contains(query);
         return matchesFilter && matchesQuery;

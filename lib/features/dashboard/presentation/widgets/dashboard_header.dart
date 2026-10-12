@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -215,8 +214,9 @@ class DashboardHeader extends ConsumerWidget {
                   radius: 20,
                   backgroundColor: AppColors.primaryLight,
                   backgroundImage: avatarUrl != null
-                      ? CachedNetworkImageProvider(avatarUrl!)
+                      ? NetworkImage(avatarUrl!)
                       : null,
+                  onBackgroundImageError: avatarUrl != null ? (_, __) {} : null,
                   child: avatarUrl == null
                       ? const Icon(
                           Icons.person_rounded,

@@ -51,6 +51,30 @@ class _StudyScreenState extends State<StudyScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Smart Review Card
+            AppCard(
+              onTap: () => context.pushNamed(RouteNames.recall),
+              padding: const EdgeInsets.all(AppSpacing.md),
+              backgroundColor: AppColors.primaryLight,
+              child: Row(
+                children: [
+                  const Icon(Icons.psychology_outlined, color: AppColors.primary, size: 28),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Smart Review Dashboard', style: AppTypography.titleSmall.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700)),
+                        Text('Review due concepts and items', style: AppTypography.bodySmall.copyWith(color: AppColors.primary)),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.arrow_forward_ios_rounded, size: 16, color: AppColors.primary),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            
             // Study Mode Selector
             Row(
               children: [

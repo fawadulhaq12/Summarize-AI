@@ -138,7 +138,7 @@ class _AppCalendarState extends State<AppCalendar> {
               if (isSelected) {
                 textColor = Colors.white;
               } else if (!selectable || !isCurrentMonth) {
-                textColor = AppColors.textSecondary.withOpacity(0.4);
+                textColor = AppColors.textSecondary.withValues(alpha: 0.4);
               } else if (isToday) {
                 textColor = AppColors.primaryDark;
               } else {
@@ -153,7 +153,7 @@ class _AppCalendarState extends State<AppCalendar> {
                 );
               } else if (isToday) {
                 decoration = BoxDecoration(
-                  color: AppColors.primaryLight.withOpacity(0.3),
+                  color: AppColors.primaryLight.withValues(alpha: 0.3),
                   shape: BoxShape.circle,
                   border: Border.all(color: AppColors.primary, width: 1.5),
                 );

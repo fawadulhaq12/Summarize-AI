@@ -1,4 +1,4 @@
-import 'package:file_picker/file_picker.dart';
+import '../../../../core/services/document_picker_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +10,6 @@ import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
-import '../../domain/models/upload_file_info.dart';
 import '../providers/documents_provider.dart';
 
 class UploadDocumentScreen extends ConsumerStatefulWidget {
@@ -28,26 +27,24 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
     setState(() => _isPicking = true);
 
     try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'docx', 'txt'],
+      final pickerResult = await DocumentPickerService.pickDocument(
+        allowedExtensions: DocumentPickerService.summarizerExtensions,
         withData: true,
       );
 
-      if (result != null && result.files.isNotEmpty) {
-        final platformFile = result.files.first;
-        final uploadInfo = UploadFileInfo.fromSelection(
-          name: platformFile.name,
-          sizeBytes: platformFile.size,
-          path: platformFile.path,
-          bytes: platformFile.bytes,
-        );
-
-        ref.read(uploadNotifierProvider.notifier).selectFile(uploadInfo);
+      if (pickerResult.isCancelled) {
+        return;
       }
-    } catch (e) {
-      if (mounted) {
-        context.showSnackBar('Error selecting file: $e', isError: true);
+
+      if (pickerResult.userErrorMessage != null) {
+        if (mounted) {
+          context.showSnackBar(pickerResult.userErrorMessage!, isError: true);
+        }
+        return;
+      }
+
+      if (pickerResult.file != null) {
+        ref.read(uploadNotifierProvider.notifier).selectFile(pickerResult.file!);
       }
     } finally {
       if (mounted) {

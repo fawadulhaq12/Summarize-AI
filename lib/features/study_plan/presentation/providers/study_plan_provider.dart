@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../documents/domain/models/upload_file_info.dart';
 import '../../data/repositories/mock_study_plan_repository.dart';
 import '../../domain/models/review_event_model.dart';
 import '../../domain/models/study_plan_model.dart';
@@ -46,13 +47,35 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     state = state.copyWith(date: date);
   }
 
-  void setDocument(
-      {String? id, String? title, String? fileName, int? fileSize}) {
+  void setDocument({
+    String? id,
+    String? title,
+    String? fileName,
+    int? fileSize,
+    List<String>? topics,
+  }) {
+    final effectiveTopics = topics ??
+        UploadFileInfo.fromSelection(
+          name: fileName ?? title ?? 'Study Material',
+          sizeBytes: fileSize ?? 1024,
+        ).extractedTopics;
+
     state = state.copyWith(
       documentId: id,
       documentTitle: title,
       fileName: fileName,
       fileSize: fileSize,
+      availableTopics: effectiveTopics,
+      selectedTopics: Set<String>.from(effectiveTopics),
+    );
+  }
+
+  void clearDocument() {
+    state = state.copyWith(
+      documentId: null,
+      documentTitle: null,
+      fileName: null,
+      fileSize: null,
     );
   }
 

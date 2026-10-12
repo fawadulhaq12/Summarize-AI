@@ -215,7 +215,7 @@ void main() {
         // Drawer is open
         expect(find.text('Documents'), findsWidgets);
         expect(find.text('Study'), findsWidgets);
-        expect(find.text('Recall'), findsWidgets);
+        expect(find.text('Smart Recall'), findsWidgets);
         expect(find.text('Analytics'), findsOneWidget);
         expect(find.text('Plagiarism Checker'), findsOneWidget);
         expect(find.text('Settings'), findsOneWidget);
@@ -257,19 +257,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('My Documents'), findsOneWidget);
 
-    // Tap Study Tab (index 2)
-    final studyTab = find.byIcon(Icons.school_outlined);
-    expect(studyTab, findsOneWidget);
-    await tester.tap(studyTab);
+    // Tap Planner Tab (index 2)
+    final plannerTab = find.byIcon(Icons.calendar_month_outlined);
+    expect(plannerTab, findsOneWidget);
+    await tester.tap(plannerTab);
     await tester.pumpAndSettle();
-    expect(find.text('Study Center'), findsOneWidget);
+    expect(find.text('Study Planner'), findsOneWidget);
 
-    // Tap Recall Tab (index 3)
-    final recallTab = find.byIcon(Icons.psychology_outlined);
-    expect(recallTab, findsOneWidget);
-    await tester.tap(recallTab);
+    // Tap Tasks Tab (index 3)
+    final tasksTab = find.byIcon(Icons.check_box_outlined);
+    expect(tasksTab, findsOneWidget);
+    await tester.tap(tasksTab);
     await tester.pumpAndSettle();
-    expect(find.text('Smart Recall'), findsWidgets);
+    expect(find.text('Daily Tasks'), findsOneWidget);
 
     // Tap Profile Tab (index 4)
     final profileTab = find.byIcon(Icons.person_outline_rounded);

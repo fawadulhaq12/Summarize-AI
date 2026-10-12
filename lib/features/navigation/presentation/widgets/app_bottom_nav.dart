@@ -24,71 +24,59 @@ class AppBottomNav extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: NavigationBar(
-          selectedIndex: currentIndex,
-          onDestinationSelected: onTap,
-          backgroundColor: AppColors.surface,
-          indicatorColor: AppColors.primaryLight,
-          elevation: 0,
-          height: 64,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: [
-            NavigationDestination(
-              icon: const Icon(
-                Icons.home_outlined,
+        child: NavigationBarTheme(
+          data: NavigationBarThemeData(
+            labelTextStyle: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) {
+                return const TextStyle(
+                  color: AppColors.primaryDark,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                );
+              }
+              return const TextStyle(
                 color: AppColors.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              );
+            }),
+          ),
+          child: NavigationBar(
+            selectedIndex: currentIndex,
+            onDestinationSelected: onTap,
+            backgroundColor: AppColors.surface,
+            indicatorColor: AppColors.primaryLight,
+            elevation: 0,
+            height: 68,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined, color: AppColors.textSecondary),
+                selectedIcon: Icon(Icons.home_rounded, color: AppColors.primaryDark),
+                label: 'Home',
               ),
-              selectedIcon: const Icon(
-                Icons.home_rounded,
-                color: AppColors.primaryDark,
+              NavigationDestination(
+                icon: Icon(Icons.folder_outlined, color: AppColors.textSecondary),
+                selectedIcon: Icon(Icons.folder_rounded, color: AppColors.primaryDark),
+                label: 'Library',
               ),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: const Icon(
-                Icons.folder_outlined,
-                color: AppColors.textSecondary,
+              NavigationDestination(
+                icon: Icon(Icons.calendar_month_outlined, color: AppColors.textSecondary),
+                selectedIcon: Icon(Icons.calendar_month_rounded, color: AppColors.primaryDark),
+                label: 'Planner',
               ),
-              selectedIcon: const Icon(
-                Icons.folder_rounded,
-                color: AppColors.primaryDark,
+              NavigationDestination(
+                icon: Icon(Icons.check_box_outlined, color: AppColors.textSecondary),
+                selectedIcon: Icon(Icons.check_box_rounded, color: AppColors.primaryDark),
+                label: 'Tasks',
               ),
-              label: 'Library',
-            ),
-            NavigationDestination(
-              icon: const Icon(
-                Icons.school_outlined,
-                color: AppColors.textSecondary,
+              NavigationDestination(
+                icon: Icon(Icons.person_outline_rounded, color: AppColors.textSecondary),
+                selectedIcon: Icon(Icons.person_rounded, color: AppColors.primaryDark),
+                label: 'Profile',
               ),
-              selectedIcon: const Icon(
-                Icons.school_rounded,
-                color: AppColors.primaryDark,
-              ),
-              label: 'Study',
-            ),
-            NavigationDestination(
-              icon: const Icon(
-                Icons.psychology_outlined,
-                color: AppColors.textSecondary,
-              ),
-              selectedIcon: const Icon(
-                Icons.psychology_rounded,
-                color: AppColors.primaryDark,
-              ),
-              label: 'Recall',
-            ),
-            NavigationDestination(
-              icon: const Icon(
-                Icons.person_outline_rounded,
-                color: AppColors.textSecondary,
-              ),
-              selectedIcon: const Icon(
-                Icons.person_rounded,
-                color: AppColors.primaryDark,
-              ),
-              label: 'Profile',
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

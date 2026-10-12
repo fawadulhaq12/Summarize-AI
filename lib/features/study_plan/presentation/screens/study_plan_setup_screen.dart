@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:file_picker/file_picker.dart';
+import '../../../../core/services/document_picker_service.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -54,32 +54,39 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
   }
 
   Future<void> _pickFile(StudyPlanSetupNotifier notifier) async {
-    try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'ppt', 'pptx', 'docx', 'txt'],
-      );
-      if (result != null && result.files.isNotEmpty) {
-        final file = result.files.first;
-        notifier.setDocument(
-          id: 'doc-${DateTime.now().millisecondsSinceEpoch}', // Generate a mock ID for now
-          title: file.name,
-          fileName: file.name,
-          fileSize: file.size,
-        );
-      }
-    } catch (e) {
+    final pickerResult = await DocumentPickerService.pickDocument(
+      allowedExtensions: DocumentPickerService.studyPlannerExtensions,
+      withData: true,
+    );
+
+    if (pickerResult.isCancelled) {
+      return;
+    }
+
+    if (pickerResult.userErrorMessage != null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Error picking file: $e',
+              pickerResult.userErrorMessage!,
               style: AppTypography.bodyMedium.copyWith(color: Colors.white),
             ),
             backgroundColor: AppColors.error,
           ),
         );
       }
+      return;
+    }
+
+    if (pickerResult.file != null) {
+      final file = pickerResult.file!;
+      notifier.setDocument(
+        id: 'doc-${DateTime.now().millisecondsSinceEpoch}',
+        title: file.name,
+        fileName: file.name,
+        fileSize: file.sizeBytes,
+        topics: file.extractedTopics,
+      );
     }
   }
 
@@ -366,12 +373,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                     const SizedBox(height: 4),
                     TextButton(
                       onPressed: () {
-                        notifier.setDocument(
-                          id: '',
-                          title: '',
-                          fileName: null,
-                          fileSize: null,
-                        );
+                        notifier.clearDocument();
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                             content: Text('Document removed'),
@@ -570,7 +572,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.primaryLight.withOpacity(0.3),
+              color: AppColors.primaryLight.withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -1189,12 +1191,14 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
   }
 
   Widget _buildTopicsSelector(StudyPlanModel plan, StudyPlanSetupNotifier notifier) {
-    final topics = [
-      'Machine Learning',
-      'Gradient Descent',
-      'Regularization',
-      'Neural Networks',
-    ];
+    final topics = plan.availableTopics.isNotEmpty
+        ? plan.availableTopics
+        : const [
+            'Foundational Overview',
+            'Core Mechanisms',
+            'Key Applications',
+            'Exam High-Yield Points',
+          ];
     
     final selectedCount = plan.selectedTopics.length;
     

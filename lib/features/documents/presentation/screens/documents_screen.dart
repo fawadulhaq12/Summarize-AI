@@ -148,7 +148,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
-                        children: ['All', 'PDF', 'DOCX', 'TXT'].map((filter) {
+                        children: ['All', 'Documents', 'Summaries', 'Generated'].map((filter) {
                           final isSelected = selectedFilter == filter;
                           return Padding(
                             padding: const EdgeInsets.only(right: 8.0),

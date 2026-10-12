@@ -228,10 +228,9 @@ Asymptotic analysis quantifies algorithm efficiency as input size N scales towar
           : (docType == DocumentType.docx ? 4 : 8),
       status: DocumentStatus.uploading,
       filePath: file.path,
-      extractedText: file.bytes != null
-          ? String.fromCharCodes(file.bytes!.take(1000))
-          : 'Extracted content for ${file.name}.\n\nThis document was uploaded and parsed locally by Summarize AI.',
-      isDemo: true,
+      extractedText: file.extractedText ??
+          'Extracted content for ${file.name}.\n\nThis document was uploaded and parsed locally by Summarize AI.',
+      isDemo: false,
     );
 
     _documents.insert(0, newDoc);

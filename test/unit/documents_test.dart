@@ -67,7 +67,7 @@ void main() {
     );
 
     test(
-      '5. Upload document adds new document to repository in demo mode',
+      '5. Upload document adds new document to repository as active user document',
       () async {
         final validFile = UploadFileInfo.fromSelection(
           name: 'User Study Guide.pdf',
@@ -77,7 +77,7 @@ void main() {
 
         final uploaded = await repository.uploadDocument(validFile);
         expect(uploaded.title, 'User Study Guide.pdf');
-        expect(uploaded.isDemo, true);
+        expect(uploaded.isDemo, false);
 
         final allDocs = await repository.getDocuments();
         expect(allDocs.any((d) => d.id == uploaded.id), true);

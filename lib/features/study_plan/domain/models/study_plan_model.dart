@@ -29,6 +29,7 @@ class StudyPlanModel {
   
   // Phase 3 configuration state
   final int flashcardCount;
+  final List<String> availableTopics;
   final Set<String> selectedTopics;
   
   // Quiz configuration state
@@ -56,11 +57,17 @@ class StudyPlanModel {
     this.maxNotifications = 20,
     this.notificationsEnabled = true,
     this.flashcardCount = 10,
+    this.availableTopics = const [
+      'Foundational Overview',
+      'Core Mechanisms',
+      'Key Applications',
+      'Exam High-Yield Points',
+    ],
     this.selectedTopics = const {
-      'Machine Learning',
-      'Gradient Descent',
-      'Regularization',
-      'Neural Networks',
+      'Foundational Overview',
+      'Core Mechanisms',
+      'Key Applications',
+      'Exam High-Yield Points',
     },
     this.quizQuestionCount = 5,
     this.quizDifficulty = 'Medium',
@@ -85,6 +92,7 @@ class StudyPlanModel {
     int? maxNotifications,
     bool? notificationsEnabled,
     int? flashcardCount,
+    List<String>? availableTopics,
     Set<String>? selectedTopics,
     int? quizQuestionCount,
     String? quizDifficulty,
@@ -108,6 +116,7 @@ class StudyPlanModel {
       maxNotifications: maxNotifications ?? this.maxNotifications,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
       flashcardCount: flashcardCount ?? this.flashcardCount,
+      availableTopics: availableTopics ?? this.availableTopics,
       selectedTopics: selectedTopics ?? this.selectedTopics,
       quizQuestionCount: quizQuestionCount ?? this.quizQuestionCount,
       quizDifficulty: quizDifficulty ?? this.quizDifficulty,

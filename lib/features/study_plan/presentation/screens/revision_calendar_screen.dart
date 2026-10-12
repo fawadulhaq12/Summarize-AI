@@ -9,7 +9,6 @@ import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../domain/models/review_event_model.dart';
-import '../../domain/models/study_plan_model.dart';
 import '../providers/study_plan_provider.dart';
 
 class RevisionCalendarScreen extends ConsumerWidget {
@@ -28,12 +27,16 @@ class RevisionCalendarScreen extends ConsumerWidget {
         backgroundColor: AppColors.primaryDark,
         foregroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: () {
-            if (context.canPop()) context.pop();
-          },
-        ),
+        leading: (ModalRoute.of(context)?.canPop ?? false)
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                onPressed: () {
+                  if (Navigator.of(context).canPop()) {
+                    Navigator.of(context).pop();
+                  }
+                },
+              )
+            : null,
         actions: [
           IconButton(
             icon: const Icon(Icons.history_rounded, color: Colors.white),

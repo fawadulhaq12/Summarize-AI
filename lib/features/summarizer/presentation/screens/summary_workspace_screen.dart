@@ -1,4 +1,4 @@
-import 'package:file_picker/file_picker.dart';
+import '../../../../core/services/document_picker_service.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -132,36 +132,34 @@ class _SummaryWorkspaceScreenState
   }
 
   Future<void> _handlePickAndUploadFile() async {
+    setState(() => _isUploadingFile = true);
     try {
-      setState(() => _isUploadingFile = true);
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'docx', 'txt'],
+      final pickerResult = await DocumentPickerService.pickDocument(
+        allowedExtensions: DocumentPickerService.summarizerExtensions,
         withData: true,
       );
 
-      if (result != null && result.files.isNotEmpty) {
-        final platformFile = result.files.first;
-        final uploadInfo = UploadFileInfo.fromSelection(
-          name: platformFile.name,
-          sizeBytes: platformFile.size,
-          path: platformFile.path,
-          bytes: platformFile.bytes,
-        );
+      if (pickerResult.isCancelled) {
+        return;
+      }
 
+      if (pickerResult.userErrorMessage != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(pickerResult.userErrorMessage!),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
+        return;
+      }
+
+      if (pickerResult.file != null) {
         setState(() {
-          _selectedFile = uploadInfo;
+          _selectedFile = pickerResult.file;
           _validationError = null;
         });
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('File selection error: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
       }
     } finally {
       if (mounted) {
@@ -221,10 +219,26 @@ class _SummaryWorkspaceScreenState
         ),
         const SizedBox(width: 8),
         InkWell(
+          onTap: _handlePickAndUploadFile,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Text(
+              'Replace',
+              style: AppTypography.labelSmall.copyWith(
+                color: AppColors.primaryDark,
+                fontWeight: FontWeight.w700,
+                fontSize: 11.5,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        InkWell(
           onTap: () => setState(() => _selectedFile = null),
           borderRadius: BorderRadius.circular(8),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Text(
               'Remove',
               style: AppTypography.labelSmall.copyWith(

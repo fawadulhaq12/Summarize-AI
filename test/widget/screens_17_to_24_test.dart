@@ -278,20 +278,16 @@ void main() {
     );
 
     testWidgets(
-      'Screen 22: Study Plan Setup renders mode chips, slider, active hours, and save button',
+      'Screen 22: Study Plan Setup renders wizard steps and Add Study Material',
       (tester) async {
         await tester.pumpWidget(
           wrapWithProviders(const StudyPlanSetupScreen(documentId: 'doc-1')),
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Study Plan Setup'), findsOneWidget);
-        expect(find.text('Machine Learning Foundations.pdf'), findsOneWidget);
-        expect(find.text('MCQs Practice'), findsOneWidget);
-        expect(find.text('Flashcards Review'), findsOneWidget);
-        expect(find.text('Key Concepts'), findsOneWidget);
-        expect(find.text('Mixed Adaptive Mode'), findsOneWidget);
-        expect(find.text('Save & View Revision Calendar'), findsOneWidget);
+        expect(find.text('Create Study Plan'), findsOneWidget);
+        expect(find.text('Step 1 of 7'), findsOneWidget);
+        expect(find.text('Add Study Material'), findsOneWidget);
       },
     );
 
@@ -303,10 +299,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Revision Calendar'), findsOneWidget);
-        expect(find.text('All Sessions'), findsOneWidget);
-        expect(find.text('Scheduled'), findsOneWidget);
-        expect(find.text('Completed'), findsWidgets);
+        expect(find.text('Study Planner'), findsOneWidget);
+        expect(find.text('Create Study Plan'), findsOneWidget);
       },
     );
 
@@ -317,7 +311,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Daily Tasks'), findsOneWidget);
-        expect(find.text('Daily Productivity Progress'), findsOneWidget);
+        expect(find.text('Daily Progress'), findsOneWidget);
         expect(find.text('Add Task'), findsOneWidget);
         expect(find.text('All'), findsOneWidget);
         expect(find.text('Pending'), findsOneWidget);
@@ -379,7 +373,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          expect(find.text('Revision Calendar'), findsOneWidget);
+          expect(find.text('Study Planner'), findsOneWidget);
         },
       );
 

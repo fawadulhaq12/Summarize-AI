@@ -73,9 +73,9 @@ void main() {
         expect(find.text('My Documents'), findsOneWidget);
         expect(find.byType(TextField), findsOneWidget);
         expect(find.text('All'), findsOneWidget);
-        expect(find.text('PDF'), findsOneWidget);
-        expect(find.text('DOCX'), findsOneWidget);
-        expect(find.text('TXT'), findsOneWidget);
+        expect(find.text('Documents'), findsOneWidget);
+        expect(find.text('Summaries'), findsOneWidget);
+        expect(find.text('Generated'), findsOneWidget);
         expect(find.text('Upload Document'), findsOneWidget);
       },
     );

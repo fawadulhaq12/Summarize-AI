@@ -194,7 +194,103 @@ class MockQuizRepository implements QuizRepository {
       const Duration(milliseconds: 600),
     ); // Simulate generation
 
-    List<QuestionModel> pool = List.from(_defaultBank);
+    List<QuestionModel> pool;
+    final isCustomDoc = documentId != 'doc-1' &&
+        !documentTitle.toLowerCase().contains('machine learning');
+
+    if (isCustomDoc) {
+      final cleanTitle = documentTitle
+          .replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '')
+          .replaceAll(RegExp(r'[-_]'), ' ')
+          .trim();
+
+      final concepts =
+          (selectedConcepts != null && selectedConcepts.isNotEmpty)
+              ? selectedConcepts
+              : [
+                  '$cleanTitle Principles',
+                  'Mechanisms of $cleanTitle',
+                  'Applications & Diagnostic Insights',
+                  'High-Yield Exam Synthesis',
+                ];
+
+      pool = [
+        QuestionModel(
+          id: 'q-custom-1',
+          documentId: documentId,
+          text:
+              'What is the primary foundational principle outlined in "$cleanTitle"?',
+          options: [
+            'Systematic understanding of core operational mechanisms and definitions',
+            'Arbitrary heuristics without empirical validation',
+            'Uncorrelated peripheral observations',
+            'Deprecated legacy assumptions',
+          ],
+          correctAnswerIndex: 0,
+          explanation:
+              'The provided document emphasizes a systematic understanding of primary operational mechanisms and foundational principles.',
+          conceptTitle: concepts[0],
+          sourcePageReference: 'Page 1, Section 1',
+          difficulty: QuestionDifficulty.easy,
+        ),
+        QuestionModel(
+          id: 'q-custom-2',
+          documentId: documentId,
+          text:
+              'Which of the following describes the key mechanism or methodology discussed in "$cleanTitle"?',
+          options: [
+            'Iterative analysis linking theoretical principles to measurable outcomes',
+            'Isolated memorization without conceptual integration',
+            'Static assumptions that cannot adapt to new conditions',
+            'Complete omission of causal relationships',
+          ],
+          correctAnswerIndex: 0,
+          explanation:
+              'The source material demonstrates iterative synthesis connecting core premises with measurable outcomes.',
+          conceptTitle: concepts.length > 1 ? concepts[1] : concepts[0],
+          sourcePageReference: 'Page 2, Section 2',
+          difficulty: QuestionDifficulty.medium,
+        ),
+        QuestionModel(
+          id: 'q-custom-3',
+          documentId: documentId,
+          text:
+              'In "$cleanTitle", what is the primary consideration for practical application and diagnostic evaluation?',
+          options: [
+            'Evaluating limiting constraints and boundary conditions systematically',
+            'Disregarding environmental variables and clinical parameters',
+            'Relying solely on intuition rather than structured evidence',
+            'Avoiding quantitative or qualitative verification',
+          ],
+          correctAnswerIndex: 0,
+          explanation:
+              'Practical application in $cleanTitle requires systematic evaluation of limiting constraints and structured evidence.',
+          conceptTitle: concepts.length > 2 ? concepts[2] : concepts[0],
+          sourcePageReference: 'Page 3, Section 3',
+          difficulty: QuestionDifficulty.hard,
+        ),
+        QuestionModel(
+          id: 'q-custom-4',
+          documentId: documentId,
+          text:
+              'What is a critical takeaway or high-yield exam anchor derived from "$cleanTitle"?',
+          options: [
+            'Structured conceptual mastery enhances retention and problem-solving speed',
+            'Superficial review is sufficient for long-term retention',
+            'Ignoring primary definitions does not impact analytical accuracy',
+            'Isolated facts replace overarching models',
+          ],
+          correctAnswerIndex: 0,
+          explanation:
+              'The high-yield synthesis reinforces structured conceptual anchors to optimize retention and exam readiness.',
+          conceptTitle: concepts.length > 3 ? concepts[3] : concepts[0],
+          sourcePageReference: 'Page 4, Summary',
+          difficulty: QuestionDifficulty.medium,
+        ),
+      ];
+    } else {
+      pool = List.from(_defaultBank);
+    }
 
     // Filter by concept if specified
     if (selectedConcepts != null && selectedConcepts.isNotEmpty) {

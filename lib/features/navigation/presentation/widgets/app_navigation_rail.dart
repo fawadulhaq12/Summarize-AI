@@ -62,17 +62,17 @@ class AppNavigationRail extends ConsumerWidget {
             label: Text('Library'),
           ),
           NavigationRailDestination(
-            icon: Icon(Icons.school_outlined),
-            selectedIcon: Icon(Icons.school_rounded, color: AppColors.primary),
-            label: Text('Study'),
+            icon: Icon(Icons.calendar_month_outlined),
+            selectedIcon: Icon(Icons.calendar_month_rounded, color: AppColors.primary),
+            label: Text('Planner'),
           ),
           NavigationRailDestination(
-            icon: Icon(Icons.psychology_outlined),
+            icon: Icon(Icons.check_box_outlined),
             selectedIcon: Icon(
-              Icons.psychology_rounded,
+              Icons.check_box_rounded,
               color: AppColors.primary,
             ),
-            label: Text('Recall'),
+            label: Text('Tasks'),
           ),
           NavigationRailDestination(
             icon: Icon(Icons.person_outline_rounded),
@@ -140,14 +140,14 @@ class AppNavigationRail extends ConsumerWidget {
                   onTap: () => onDestinationSelected(1),
                 ),
                 _SidebarItem(
-                  icon: Icons.school_outlined,
-                  label: 'Study',
+                  icon: Icons.calendar_month_outlined,
+                  label: 'Planner',
                   isSelected: currentIndex == 2,
                   onTap: () => onDestinationSelected(2),
                 ),
                 _SidebarItem(
-                  icon: Icons.psychology_outlined,
-                  label: 'Smart Recall',
+                  icon: Icons.check_box_outlined,
+                  label: 'Tasks',
                   isSelected: currentIndex == 3,
                   onTap: () => onDestinationSelected(3),
                 ),
