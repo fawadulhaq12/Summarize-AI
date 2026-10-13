@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../app/router/route_names.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
@@ -33,14 +35,20 @@ class FlashcardsScreen extends ConsumerWidget {
 
     if (sessionState.error != null) {
       return AppScaffold(
-        appBar: AppBar(title: Text(docTitle)),
+        appBar: AppBar(
+          title: Text(docTitle),
+          leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+        ),
         body: Center(child: Text(sessionState.error!)),
       );
     }
 
     if (sessionState.cards.isEmpty) {
       return AppScaffold(
-        appBar: AppBar(title: Text(docTitle)),
+        appBar: AppBar(
+          title: Text(docTitle),
+          leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+        ),
         body: const Center(
           child: Text('No flashcards available for this document.'),
         ),
@@ -55,6 +63,7 @@ class FlashcardsScreen extends ConsumerWidget {
     return AppScaffold(
       appBar: AppBar(
         title: Text(docTitle),
+        leading: const AppBackButton(fallbackRouteName: RouteNames.home),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),

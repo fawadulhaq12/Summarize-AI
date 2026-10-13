@@ -30,9 +30,16 @@ class RevisionCalendarScreen extends ConsumerWidget {
         leading: (ModalRoute.of(context)?.canPop ?? false)
             ? IconButton(
                 icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                tooltip: 'Back',
                 onPressed: () {
                   if (Navigator.of(context).canPop()) {
                     Navigator.of(context).pop();
+                  } else {
+                    try {
+                      if (context.canPop()) {
+                        context.pop();
+                      }
+                    } catch (_) {}
                   }
                 },
               )

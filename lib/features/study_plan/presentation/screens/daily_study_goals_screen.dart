@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../app/router/route_names.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -27,6 +29,10 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
         title: Text("Today's Study Goals", style: AppTypography.titleLarge),
         backgroundColor: AppColors.surface,
         elevation: 0,
+        leading: const AppBackButton(
+          color: AppColors.textPrimary,
+          fallbackRouteName: RouteNames.study,
+        ),
         actions: [
           IconButton(
             tooltip: 'Add Goal',

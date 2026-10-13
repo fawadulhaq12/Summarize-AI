@@ -4,10 +4,9 @@ import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../core/extensions/context_extensions.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
-import '../../../navigation/presentation/widgets/app_drawer.dart';
 
 class StudyScreen extends StatefulWidget {
   const StudyScreen({super.key});
@@ -22,9 +21,9 @@ class _StudyScreenState extends State<StudyScreen> {
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
-      drawer: context.isMobile ? const AppDrawer() : null,
       appBar: AppBar(
         title: const Text('Study Center'),
+        leading: const AppBackButton(fallbackRouteName: RouteNames.home),
         actions: [
           IconButton(
             icon: const Icon(Icons.checklist_rounded),

@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../app/router/route_names.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
@@ -30,7 +32,10 @@ class AnswerExplanationScreen extends ConsumerWidget {
         body: Center(child: AppLoading(message: 'Loading explanation...')),
       ),
       error: (err, _) => AppScaffold(
-        appBar: AppBar(title: const Text('Explanation')),
+        appBar: AppBar(
+          title: const Text('Explanation'),
+          leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+        ),
         body: Center(child: Text('Error: $err')),
       ),
       data: (session) {
@@ -47,7 +52,10 @@ class AnswerExplanationScreen extends ConsumerWidget {
         final hasNextQuestion = questionIndex < session.totalQuestions - 1;
 
         return AppScaffold(
-          appBar: AppBar(title: Text('Explanation • Q${questionIndex + 1}')),
+          appBar: AppBar(
+            title: Text('Explanation • Q${questionIndex + 1}'),
+            leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+          ),
           bottomNavigationBar: Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: const BoxDecoration(

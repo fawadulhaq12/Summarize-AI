@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../app/router/route_names.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
@@ -14,6 +16,7 @@ class PlagiarismScreen extends StatelessWidget {
     return AppScaffold(
       appBar: AppBar(
         title: const Text('Plagiarism Report'),
+        leading: const AppBackButton(fallbackRouteName: RouteNames.home),
         actions: [
           IconButton(icon: const Icon(Icons.share_outlined), onPressed: () {}),
         ],

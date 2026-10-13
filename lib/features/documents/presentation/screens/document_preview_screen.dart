@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../app/router/route_names.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../domain/models/document_model.dart';
@@ -93,7 +95,10 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
         body: Center(child: AppLoading(message: 'Loading preview...')),
       ),
       error: (err, _) => AppScaffold(
-        appBar: AppBar(title: const Text('Preview Error')),
+        appBar: AppBar(
+          title: const Text('Preview Error'),
+          leading: const AppBackButton(fallbackRouteName: RouteNames.documents),
+        ),
         body: Center(child: Text('Error: $err')),
       ),
       data: (doc) {
@@ -108,6 +113,7 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
         return AppScaffold(
           appBar: AppBar(
             title: Text(doc.title),
+            leading: const AppBackButton(fallbackRouteName: RouteNames.documents),
             actions: [
               IconButton(
                 icon: const Icon(Icons.info_outline_rounded),

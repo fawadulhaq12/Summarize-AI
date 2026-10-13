@@ -5,6 +5,7 @@ import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
@@ -27,7 +28,10 @@ class McqGeneratorScreen extends ConsumerWidget {
     final notifier = ref.read(quizGeneratorNotifierProvider.notifier);
 
     return AppScaffold(
-      appBar: AppBar(title: const Text('MCQ Generator')),
+      appBar: AppBar(
+        title: const Text('MCQ Generator'),
+        leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+      ),
       body: docAsync.when(
         loading: () =>
             const Center(child: AppLoading(message: 'Loading document...')),

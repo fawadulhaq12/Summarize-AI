@@ -160,22 +160,10 @@ class AppDrawer extends ConsumerWidget {
                     onTap: () => _navigate(context, RouteNames.study),
                   ),
                   _DrawerTile(
-                    icon: Icons.psychology_outlined,
-                    label: 'Smart Recall',
-                    isSelected: currentRoute == RoutePaths.recall,
-                    onTap: () => _navigate(context, RouteNames.recall),
-                  ),
-                  _DrawerTile(
                     icon: Icons.insights_rounded,
                     label: 'Analytics',
                     isSelected: currentRoute == RoutePaths.analytics,
                     onTap: () => _navigate(context, RouteNames.analytics),
-                  ),
-                  _DrawerTile(
-                    icon: Icons.find_in_page_outlined,
-                    label: 'Plagiarism Checker',
-                    isSelected: currentRoute == RoutePaths.plagiarism,
-                    onTap: () => _navigate(context, RouteNames.plagiarism),
                   ),
                   _DrawerTile(
                     icon: Icons.notifications_none_rounded,

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../app/router/route_names.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../dashboard/presentation/widgets/study_activity_chart.dart';
@@ -18,7 +20,10 @@ class AnalyticsScreen extends ConsumerWidget {
     final syncState = ref.watch(offlineSyncNotifierProvider);
 
     return AppScaffold(
-      appBar: AppBar(title: const Text('Learning Analytics')),
+      appBar: AppBar(
+        title: const Text('Learning Analytics'),
+        leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(

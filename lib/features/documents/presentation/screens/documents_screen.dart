@@ -43,24 +43,10 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
         title: const Text('My Documents'),
         actions: [
           IconButton(
-            tooltip: 'Subject Library',
-            icon: const Icon(Icons.school_rounded, color: AppColors.primary),
-            onPressed: () {
-              context.pushNamed(RouteNames.subjects);
-            },
-          ),
-          IconButton(
             tooltip: 'Refresh library',
             icon: const Icon(Icons.refresh_rounded),
             onPressed: () {
               ref.read(documentsNotifierProvider.notifier).refresh();
-            },
-          ),
-          IconButton(
-            tooltip: 'Upload Document',
-            icon: const Icon(Icons.upload_file_rounded),
-            onPressed: () {
-              context.pushNamed(RouteNames.uploadDocument);
             },
           ),
         ],

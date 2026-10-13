@@ -7,6 +7,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/extensions/context_extensions.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
@@ -73,7 +74,10 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
     final selectedFile = uploadState.selectedFile;
 
     return AppScaffold(
-      appBar: AppBar(title: const Text('Upload Document')),
+      appBar: AppBar(
+        title: const Text('Upload Document'),
+        leading: const AppBackButton(fallbackRouteName: RouteNames.documents),
+      ),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.lg),

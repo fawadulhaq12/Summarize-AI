@@ -6,6 +6,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../documents/presentation/providers/documents_provider.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../domain/models/chapter_model.dart';
 import '../providers/curriculum_provider.dart';
 
@@ -25,6 +26,10 @@ class ChapterExplorerScreen extends ConsumerWidget {
         title: Text('Chapter Explorer', style: AppTypography.titleLarge),
         backgroundColor: AppColors.surface,
         elevation: 0,
+        leading: const AppBackButton(
+          color: AppColors.textPrimary,
+          fallbackRouteName: RouteNames.subjects,
+        ),
         actions: [
           IconButton(
             tooltip: 'Book Details',

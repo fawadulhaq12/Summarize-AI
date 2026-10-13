@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../app/router/route_names.dart';
 import '../../../../core/services/document_picker_service.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -207,7 +208,14 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
         backgroundColor: AppColors.primaryDark,
         leading: IconButton(
           icon: const Icon(Icons.close_rounded, color: Colors.white),
-          onPressed: () => context.pop(),
+          tooltip: 'Close',
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.goNamed(RouteNames.study);
+            }
+          },
         ),
       ),
       bottomNavigationBar: SafeArea(

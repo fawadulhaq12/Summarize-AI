@@ -215,10 +215,11 @@ void main() {
         // Drawer is open
         expect(find.text('Documents'), findsWidgets);
         expect(find.text('Study'), findsWidgets);
-        expect(find.text('Smart Recall'), findsWidgets);
         expect(find.text('Analytics'), findsOneWidget);
-        expect(find.text('Plagiarism Checker'), findsOneWidget);
+        expect(find.text('Notifications'), findsWidgets);
         expect(find.text('Settings'), findsOneWidget);
+        expect(find.text('Smart Recall'), findsNothing);
+        expect(find.text('Plagiarism Checker'), findsNothing);
 
         // Tap Documents in Drawer
         await tester.tap(find.text('Documents').last);

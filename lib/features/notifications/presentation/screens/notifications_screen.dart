@@ -6,6 +6,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/extensions/context_extensions.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_empty_state.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
@@ -26,6 +27,7 @@ class NotificationsScreen extends ConsumerWidget {
 
     return AppScaffold(
       appBar: AppBar(
+        leading: const AppBackButton(fallbackRouteName: RouteNames.home),
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

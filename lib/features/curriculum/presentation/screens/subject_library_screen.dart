@@ -5,6 +5,7 @@ import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../core/widgets/app_back_button.dart';
 import '../../domain/models/subject_model.dart';
 import '../providers/curriculum_provider.dart';
 
@@ -22,6 +23,10 @@ class SubjectLibraryScreen extends ConsumerWidget {
         title: Text('Subject Library', style: AppTypography.titleLarge),
         backgroundColor: AppColors.surface,
         elevation: 0,
+        leading: const AppBackButton(
+          color: AppColors.textPrimary,
+          fallbackRouteName: RouteNames.home,
+        ),
         actions: [
           IconButton(
             tooltip: 'Add Subject',

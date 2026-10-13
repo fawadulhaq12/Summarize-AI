@@ -1,6 +1,7 @@
 import 'dart:developer' as developer;
-import 'package:file_picker/file_picker.dart';
 import '../../features/documents/domain/models/upload_file_info.dart';
+import 'document_picker_stub.dart'
+    if (dart.library.js_interop) 'document_picker_web.dart' as platform_picker;
 
 class DocumentPickerResult {
   final UploadFileInfo? file;
@@ -28,7 +29,20 @@ class DocumentPickerService {
     'txt',
   ];
 
-  /// Opens the native system file picker for documents.
+  /// Initialize platform picker plugins where applicable (e.g. Flutter Web).
+  static void initialize() {
+    try {
+      platform_picker.initPlatformPicker();
+    } catch (e) {
+      developer.log(
+        'DocumentPickerService.initialize error: $e',
+        name: 'DocumentPickerService',
+      );
+    }
+  }
+
+  /// Opens the system file picker for documents across Web, Android, iOS, and Desktop.
+  /// Seamlessly delegates to native file picker or browser HTML file dialog fallback.
   /// Returns [DocumentPickerResult] with the selected file, cancellation flag,
   /// or a clean user-facing error message.
   static Future<DocumentPickerResult> pickDocument({
@@ -41,27 +55,10 @@ class DocumentPickerService {
           .toSet()
           .toList();
 
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
+      return await platform_picker.pickPlatformDocument(
         allowedExtensions: sanitizedExtensions,
         withData: withData,
       );
-
-      if (result == null || result.files.isEmpty) {
-        // User cancelled the picker
-        return const DocumentPickerResult(isCancelled: true);
-      }
-
-      final platformFile = result.files.first;
-      final uploadInfo = UploadFileInfo.fromSelection(
-        name: platformFile.name,
-        sizeBytes: platformFile.size,
-        path: platformFile.path,
-        bytes: platformFile.bytes,
-        allowedExtensions: sanitizedExtensions,
-      );
-
-      return DocumentPickerResult(file: uploadInfo);
     } catch (e, stackTrace) {
       developer.log(
         'DocumentPickerService: Error opening system file picker',
