@@ -5,10 +5,10 @@ import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../../documents/domain/models/document_model.dart';
 import '../../../documents/presentation/providers/documents_provider.dart';
 import '../../domain/models/summary_model.dart';
@@ -46,9 +46,9 @@ class SummaryOptionsScreen extends ConsumerWidget {
     final isPastedId = documentId.startsWith('text-');
 
     return AppScaffold(
-      appBar: AppBar(
-        title: const Text('Summary Configuration'),
-        leading: const AppBackButton(fallbackRouteName: RouteNames.documents),
+      appBar: const AppTransparentAppBar(
+        title: 'Summary Configuration',
+        fallbackRouteName: RouteNames.documents,
       ),
       body: Center(
         child: SingleChildScrollView(

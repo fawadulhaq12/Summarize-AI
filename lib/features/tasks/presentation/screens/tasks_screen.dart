@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -9,6 +8,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/task_model.dart';
 import '../providers/tasks_provider.dart';
 
@@ -68,28 +68,9 @@ class TasksScreen extends ConsumerWidget {
 
     return AppScaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        elevation: 0,
-        backgroundColor: AppColors.primaryDark,
-        centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          tooltip: 'Back',
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.goNamed(RouteNames.home);
-            }
-          },
-        ),
-        title: Text(
-          'Daily Tasks',
-          style: AppTypography.titleMedium.copyWith(
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
-        ),
+      appBar: const AppTransparentAppBar(
+        title: 'Daily Tasks',
+        fallbackRouteName: RouteNames.home,
       ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'tasks_fab',

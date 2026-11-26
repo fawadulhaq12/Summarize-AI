@@ -5,6 +5,8 @@ import '../../domain/models/review_event_model.dart';
 import '../../domain/models/study_plan_model.dart';
 import '../../domain/repositories/study_plan_repository.dart';
 
+import '../../../documents/presentation/providers/documents_provider.dart';
+
 final studyPlanRepositoryProvider = Provider<StudyPlanRepository>((ref) {
   return MockStudyPlanRepository();
 });
@@ -30,7 +32,25 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     final existing = await repo.getStudyPlanForDocument(_documentId!);
     if (existing != null) {
       state = existing;
+      return;
     }
+
+    try {
+      final docRepo = _ref.read(documentsRepositoryProvider);
+      final docs = await docRepo.getDocuments();
+      final doc = docs.where((d) => d.id == _documentId).firstOrNull;
+      if (doc != null) {
+        final words = doc.extractedText?.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+        setDocument(
+          id: doc.id,
+          title: doc.title,
+          fileName: doc.title,
+          fileSize: doc.sizeBytes,
+          pageCount: doc.pageCount,
+          wordCount: words,
+        );
+      }
+    } catch (_) {}
   }
 
   void toggleLearningMode(LearningMode mode) {
@@ -44,7 +64,20 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
   }
 
   void setDate(DateTime? date) {
-    state = state.copyWith(date: date);
+    state = state.copyWith(
+      date: date,
+      startDate: date,
+      endDate: date,
+    );
+  }
+
+  void setDateRange(DateTime? start, DateTime? end) {
+    state = state.copyWith(
+      startDate: start,
+      endDate: end,
+      clearEndDate: end == null,
+      date: start,
+    );
   }
 
   void setDocument({
@@ -53,6 +86,8 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     String? fileName,
     int? fileSize,
     List<String>? topics,
+    int? wordCount,
+    int? pageCount,
   }) {
     final effectiveTopics = topics ??
         UploadFileInfo.fromSelection(
@@ -65,6 +100,8 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
       documentTitle: title,
       fileName: fileName,
       fileSize: fileSize,
+      wordCount: wordCount,
+      pageCount: pageCount,
       availableTopics: effectiveTopics,
       selectedTopics: Set<String>.from(effectiveTopics),
     );
@@ -76,6 +113,8 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
       documentTitle: null,
       fileName: null,
       fileSize: null,
+      wordCount: null,
+      pageCount: null,
     );
   }
 

@@ -166,18 +166,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
 
-          // Branch 1: Documents / Library
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: RoutePaths.documents,
-                name: RouteNames.documents,
-                builder: (context, state) => const DocumentsScreen(),
-              ),
-            ],
-          ),
-
-          // Branch 2: Planner (Study Planner Overview / Calendar)
+          // Branch 1: Study (Study Planner Overview / Calendar)
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -188,7 +177,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
 
-          // Branch 3: Tasks
+          // Branch 2: Tasks
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -199,13 +188,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
 
-          // Branch 4: Profile
+          // Branch 3: Documents / Library
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: RoutePaths.profile,
-                name: RouteNames.profile,
-                builder: (context, state) => const ProfileScreen(),
+                path: RoutePaths.documents,
+                name: RouteNames.documents,
+                builder: (context, state) => const DocumentsScreen(),
               ),
             ],
           ),
@@ -213,6 +202,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
 
       // Sub-screens (Detail & Push Navigation)
+      GoRoute(
+        path: RoutePaths.profile,
+        name: RouteNames.profile,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ProfileScreen(),
+      ),
       GoRoute(
         path: RoutePaths.notifications,
         name: RouteNames.notifications,

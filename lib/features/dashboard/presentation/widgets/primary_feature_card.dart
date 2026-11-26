@@ -34,30 +34,24 @@ class PrimaryFeatureCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: AppSpacing.roundedLg,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: AppColors.border,
-          width: 1.2,
+          width: 1.0,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF1E2D12).withValues(alpha: 0.035),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        boxShadow: AppSpacing.cardShadow,
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: AppSpacing.roundedLg,
+          borderRadius: BorderRadius.circular(20),
           splashColor: AppColors.primaryLight.withValues(alpha: 0.7),
           highlightColor: AppColors.primaryLight.withValues(alpha: 0.35),
           child: Padding(
             padding: const EdgeInsets.symmetric(
-              horizontal: 8,
-              vertical: 15,
+              horizontal: 4,
+              vertical: 14,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -66,36 +60,35 @@ class PrimaryFeatureCard extends StatelessWidget {
               children: [
                 // Centered Icon in pale sage container with crisp border
                 Container(
-                  width: 50,
-                  height: 50,
+                  width: 48,
+                  height: 48,
                   decoration: BoxDecoration(
                     color: AppColors.primaryLight,
-                    borderRadius: AppSpacing.roundedMd,
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: AppColors.primary.withValues(alpha: 0.35),
+                      color: AppColors.primary.withValues(alpha: 0.3),
                       width: 1.0,
                     ),
                   ),
                   child: Icon(
                     icon,
                     color: effectiveAccent,
-                    size: 25,
+                    size: 24,
                   ),
                 ),
                 const SizedBox(height: 9),
 
-                // Concise High-Contrast Label
+                // Concise High-Contrast Single-Line Label
                 Text(
                   title,
                   style: AppTypography.labelMedium.copyWith(
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: AppColors.textPrimary,
-                    fontSize: 13,
-                    height: 1.25,
+                    fontSize: 12,
                     letterSpacing: -0.2,
                   ),
                   textAlign: TextAlign.center,
-                  maxLines: 2,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ],

@@ -8,84 +8,75 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/review_event_model.dart';
 import '../providers/study_plan_provider.dart';
 
-class RevisionCalendarScreen extends ConsumerWidget {
+class RevisionCalendarScreen extends ConsumerStatefulWidget {
   const RevisionCalendarScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RevisionCalendarScreen> createState() => _RevisionCalendarScreenState();
+}
+
+class _RevisionCalendarScreenState extends ConsumerState<RevisionCalendarScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final currentSelected = ref.read(calendarViewNotifierProvider).selectedDate;
+      if (currentSelected.year != today.year ||
+          currentSelected.month != today.month ||
+          currentSelected.day != today.day) {
+        ref.read(calendarViewNotifierProvider.notifier).selectDate(today);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final calendarState = ref.watch(calendarViewNotifierProvider);
     final notifier = ref.read(calendarViewNotifierProvider.notifier);
     final eventsAsync = ref.watch(calendarEventsProvider);
 
     return AppScaffold(
-      appBar: AppBar(
-        title: Text('Study Planner', style: AppTypography.titleMedium.copyWith(color: Colors.white, fontWeight: FontWeight.w700)),
-        centerTitle: true,
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        leading: (ModalRoute.of(context)?.canPop ?? false)
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                tooltip: 'Back',
-                onPressed: () {
-                  if (Navigator.of(context).canPop()) {
-                    Navigator.of(context).pop();
-                  } else {
-                    try {
-                      if (context.canPop()) {
-                        context.pop();
-                      }
-                    } catch (_) {}
-                  }
-                },
-              )
-            : null,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.history_rounded, color: Colors.white),
-            tooltip: 'Review History',
-            onPressed: () {
-              // TODO: Navigate to history
-            },
-          ),
-        ],
+      appBar: const AppTransparentAppBar(
+        title: 'Study Planner',
+        fallbackRouteName: RouteNames.home,
       ),
       body: Column(
         children: [
           // Header section
           Container(
-            color: AppColors.primaryDark,
-            padding: const EdgeInsets.only(
-              left: AppSpacing.lg,
-              right: AppSpacing.lg,
-              bottom: AppSpacing.xl,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.md,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   'Upload your material and schedule smart revision.',
-                  style: AppTypography.bodyMedium.copyWith(color: Colors.white70),
+                  style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondary),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: AppSpacing.lg),
+                const SizedBox(height: AppSpacing.md),
                 ElevatedButton.icon(
                   onPressed: () => context.pushNamed(RouteNames.studyPlanSetup),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppColors.primaryDark,
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
                     elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  icon: const Icon(Icons.add_rounded),
+                  icon: const Icon(Icons.add_rounded, color: Colors.white),
                   label: Text(
                     'Create Study Plan',
-                    style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700, color: AppColors.primaryDark),
+                    style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700, color: Colors.white),
                   ),
                 ),
               ],
@@ -107,99 +98,10 @@ class RevisionCalendarScreen extends ConsumerWidget {
                 return Column(
                   children: [
                     // Calendar Strip
-                    Container(
-                      color: AppColors.surface,
-                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-                      child: Column(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                            child: Row(
-                              children: [
-                                Text(
-                                  _getMonthYear(selected),
-                                  style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w700),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          SizedBox(
-                            height: 72,
-                            child: ListView.builder(
-                              scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                              itemCount: 30, // Simplified month view logic for now
-                              itemBuilder: (context, index) {
-                                final now = DateTime.now();
-                                final day = DateTime(now.year, now.month, 1).add(Duration(days: index));
-
-                                final isSelected = day.year == selected.year &&
-                                    day.month == selected.month &&
-                                    day.day == selected.day;
-
-                                final hasEvents = allEvents.any((e) =>
-                                    e.scheduledDateTime.year == day.year &&
-                                    e.scheduledDateTime.month == day.month &&
-                                    e.scheduledDateTime.day == day.day);
-
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                                  child: InkWell(
-                                    onTap: () => notifier.selectDate(day),
-                                    borderRadius: AppSpacing.roundedMd,
-                                    child: Container(
-                                      width: 52,
-                                      decoration: BoxDecoration(
-                                        color: isSelected ? AppColors.primary : AppColors.background,
-                                        borderRadius: AppSpacing.roundedMd,
-                                        border: Border.all(
-                                          color: isSelected ? AppColors.primary : AppColors.border,
-                                          width: isSelected ? 2 : 1,
-                                        ),
-                                      ),
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            _getDayAbbreviation(day.weekday),
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600,
-                                              color: isSelected ? Colors.white70 : AppColors.textSecondary,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            '${day.day}',
-                                            style: TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w800,
-                                              color: isSelected ? Colors.white : AppColors.textPrimary,
-                                            ),
-                                          ),
-                                          if (hasEvents) ...[
-                                            const SizedBox(height: 3),
-                                            Container(
-                                              width: 5,
-                                              height: 5,
-                                              decoration: BoxDecoration(
-                                                shape: BoxShape.circle,
-                                                color: isSelected ? Colors.white : AppColors.primary,
-                                              ),
-                                            ),
-                                          ] else
-                                            const SizedBox(height: 8),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
+                    _HorizontalDateStrip(
+                      selectedDate: selected,
+                      allEvents: allEvents,
+                      onDateSelected: (date) => notifier.selectDate(date),
                     ),
                     const Divider(height: 1),
                     
@@ -242,15 +144,211 @@ class RevisionCalendarScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _HorizontalDateStrip extends StatefulWidget {
+  final DateTime selectedDate;
+  final List<ReviewEventModel> allEvents;
+  final ValueChanged<DateTime> onDateSelected;
+
+  const _HorizontalDateStrip({
+    required this.selectedDate,
+    required this.allEvents,
+    required this.onDateSelected,
+  });
+
+  @override
+  State<_HorizontalDateStrip> createState() => _HorizontalDateStripState();
+}
+
+class _HorizontalDateStripState extends State<_HorizontalDateStrip> {
+  late final ScrollController _scrollController;
+  DateTime? _lastTappedDate;
+
+  static const double _itemWidth = 52.0;
+  static const double _itemMargin = 4.0;
+  static const double _itemSlotWidth = _itemWidth + (_itemMargin * 2); // 60.0
+  static const double _listPadding = AppSpacing.md; // 16.0
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController = ScrollController();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToDate(widget.selectedDate, animate: false);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _HorizontalDateStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedDate.year != widget.selectedDate.year ||
+        oldWidget.selectedDate.month != widget.selectedDate.month ||
+        oldWidget.selectedDate.day != widget.selectedDate.day) {
+      if (_lastTappedDate == null ||
+          _lastTappedDate!.year != widget.selectedDate.year ||
+          _lastTappedDate!.month != widget.selectedDate.month ||
+          _lastTappedDate!.day != widget.selectedDate.day) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _scrollToDate(widget.selectedDate, animate: true);
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToDate(DateTime date, {bool animate = false}) {
+    if (!mounted || !_scrollController.hasClients) return;
+
+    final dayIndex = date.day - 1;
+    final cardLeft = _listPadding + (dayIndex * _itemSlotWidth) + _itemMargin;
+    final cardCenter = cardLeft + (_itemWidth / 2);
+
+    final position = _scrollController.position;
+    final viewportDimension = position.viewportDimension;
+    final targetOffset = cardCenter - (viewportDimension / 2);
+
+    final minOffset = position.minScrollExtent;
+    final maxOffset = position.maxScrollExtent;
+    final clampedOffset = targetOffset.clamp(minOffset, maxOffset);
+
+    if (animate) {
+      _scrollController.animateTo(
+        clampedOffset,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+      );
+    } else {
+      _scrollController.jumpTo(clampedOffset);
+    }
+  }
+
+  void _onDateTapped(DateTime day) {
+    _lastTappedDate = day;
+    widget.onDateSelected(day);
+    _scrollToDate(day, animate: true);
+  }
 
   String _getMonthYear(DateTime date) {
-    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const months = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
     return '${months[date.month - 1]} ${date.year}';
   }
 
   String _getDayAbbreviation(int weekday) {
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     return days[weekday - 1];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.selectedDate;
+    final monthDate = DateTime(selected.year, selected.month);
+    final daysInMonth = DateUtils.getDaysInMonth(monthDate.year, monthDate.month);
+
+    return Container(
+      color: AppColors.surface,
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            child: Row(
+              children: [
+                Text(
+                  _getMonthYear(selected),
+                  style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          SizedBox(
+            height: 72,
+            child: ListView.builder(
+              controller: _scrollController,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: _listPadding),
+              itemCount: daysInMonth,
+              itemExtent: _itemSlotWidth,
+              itemBuilder: (context, index) {
+                final day = DateTime(monthDate.year, monthDate.month, index + 1);
+
+                final isSelected = day.year == selected.year &&
+                    day.month == selected.month &&
+                    day.day == selected.day;
+
+                final hasEvents = widget.allEvents.any((e) =>
+                    e.scheduledDateTime.year == day.year &&
+                    e.scheduledDateTime.month == day.month &&
+                    e.scheduledDateTime.day == day.day);
+
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: _itemMargin),
+                  child: InkWell(
+                    key: ValueKey('date_card_${day.day}'),
+                    onTap: () => _onDateTapped(day),
+                    borderRadius: AppSpacing.roundedMd,
+                    child: Container(
+                      width: _itemWidth,
+                      decoration: BoxDecoration(
+                        color: isSelected ? AppColors.primary : AppColors.background,
+                        borderRadius: AppSpacing.roundedMd,
+                        border: Border.all(
+                          color: isSelected ? AppColors.primary : AppColors.border,
+                          width: isSelected ? 2 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            _getDayAbbreviation(day.weekday),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: isSelected ? Colors.white70 : AppColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${day.day}',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: isSelected ? Colors.white : AppColors.textPrimary,
+                            ),
+                          ),
+                          if (hasEvents) ...[
+                            const SizedBox(height: 3),
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: isSelected ? Colors.white : AppColors.primary,
+                              ),
+                            ),
+                          ] else
+                            const SizedBox(height: 8),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -8,6 +8,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/document_model.dart';
 import '../../domain/models/processing_step.dart';
 import '../providers/documents_provider.dart';
@@ -25,14 +26,9 @@ class DocumentProcessingScreen extends ConsumerWidget {
     );
 
     return AppScaffold(
-      appBar: AppBar(
-        title: const Text('Document Processing'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () {
-            context.goNamed(RouteNames.documents);
-          },
-        ),
+      appBar: const AppTransparentAppBar(
+        title: 'Document Processing',
+        fallbackRouteName: RouteNames.documents,
       ),
       body: Center(
         child: SingleChildScrollView(

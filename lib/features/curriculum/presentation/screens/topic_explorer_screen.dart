@@ -5,7 +5,7 @@ import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../core/widgets/app_back_button.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/topic_model.dart';
 import '../providers/curriculum_provider.dart';
 
@@ -22,25 +22,13 @@ class TopicExplorerScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
+      appBar: AppTransparentAppBar(
         title: chapterAsync.when(
-          loading: () => Text('Topics', style: AppTypography.titleLarge),
-          error: (_, __) => Text('Topics', style: AppTypography.titleLarge),
-          data: (chap) => Text(
-            chap?.title ?? 'Chapter Topics',
-            style: AppTypography.titleMedium.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          loading: () => 'Topics',
+          error: (_, __) => 'Topics',
+          data: (chap) => chap?.title ?? 'Chapter Topics',
         ),
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        leading: const AppBackButton(
-          color: AppColors.textPrimary,
-          fallbackRouteName: RouteNames.subjects,
-        ),
+        fallbackRouteName: RouteNames.subjects,
       ),
       body: topicsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),

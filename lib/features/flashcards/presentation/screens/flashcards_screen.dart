@@ -4,11 +4,11 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../app/router/route_names.dart';
-import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../../documents/presentation/providers/documents_provider.dart';
 import '../../domain/models/flashcard_model.dart';
 import '../providers/flashcards_provider.dart';
@@ -35,9 +35,9 @@ class FlashcardsScreen extends ConsumerWidget {
 
     if (sessionState.error != null) {
       return AppScaffold(
-        appBar: AppBar(
-          title: Text(docTitle),
-          leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+        appBar: AppTransparentAppBar(
+          title: docTitle,
+          fallbackRouteName: RouteNames.home,
         ),
         body: Center(child: Text(sessionState.error!)),
       );
@@ -45,9 +45,9 @@ class FlashcardsScreen extends ConsumerWidget {
 
     if (sessionState.cards.isEmpty) {
       return AppScaffold(
-        appBar: AppBar(
-          title: Text(docTitle),
-          leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+        appBar: AppTransparentAppBar(
+          title: docTitle,
+          fallbackRouteName: RouteNames.home,
         ),
         body: const Center(
           child: Text('No flashcards available for this document.'),
@@ -61,12 +61,12 @@ class FlashcardsScreen extends ConsumerWidget {
     final isDone = sessionState.isSessionCompleted;
 
     return AppScaffold(
-      appBar: AppBar(
-        title: Text(docTitle),
-        leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+      appBar: AppTransparentAppBar(
+        title: docTitle,
+        fallbackRouteName: RouteNames.home,
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(Icons.refresh_rounded, color: AppColors.textPrimary),
             tooltip: 'Restart Deck',
             onPressed: () => notifier.resetSession(),
           ),

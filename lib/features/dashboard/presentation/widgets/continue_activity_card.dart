@@ -47,8 +47,9 @@ class ContinueActivityCard extends StatelessWidget {
             TextButton(
               onPressed: () => context.goNamed(RouteNames.study),
               style: TextButton.styleFrom(
+                minimumSize: const Size(60, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               ),
               child: const Text(
                 'View All',
@@ -65,15 +66,9 @@ class ContinueActivityCard extends StatelessWidget {
         Container(
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: AppSpacing.roundedLg,
-            border: Border.all(color: AppColors.border, width: 1.2),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF1E2D12).withValues(alpha: 0.035),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.border, width: 1.0),
+            boxShadow: AppSpacing.cardShadow,
           ),
           child: Material(
             color: Colors.transparent,
@@ -84,7 +79,7 @@ class ContinueActivityCard extends StatelessWidget {
                   pathParameters: {'id': documentId},
                 );
               },
-              borderRadius: AppSpacing.roundedLg,
+              borderRadius: BorderRadius.circular(20),
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 child: Row(
@@ -95,7 +90,7 @@ class ContinueActivityCard extends StatelessWidget {
                       height: 46,
                       decoration: BoxDecoration(
                         color: AppColors.primaryLight,
-                        borderRadius: AppSpacing.roundedMd,
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: AppColors.primary.withValues(alpha: 0.35),
                           width: 1.0,
@@ -130,6 +125,7 @@ class ContinueActivityCard extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               Text(
                                 '$percentInt%',
                                 style: const TextStyle(
@@ -153,10 +149,10 @@ class ContinueActivityCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 8),
                           ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(999),
                             child: LinearProgressIndicator(
                               value: progress,
-                              minHeight: 6.5,
+                              minHeight: 6.0,
                               backgroundColor: AppColors.primaryLight,
                               valueColor: const AlwaysStoppedAnimation<Color>(
                                 AppColors.primaryDark,
@@ -166,7 +162,7 @@ class ContinueActivityCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.sm),
+                    const SizedBox(width: AppSpacing.md),
 
                     // Refined circular arrow action for enhanced visibility
                     Container(

@@ -9,6 +9,11 @@ abstract class AuthRepository {
     required String password,
   });
   Future<UserEntity> updateProfileType(ProfileType profileType);
+  Future<UserEntity> updateProfile({
+    String? fullName,
+    String? email,
+    String? avatarUrl,
+  });
   Future<void> signOut();
   Future<bool> isOnboardingCompleted();
   Future<void> setOnboardingCompleted(bool completed);

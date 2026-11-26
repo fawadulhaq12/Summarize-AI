@@ -11,7 +11,7 @@ import '../../../../core/widgets/app_empty_state.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
-import '../../../navigation/presentation/widgets/app_drawer.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/document_model.dart';
 import '../providers/documents_provider.dart';
 
@@ -38,13 +38,13 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     final selectedFilter = ref.watch(selectedDocumentFilterProvider);
 
     return AppScaffold(
-      drawer: context.isMobile ? const AppDrawer() : null,
-      appBar: AppBar(
-        title: const Text('My Documents'),
+      appBar: AppTransparentAppBar(
+        title: 'My Documents',
+        fallbackRouteName: RouteNames.home,
         actions: [
           IconButton(
             tooltip: 'Refresh library',
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(Icons.refresh_rounded, color: AppColors.textPrimary),
             onPressed: () {
               ref.read(documentsNotifierProvider.notifier).refresh();
             },

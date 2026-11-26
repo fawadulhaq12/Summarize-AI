@@ -6,12 +6,12 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/extensions/context_extensions.dart';
-import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_empty_state.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../../summarizer/presentation/providers/summary_provider.dart';
 import '../providers/action_items_provider.dart';
 import '../widgets/action_item_card.dart';
@@ -118,9 +118,9 @@ class _ActionItemsScreenState extends ConsumerState<ActionItemsScreen> {
     );
 
     return AppScaffold(
-      appBar: AppBar(
-        title: const Text('Action Items'),
-        leading: const AppBackButton(fallbackRouteName: RouteNames.documents),
+      appBar: AppTransparentAppBar(
+        title: 'Action Items',
+        fallbackRouteName: RouteNames.documents,
         actions: [
           if (state.items.isNotEmpty)
             TextButton(

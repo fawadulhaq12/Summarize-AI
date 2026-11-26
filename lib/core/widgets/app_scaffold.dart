@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
-import '../../app/theme/app_colors.dart';
 
 class AppScaffold extends StatelessWidget {
   final Widget body;
@@ -46,7 +45,7 @@ class AppScaffold extends StatelessWidget {
     }
 
     return Scaffold(
-      backgroundColor: backgroundColor ?? AppColors.background,
+      backgroundColor: backgroundColor ?? Theme.of(context).scaffoldBackgroundColor,
       appBar: appBar,
       drawer: drawer,
       bottomNavigationBar: bottomNavigationBar,

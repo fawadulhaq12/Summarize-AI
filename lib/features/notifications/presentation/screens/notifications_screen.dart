@@ -4,12 +4,11 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
-import '../../../../app/theme/app_typography.dart';
 import '../../../../core/extensions/context_extensions.dart';
-import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_empty_state.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/entities/notification_entity.dart';
 import '../providers/notifications_provider.dart';
 import '../widgets/notification_filters.dart';
@@ -26,33 +25,9 @@ class NotificationsScreen extends ConsumerWidget {
     final unreadCount = ref.watch(unreadNotificationsCountProvider);
 
     return AppScaffold(
-      appBar: AppBar(
-        leading: const AppBackButton(fallbackRouteName: RouteNames.home),
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Flexible(
-              child: Text('Notifications', overflow: TextOverflow.ellipsis),
-            ),
-            if (unreadCount > 0) ...[
-              const SizedBox(width: AppSpacing.xs),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
-                  borderRadius: AppSpacing.roundedFull,
-                ),
-                child: Text(
-                  '$unreadCount new',
-                  style: AppTypography.labelSmall.copyWith(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
+      appBar: AppTransparentAppBar(
+        title: unreadCount > 0 ? 'Notifications ($unreadCount)' : 'Notifications',
+        fallbackRouteName: RouteNames.home,
         actions: [
           if (unreadCount > 0)
             IconButton(

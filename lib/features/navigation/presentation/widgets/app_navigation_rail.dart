@@ -57,14 +57,9 @@ class AppNavigationRail extends ConsumerWidget {
             label: Text('Home'),
           ),
           NavigationRailDestination(
-            icon: Icon(Icons.folder_outlined),
-            selectedIcon: Icon(Icons.folder_rounded, color: AppColors.primary),
-            label: Text('Library'),
-          ),
-          NavigationRailDestination(
-            icon: Icon(Icons.calendar_month_outlined),
-            selectedIcon: Icon(Icons.calendar_month_rounded, color: AppColors.primary),
-            label: Text('Planner'),
+            icon: Icon(Icons.school_outlined),
+            selectedIcon: Icon(Icons.school_rounded, color: AppColors.primary),
+            label: Text('Study'),
           ),
           NavigationRailDestination(
             icon: Icon(Icons.check_box_outlined),
@@ -75,9 +70,9 @@ class AppNavigationRail extends ConsumerWidget {
             label: Text('Tasks'),
           ),
           NavigationRailDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded, color: AppColors.primary),
-            label: Text('Profile'),
+            icon: Icon(Icons.folder_outlined),
+            selectedIcon: Icon(Icons.folder_rounded, color: AppColors.primary),
+            label: Text('Library'),
           ),
         ],
       );
@@ -134,20 +129,20 @@ class AppNavigationRail extends ConsumerWidget {
                   onTap: () => onDestinationSelected(0),
                 ),
                 _SidebarItem(
-                  icon: Icons.folder_outlined,
-                  label: 'Documents',
+                  icon: Icons.school_outlined,
+                  label: 'Study',
                   isSelected: currentIndex == 1,
                   onTap: () => onDestinationSelected(1),
                 ),
                 _SidebarItem(
-                  icon: Icons.calendar_month_outlined,
-                  label: 'Planner',
+                  icon: Icons.check_box_outlined,
+                  label: 'Tasks',
                   isSelected: currentIndex == 2,
                   onTap: () => onDestinationSelected(2),
                 ),
                 _SidebarItem(
-                  icon: Icons.check_box_outlined,
-                  label: 'Tasks',
+                  icon: Icons.folder_outlined,
+                  label: 'Library',
                   isSelected: currentIndex == 3,
                   onTap: () => onDestinationSelected(3),
                 ),

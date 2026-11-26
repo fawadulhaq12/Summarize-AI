@@ -37,7 +37,7 @@ class AppBottomNav extends StatelessWidget {
               return const TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
               );
             }),
           ),
@@ -56,14 +56,9 @@ class AppBottomNav extends StatelessWidget {
                 label: 'Home',
               ),
               NavigationDestination(
-                icon: Icon(Icons.folder_outlined, color: AppColors.textSecondary),
-                selectedIcon: Icon(Icons.folder_rounded, color: AppColors.primaryDark),
-                label: 'Library',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.calendar_month_outlined, color: AppColors.textSecondary),
-                selectedIcon: Icon(Icons.calendar_month_rounded, color: AppColors.primaryDark),
-                label: 'Planner',
+                icon: Icon(Icons.school_outlined, color: AppColors.textSecondary),
+                selectedIcon: Icon(Icons.school_rounded, color: AppColors.primaryDark),
+                label: 'Study',
               ),
               NavigationDestination(
                 icon: Icon(Icons.check_box_outlined, color: AppColors.textSecondary),
@@ -71,9 +66,9 @@ class AppBottomNav extends StatelessWidget {
                 label: 'Tasks',
               ),
               NavigationDestination(
-                icon: Icon(Icons.person_outline_rounded, color: AppColors.textSecondary),
-                selectedIcon: Icon(Icons.person_rounded, color: AppColors.primaryDark),
-                label: 'Profile',
+                icon: Icon(Icons.folder_outlined, color: AppColors.textSecondary),
+                selectedIcon: Icon(Icons.folder_rounded, color: AppColors.primaryDark),
+                label: 'Library',
               ),
             ],
           ),

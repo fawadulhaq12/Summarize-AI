@@ -9,6 +9,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../providers/quiz_provider.dart';
 
 class PracticeResultsScreen extends ConsumerWidget {
@@ -26,7 +27,10 @@ class PracticeResultsScreen extends ConsumerWidget {
         body: Center(child: AppLoading(message: 'Calculating results...')),
       ),
       error: (err, _) => AppScaffold(
-        appBar: AppBar(title: const Text('Practice Results')),
+        appBar: const AppTransparentAppBar(
+          title: 'Practice Results',
+          fallbackRouteName: RouteNames.study,
+        ),
         body: Center(child: Text('Error: $err')),
       ),
       data: (session) {
@@ -41,12 +45,9 @@ class PracticeResultsScreen extends ConsumerWidget {
         final isPassed = accuracy >= 70.0;
 
         return AppScaffold(
-          appBar: AppBar(
-            title: const Text('Practice Results'),
-            leading: IconButton(
-              icon: const Icon(Icons.close_rounded),
-              onPressed: () => context.goNamed(RouteNames.study),
-            ),
+          appBar: const AppTransparentAppBar(
+            title: 'Practice Results',
+            fallbackRouteName: RouteNames.study,
           ),
           bottomNavigationBar: Container(
             padding: const EdgeInsets.all(AppSpacing.md),

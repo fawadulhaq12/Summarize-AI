@@ -98,6 +98,32 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<UserEntity> updateProfile({
+    String? fullName,
+    String? email,
+    String? avatarUrl,
+  }) async {
+    final currentUser = await _localDataSource.getUser();
+    final updated = (currentUser ??
+            UserModel(
+              id: 'usr_101',
+              email: email ?? 'alex.johnson@example.com',
+              fullName: fullName ?? 'Alex Johnson',
+              avatarUrl:
+                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+              profileType: ProfileType.student,
+              createdAt: DateTime.now(),
+            ))
+        .copyWith(
+      fullName: fullName,
+      email: email,
+      avatarUrl: avatarUrl,
+    );
+    await _localDataSource.saveUser(updated);
+    return updated;
+  }
+
+  @override
   Future<void> signOut() async {
     await _localDataSource.clearUser();
   }

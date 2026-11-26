@@ -19,6 +19,10 @@ class StudyPlanModel {
   final int? fileSize;
   final Set<LearningMode> learningModes;
   final DateTime? date;
+  final DateTime? startDate;
+  final DateTime? endDate;
+  final int? wordCount;
+  final int? pageCount;
   final int activeStartHour;
   final int activeStartMinute;
   final int activeEndHour;
@@ -49,6 +53,10 @@ class StudyPlanModel {
     this.fileSize,
     this.learningModes = const {},
     this.date,
+    this.startDate,
+    this.endDate,
+    this.wordCount,
+    this.pageCount,
     this.activeStartHour = 9,
     this.activeStartMinute = 0,
     this.activeEndHour = 14,
@@ -76,6 +84,26 @@ class StudyPlanModel {
     this.keyPointCount = 5,
   });
 
+  /// Resolved start date, backwards-compatible with legacy single-date [date].
+  DateTime? get effectiveStartDate => startDate ?? date;
+
+  /// Resolved end date, backwards-compatible with [startDate] and legacy [date].
+  DateTime? get effectiveEndDate => endDate ?? (startDate == null ? date : null);
+
+  /// Inclusive number of days covered by the study period.
+  int get totalDays {
+    final s = effectiveStartDate;
+    final e = effectiveEndDate;
+    if (s == null || e == null) return 1;
+    final start = DateTime(s.year, s.month, s.day);
+    final end = DateTime(e.year, e.month, e.day);
+    final diff = end.difference(start).inDays + 1;
+    return diff > 0 ? diff : 1;
+  }
+
+  /// Total notification count potential across the entire plan period.
+  int get totalPlanNotifications => maxNotifications * totalDays;
+
   StudyPlanModel copyWith({
     String? id,
     String? documentId,
@@ -84,6 +112,11 @@ class StudyPlanModel {
     int? fileSize,
     Set<LearningMode>? learningModes,
     DateTime? date,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool clearEndDate = false,
+    int? wordCount,
+    int? pageCount,
     int? activeStartHour,
     int? activeStartMinute,
     int? activeEndHour,
@@ -108,6 +141,10 @@ class StudyPlanModel {
       fileSize: fileSize ?? this.fileSize,
       learningModes: learningModes ?? this.learningModes,
       date: date ?? this.date,
+      startDate: startDate ?? this.startDate,
+      endDate: clearEndDate ? null : (endDate ?? this.endDate),
+      wordCount: wordCount ?? this.wordCount,
+      pageCount: pageCount ?? this.pageCount,
       activeStartHour: activeStartHour ?? this.activeStartHour,
       activeStartMinute: activeStartMinute ?? this.activeStartMinute,
       activeEndHour: activeEndHour ?? this.activeEndHour,
@@ -141,6 +178,13 @@ class StudyPlanModel {
   bool get isScheduleValid {
     if (activeWindowMinutes <= 0) return false;
     if (maxNotifications > maxPossibleNotifications) return false;
+    final s = effectiveStartDate;
+    final e = effectiveEndDate;
+    if (s != null && e != null) {
+      final start = DateTime(s.year, s.month, s.day);
+      final end = DateTime(e.year, e.month, e.day);
+      if (end.isBefore(start)) return false;
+    }
     return true;
   }
 
@@ -150,6 +194,15 @@ class StudyPlanModel {
     }
     if (maxNotifications > maxPossibleNotifications) {
       return 'Only $maxPossibleNotifications notifications fit between ${_formatTime(activeStartHour, activeStartMinute)} and ${_formatTime(activeEndHour, activeEndMinute)} at $intervalMinutes-minute intervals.';
+    }
+    final s = effectiveStartDate;
+    final e = effectiveEndDate;
+    if (s != null && e != null) {
+      final start = DateTime(s.year, s.month, s.day);
+      final end = DateTime(e.year, e.month, e.day);
+      if (end.isBefore(start)) {
+        return 'End date cannot be before start date.';
+      }
     }
     return null;
   }

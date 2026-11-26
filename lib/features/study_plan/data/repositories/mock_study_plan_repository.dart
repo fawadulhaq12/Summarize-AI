@@ -136,34 +136,55 @@ class MockStudyPlanRepository implements StudyPlanRepository {
       _plans[plan.documentId!] = plan;
     }
 
-    // Generate upcoming scheduled review events based on the saved plan
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
+    final start = plan.effectiveStartDate ?? DateTime.now();
+    final totalDays = plan.totalDays;
+    final topics = plan.selectedTopics.isNotEmpty
+        ? plan.selectedTopics.toList()
+        : (plan.availableTopics.isNotEmpty
+            ? plan.availableTopics
+            : ['Core Concepts']);
+    final modes = plan.learningModes.isNotEmpty
+        ? plan.learningModes.toList()
+        : [LearningMode.quiz];
 
-    for (int day = 0; day < 5; day++) {
-      final date = today.add(Duration(days: day));
-      final exists = _events.any(
-        (e) =>
-            e.documentId == plan.documentId &&
-            e.scheduledDateTime.year == date.year &&
-            e.scheduledDateTime.month == date.month &&
-            e.scheduledDateTime.day == date.day,
-      );
+    // Remove any previously scheduled future events for this document to avoid duplicates
+    final today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+    _events.removeWhere((e) =>
+        e.documentId == plan.documentId &&
+        !e.scheduledDateTime.isBefore(today));
 
-      if (!exists) {
+    // Distribute study material across each day of the study period
+    for (int dayIndex = 0; dayIndex < totalDays; dayIndex++) {
+      final date = DateTime(start.year, start.month, start.day).add(Duration(days: dayIndex));
+      final topicIndex = dayIndex % topics.length;
+      final topic = topics[topicIndex];
+
+      // Schedule sessions across daily active window
+      final dailyEventsCount = plan.maxNotifications.clamp(1, 3);
+      final windowMins = plan.activeWindowMinutes > 0 ? plan.activeWindowMinutes : 300;
+      final stepMins = (windowMins / (dailyEventsCount + 1)).round();
+
+      for (int slot = 0; slot < dailyEventsCount; slot++) {
+        final slotOffsetMins = stepMins * (slot + 1);
+        final startTotalMins = plan.activeStartHour * 60 + plan.activeStartMinute + slotOffsetMins;
+        final hour = (startTotalMins ~/ 60).clamp(0, 23);
+        final minute = startTotalMins % 60;
+
+        final mode = modes[(dayIndex + slot) % modes.length];
+
         _events.add(
           ReviewEventModel(
-            id: 'rev-gen-$day-${DateTime.now().millisecondsSinceEpoch}',
+            id: 'rev-${plan.id}-d$dayIndex-s$slot-${DateTime.now().millisecondsSinceEpoch}',
             planId: plan.id,
             documentId: plan.documentId ?? '',
-            documentTitle: plan.documentTitle ?? 'Unknown',
-            mode: plan.learningModes.isNotEmpty ? plan.learningModes.first : LearningMode.quiz,
+            documentTitle: '${plan.documentTitle ?? "Document"} • $topic',
+            mode: mode,
             scheduledDateTime: DateTime(
               date.year,
               date.month,
               date.day,
-              plan.activeStartHour,
-              plan.activeStartMinute,
+              hour,
+              minute,
             ),
             status: ReviewSessionStatus.scheduled,
           ),

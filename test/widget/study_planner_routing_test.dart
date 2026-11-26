@@ -63,7 +63,7 @@ void main() {
   );
 
   testWidgets(
-    'Bottom Navigation Planner tab opens RevisionCalendarScreen overview',
+    'Bottom Navigation Study tab opens RevisionCalendarScreen overview',
     (tester) async {
       tester.view.physicalSize = const Size(400, 850);
       tester.view.devicePixelRatio = 1.0;
@@ -72,15 +72,15 @@ void main() {
       await tester.pumpWidget(buildApp());
       await tester.pumpAndSettle();
 
-      // Find the Planner tab on the bottom navigation bar
-      final plannerNavDestination = find.descendant(
+      // Find the Study tab on the bottom navigation bar
+      final studyNavDestination = find.descendant(
         of: find.byType(NavigationBar),
-        matching: find.text('Planner'),
+        matching: find.text('Study'),
       );
-      expect(plannerNavDestination, findsOneWidget);
+      expect(studyNavDestination, findsOneWidget);
 
-      // Tap Planner tab
-      await tester.tap(plannerNavDestination);
+      // Tap Study tab
+      await tester.tap(studyNavDestination);
       await tester.pumpAndSettle();
 
       // Verify it opens the RevisionCalendarScreen (the overview screen with calendar)

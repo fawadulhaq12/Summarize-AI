@@ -5,11 +5,11 @@ import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/quiz_session_model.dart';
 import '../providers/quiz_provider.dart';
 
@@ -28,9 +28,9 @@ class McqPracticeScreen extends ConsumerWidget {
         body: Center(child: AppLoading(message: 'Loading practice session...')),
       ),
       error: (err, _) => AppScaffold(
-        appBar: AppBar(
-          title: const Text('Practice Session'),
-          leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+        appBar: const AppTransparentAppBar(
+          title: 'Practice Session',
+          fallbackRouteName: RouteNames.home,
         ),
         body: Center(child: Text('Error: $err')),
       ),
@@ -49,9 +49,9 @@ class McqPracticeScreen extends ConsumerWidget {
             session.currentIndex == session.totalQuestions - 1;
 
         return AppScaffold(
-          appBar: AppBar(
-            title: Text(session.documentTitle),
-            leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+          appBar: AppTransparentAppBar(
+            title: session.documentTitle,
+            fallbackRouteName: RouteNames.home,
             actions: [
               // Optional Timer Display & Toggle
               Padding(

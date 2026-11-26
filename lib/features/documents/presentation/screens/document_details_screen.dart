@@ -6,11 +6,11 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/extensions/context_extensions.dart';
-import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/document_model.dart';
 import '../providers/documents_provider.dart';
 
@@ -24,9 +24,9 @@ class DocumentDetailsScreen extends ConsumerWidget {
     final docAsync = ref.watch(documentDetailsProvider(documentId));
 
     return AppScaffold(
-      appBar: AppBar(
-        title: const Text('Document Details'),
-        leading: const AppBackButton(fallbackRouteName: RouteNames.documents),
+      appBar: AppTransparentAppBar(
+        title: 'Document Details',
+        fallbackRouteName: RouteNames.documents,
         actions: [
           IconButton(
             icon: const Icon(Icons.edit_outlined),

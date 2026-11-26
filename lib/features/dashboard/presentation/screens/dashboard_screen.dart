@@ -3,13 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
-import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
-import '../../../navigation/presentation/widgets/app_drawer.dart';
 import '../providers/dashboard_provider.dart';
 import '../widgets/continue_activity_card.dart';
 import '../widgets/dashboard_header.dart';
@@ -29,10 +26,8 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dashboardAsync = ref.watch(dashboardDataProvider);
-    final isMobile = context.isMobile;
 
     return AppScaffold(
-      drawer: isMobile ? const AppDrawer() : null,
       body: dashboardAsync.when(
         loading: () =>
             const AppLoading(message: 'Loading your learning overview...'),
@@ -56,10 +51,20 @@ class DashboardScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 1. Header (Greeting, Streak, Notifications, Profile)
+                      // 1. Header (Top Actions: Notifications, Profile; Greeting & Streak)
                       DashboardHeader(
                         userName: data.userName,
                         avatarUrl: data.avatarUrl,
+                        streakDays: int.tryParse(
+                              data.overviewMetrics
+                                  .where((m) =>
+                                      m.id == 'om_streak' ||
+                                      m.subtitle.toLowerCase().contains('streak'))
+                                  .firstOrNull
+                                  ?.value ??
+                                  '5',
+                            ) ??
+                            5,
                       ),
                       const SizedBox(height: 18),
 
@@ -94,7 +99,7 @@ class DashboardScreen extends ConsumerWidget {
                                   context.pushNamed(RouteNames.summarize),
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: PrimaryFeatureCard(
                               title: 'Study Planner',
@@ -103,7 +108,7 @@ class DashboardScreen extends ConsumerWidget {
                               onTap: () => context.goNamed(RouteNames.study),
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: PrimaryFeatureCard(
                               title: 'Task Manager',
@@ -118,7 +123,7 @@ class DashboardScreen extends ConsumerWidget {
 
                       // 5. Lightweight Secondary Area: Continue Studying
                       const ContinueActivityCard(),
-                      const SizedBox(height: AppSpacing.xl),
+                      const SizedBox(height: 36),
                     ],
                   ),
                 ),

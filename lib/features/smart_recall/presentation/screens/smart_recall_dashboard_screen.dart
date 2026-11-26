@@ -5,7 +5,7 @@ import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../core/widgets/app_back_button.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/recall_item_model.dart';
 import '../providers/smart_recall_provider.dart';
 
@@ -21,9 +21,9 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('Smart Recall'),
-        leading: const AppBackButton(fallbackRouteName: RouteNames.home),
+      appBar: AppTransparentAppBar(
+        title: 'Smart Recall',
+        fallbackRouteName: RouteNames.home,
         actions: [
           IconButton(
             icon: const Icon(Icons.tune_rounded),

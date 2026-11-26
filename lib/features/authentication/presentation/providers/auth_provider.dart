@@ -47,6 +47,22 @@ class AuthNotifier extends AsyncNotifier<UserEntity?> {
     });
   }
 
+  Future<void> updateProfile({
+    String? fullName,
+    String? email,
+    String? avatarUrl,
+  }) async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() async {
+      final repo = ref.read(authRepositoryProvider);
+      return await repo.updateProfile(
+        fullName: fullName,
+        email: email,
+        avatarUrl: avatarUrl,
+      );
+    });
+  }
+
   Future<void> signOut() async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {

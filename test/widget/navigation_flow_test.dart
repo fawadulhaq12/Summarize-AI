@@ -206,28 +206,9 @@ void main() {
       expect(find.text('Study Planner'), findsOneWidget);
       expect(find.text('Task Manager'), findsOneWidget);
 
-      // 7. Drawer Navigation
+      // 7. Verify Drawer hamburger menu is removed
       final menuButton = find.byIcon(Icons.menu_rounded);
-      if (menuButton.evaluate().isNotEmpty) {
-        await tester.tap(menuButton);
-        await tester.pumpAndSettle();
-
-        // Drawer is open
-        expect(find.text('Documents'), findsWidgets);
-        expect(find.text('Study'), findsWidgets);
-        expect(find.text('Analytics'), findsOneWidget);
-        expect(find.text('Notifications'), findsWidgets);
-        expect(find.text('Settings'), findsOneWidget);
-        expect(find.text('Smart Recall'), findsNothing);
-        expect(find.text('Plagiarism Checker'), findsNothing);
-
-        // Tap Documents in Drawer
-        await tester.tap(find.text('Documents').last);
-        await tester.pumpAndSettle();
-
-        // Documents Screen should be visible
-        expect(find.text('My Documents'), findsOneWidget);
-      }
+      expect(menuButton, findsNothing);
     },
   );
 
@@ -250,34 +231,42 @@ void main() {
 
     // We are on Home Dashboard
     expect(find.text('Summary'), findsOneWidget);
+    // Verifies dynamic first name greeting
+    expect(find.text('Hello, Jordan! 👋'), findsOneWidget);
 
-    // Tap Library Tab (index 1)
-    final libraryTab = find.byIcon(Icons.folder_outlined);
-    expect(libraryTab, findsOneWidget);
-    await tester.tap(libraryTab);
-    await tester.pumpAndSettle();
-    expect(find.text('My Documents'), findsOneWidget);
+    // Verify 4 tabs exist with exact labels in exact order: Home, Study, Tasks, Library
+    expect(find.text('Home'), findsWidgets);
+    expect(find.text('Study'), findsOneWidget);
+    expect(find.text('Tasks'), findsOneWidget);
+    expect(find.text('Library'), findsOneWidget);
 
-    // Tap Planner Tab (index 2)
-    final plannerTab = find.byIcon(Icons.calendar_month_outlined);
-    expect(plannerTab, findsOneWidget);
-    await tester.tap(plannerTab);
+    // Tap Study Tab (index 1)
+    final studyTab = find.byIcon(Icons.school_outlined);
+    expect(studyTab, findsOneWidget);
+    await tester.tap(studyTab);
     await tester.pumpAndSettle();
     expect(find.text('Study Planner'), findsOneWidget);
 
-    // Tap Tasks Tab (index 3)
+    // Tap Tasks Tab (index 2)
     final tasksTab = find.byIcon(Icons.check_box_outlined);
     expect(tasksTab, findsOneWidget);
     await tester.tap(tasksTab);
     await tester.pumpAndSettle();
     expect(find.text('Daily Tasks'), findsOneWidget);
 
-    // Tap Profile Tab (index 4)
-    final profileTab = find.byIcon(Icons.person_outline_rounded);
-    expect(profileTab, findsOneWidget);
-    await tester.tap(profileTab);
+    // Tap Library Tab (index 3)
+    final libraryTab = find.byIcon(Icons.folder_outlined);
+    expect(libraryTab, findsOneWidget);
+    await tester.tap(libraryTab);
     await tester.pumpAndSettle();
-    expect(find.text('Jordan Lee'), findsWidgets);
+    expect(find.text('My Documents'), findsOneWidget);
+
+    // Verify tab icons state
+    expect(find.byIcon(Icons.home_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.school_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.check_box_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.folder_rounded), findsOneWidget); // active
+    expect(find.byIcon(Icons.person_outline_rounded), findsNothing);
 
     // Switch back to Home Tab (index 0)
     final homeTab = find.text('Home');
@@ -285,5 +274,74 @@ void main() {
     await tester.tap(homeTab.first);
     await tester.pumpAndSettle();
     expect(find.text('Summary'), findsOneWidget);
+
+    // Tap Profile Avatar on Home Dashboard header to navigate to standalone Profile Screen
+    final profileAvatar = find.byTooltip('Profile');
+    expect(profileAvatar, findsOneWidget);
+    await tester.tap(profileAvatar);
+    await tester.pumpAndSettle();
+    expect(find.text('Jordan Lee'), findsWidgets);
+    expect(find.text('PERSONAL INFORMATION'), findsOneWidget);
+
+    // Tap Settings gear on Profile screen to navigate to Settings Screen
+    final settingsGear = find.byTooltip('Settings');
+    expect(settingsGear, findsOneWidget);
+    await tester.tap(settingsGear);
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsWidgets);
+
+    // Go back to Profile
+    final settingsBackBtn = find.byTooltip('Back');
+    expect(settingsBackBtn, findsOneWidget);
+    await tester.tap(settingsBackBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('PERSONAL INFORMATION'), findsOneWidget);
+
+    // Verify Profile back button pops back to Home Dashboard
+    final profileBackBtn = find.byTooltip('Back');
+    expect(profileBackBtn, findsOneWidget);
+    await tester.tap(profileBackBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Summary'), findsOneWidget);
+  });
+
+  testWidgets('Home Dashboard renders cleanly without overflow at 360px and 412px widths', (
+    tester,
+  ) async {
+    // 360px width test (compact screen)
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    await storage.setBool(AppConstants.keyOnboardingComplete, true);
+    await storage.setString(
+      AppConstants.keyUserData,
+      '{"id":"u1","fullName":"Fawad Ul Haq","email":"fawad@example.com","profileType":"student"}',
+    );
+
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+
+    // Verify dynamic name greeting on compact screen
+    expect(find.text('Hello, Fawad! 👋'), findsOneWidget);
+    expect(find.text('Summary'), findsOneWidget);
+    expect(find.text('Study Planner'), findsOneWidget);
+    expect(find.text('Task Manager'), findsOneWidget);
+    expect(find.text('Continue Studying'), findsOneWidget);
+
+    // Verify 4 bottom navigation tabs are visible
+    expect(find.text('Home'), findsWidgets);
+    expect(find.text('Study'), findsOneWidget);
+    expect(find.text('Tasks'), findsOneWidget);
+    expect(find.text('Library'), findsOneWidget);
+
+    // 412px width test (standard modern mobile)
+    tester.view.physicalSize = const Size(412, 915);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hello, Fawad! 👋'), findsOneWidget);
+    expect(find.text('Summary'), findsOneWidget);
+    expect(find.text('Study Planner'), findsOneWidget);
+    expect(find.text('Task Manager'), findsOneWidget);
   });
 }

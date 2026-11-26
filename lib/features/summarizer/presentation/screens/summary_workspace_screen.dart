@@ -9,6 +9,7 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../../dashboard/presentation/widgets/recent_summaries_section.dart';
 import '../../../documents/domain/models/upload_file_info.dart';
 import '../../../documents/presentation/providers/documents_provider.dart';
@@ -266,40 +267,10 @@ class _SummaryWorkspaceScreenState
         : text.trim().split(RegExp(r'\s+')).length;
 
     return AppScaffold(
-      backgroundColor: AppColors.primaryDark,
-      appBar: AppBar(
-        toolbarHeight: 52,
-        leadingWidth: 56,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 8.0),
-          child: IconButton(
-            icon: const Icon(
-              Icons.arrow_back_rounded,
-              color: Colors.white,
-              size: 24,
-            ),
-            splashRadius: 24,
-            onPressed: () {
-              if (context.canPop()) {
-                context.pop();
-              } else {
-                context.goNamed(RouteNames.home);
-              }
-            },
-          ),
-        ),
-        title: Text(
-          'Text Summarizer',
-          style: AppTypography.titleMedium.copyWith(
-            color: Colors.white,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.3,
-            fontSize: 17,
-          ),
-        ),
-        centerTitle: true,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
+      backgroundColor: AppColors.background,
+      appBar: const AppTransparentAppBar(
+        title: 'Text Summarizer',
+        fallbackRouteName: RouteNames.home,
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {

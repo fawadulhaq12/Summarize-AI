@@ -21,45 +21,39 @@ class LearningHeroCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         gradient: AppColors.heroGradient,
-        borderRadius: AppSpacing.roundedHero,
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(
           color: AppColors.border,
-          width: 1.2,
+          width: 1.0,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF1E2D12).withValues(alpha: 0.04),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        boxShadow: AppSpacing.cardShadow,
       ),
       child: ClipRRect(
-        borderRadius: AppSpacing.roundedHero,
+        borderRadius: BorderRadius.circular(22),
         child: Stack(
           children: [
-            // Ambient soft glowing background orbs
+            // Ambient soft glowing background orbs cleanly positioned and soft
             Positioned(
-              right: -20,
-              bottom: -20,
+              right: -15,
+              bottom: -15,
               child: Container(
-                width: 170,
-                height: 170,
+                width: 160,
+                height: 160,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: AppColors.primaryLight.withValues(alpha: 0.45),
+                  color: AppColors.primaryLight.withValues(alpha: 0.28),
                 ),
               ),
             ),
             Positioned(
-              right: 50,
-              top: -24,
+              right: 45,
+              top: -18,
               child: Container(
-                width: 95,
-                height: 95,
+                width: 85,
+                height: 85,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.6),
+                  color: Colors.white.withValues(alpha: 0.40),
                 ),
               ),
             ),
@@ -67,8 +61,8 @@ class LearningHeroCard extends StatelessWidget {
             // Main Content Area
             Padding(
               padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: 20,
+                horizontal: 20,
+                vertical: 18,
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -94,7 +88,7 @@ class LearningHeroCard extends StatelessWidget {
                                 color: Colors.white.withValues(alpha: 0.95),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: AppColors.primary.withValues(alpha: 0.4),
+                                  color: AppColors.primary.withValues(alpha: 0.35),
                                   width: 1.0,
                                 ),
                               ),
@@ -123,7 +117,7 @@ class LearningHeroCard extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 9),
 
                             // Large Headline with high contrast and readable line wrapping
                             Text(
@@ -131,26 +125,26 @@ class LearningHeroCard extends StatelessWidget {
                               style: AppTypography.headlineMedium.copyWith(
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.textPrimary,
-                                fontSize: isCompact ? 20 : 23,
-                                height: 1.2,
+                                fontSize: isCompact ? 19 : 22,
+                                height: 1.22,
                                 letterSpacing: -0.4,
                               ),
                             ),
-                            const SizedBox(height: 7),
+                            const SizedBox(height: 6),
 
                             // Supporting description with rich readable contrast
                             Text(
                               'Summarize, plan and stay focused — all in one place.',
                               style: AppTypography.bodySmall.copyWith(
                                 color: AppColors.textSecondary,
-                                fontSize: 13,
+                                fontSize: 12.5,
                                 fontWeight: FontWeight.w500,
-                                height: 1.4,
+                                height: 1.35,
                               ),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 14),
 
                             // Pill CTA Button with strong contrast
                             ElevatedButton(

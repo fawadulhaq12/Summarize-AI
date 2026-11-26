@@ -20,77 +20,96 @@ class SplashScreen extends ConsumerWidget {
         child: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 360;
+              final hPadding = isNarrow ? AppSpacing.md : AppSpacing.lg;
+
               return SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: constraints.maxHeight),
                   child: IntrinsicHeight(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                        vertical: AppSpacing.md,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: hPadding,
+                        vertical: isNarrow ? AppSpacing.sm : AppSpacing.md,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          const SizedBox(height: AppSpacing.lg),
-                          // Glowing AI Brain Badge
+                          SizedBox(height: isNarrow ? AppSpacing.sm : AppSpacing.md),
+
+                          // Refined Brand Logo Badge
                           Container(
-                            width: 72,
-                            height: 72,
+                            width: isNarrow ? 56 : 64,
+                            height: isNarrow ? 56 : 64,
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.15),
+                              color: Colors.white.withValues(alpha: 0.16),
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.3),
-                                width: 2,
+                                color: Colors.white.withValues(alpha: 0.32),
+                                width: 1.5,
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.white.withValues(alpha: 0.15),
-                                  blurRadius: 20,
-                                  spreadRadius: 4,
+                                  color: Colors.black.withValues(alpha: 0.14),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 4),
                                 ),
                               ],
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.psychology_rounded,
-                              size: 42,
+                              size: isNarrow ? 32 : 36,
                               color: Colors.white,
                             ),
                           ),
-                          const SizedBox(height: AppSpacing.md),
+                          const SizedBox(height: AppSpacing.sm),
 
                           // Product Name & Tagline
-                          Text(
-                            'RecallAI',
-                            style: AppTypography.displayLarge.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.5,
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'RecallAI',
+                              style: AppTypography.displayLarge.copyWith(
+                                color: Colors.white,
+                                fontSize: isNarrow ? 26 : 30,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                              ),
                             ),
                           ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            'Study Smarter,\nBe More Productive',
-                            style: AppTypography.titleMedium.copyWith(
-                              color: const Color(0xFFD4DBFF),
-                              height: 1.4,
-                              fontWeight: FontWeight.w500,
+                          const SizedBox(height: 6),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                            child: Text(
+                              'Study Smarter,\nBe More Productive',
+                              style: AppTypography.titleMedium.copyWith(
+                                color: const Color(0xFFE4EFD7),
+                                fontSize: isNarrow ? 13.5 : 15,
+                                height: 1.35,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              textAlign: TextAlign.center,
                             ),
-                            textAlign: TextAlign.center,
                           ),
-                          const SizedBox(height: AppSpacing.lg),
+                          SizedBox(height: isNarrow ? AppSpacing.sm : AppSpacing.md),
 
-                          // Central Hero Graphic with Floating Feature Cards
-                          Expanded(child: Center(child: _HeroGraphic())),
-                          const SizedBox(height: AppSpacing.lg),
+                          // Central Hero Graphic with Balanced Floating Feature Cards
+                          Expanded(
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: _HeroGraphic(),
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: isNarrow ? AppSpacing.sm : AppSpacing.md),
 
                           // Feature Badges Row
                           Wrap(
                             alignment: WrapAlignment.center,
-                            spacing: AppSpacing.xs,
-                            runSpacing: AppSpacing.xs,
+                            spacing: isNarrow ? 8 : 10,
+                            runSpacing: 8,
                             children: const [
                               _FeatureBadge(
                                 icon: Icons.summarize_rounded,
@@ -106,22 +125,36 @@ class SplashScreen extends ConsumerWidget {
                               ),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.xl),
+                          SizedBox(height: isNarrow ? AppSpacing.md : AppSpacing.lg),
 
                           // Get Started Button
                           ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 400),
-                            child: AppButton(
-                              label: 'Get Started',
-                              backgroundColor: Colors.white,
-                              textColor: AppColors.primaryDark,
-                              height: 54,
-                              onPressed: () {
-                                context.goNamed(RouteNames.onboarding);
-                              },
+                            constraints: const BoxConstraints(maxWidth: 380),
+                            child: Container(
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF16250B)
+                                        .withValues(alpha: 0.28),
+                                    blurRadius: 18,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: AppButton(
+                                label: 'Get Started',
+                                backgroundColor: Colors.white,
+                                textColor: AppColors.primaryDark,
+                                height: isNarrow ? 50 : 54,
+                                onPressed: () {
+                                  context.goNamed(RouteNames.onboarding);
+                                },
+                              ),
                             ),
                           ),
-                          const SizedBox(height: AppSpacing.md),
+                          const SizedBox(height: AppSpacing.sm),
                         ],
                       ),
                     ),
@@ -140,68 +173,60 @@ class _HeroGraphic extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 360, maxHeight: 300),
+      constraints: const BoxConstraints(maxWidth: 360, maxHeight: 290),
       child: Stack(
         alignment: Alignment.center,
         children: [
-          // Background Glow Circle
+          // Outer subtle aura ring
           Container(
-            width: 240,
-            height: 240,
+            width: 220,
+            height: 220,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.white.withValues(alpha: 0.08),
-            ),
-          ),
-          Container(
-            width: 180,
-            height: 180,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white.withValues(alpha: 0.12),
+              color: Colors.white.withValues(alpha: 0.06),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.10),
+                width: 1,
+              ),
             ),
           ),
 
-          // Central Student Character Graphic
+          // Inner halo ring
+          Container(
+            width: 160,
+            height: 160,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: 0.09),
+            ),
+          ),
+
+          // Central Study Character & Hub
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 90,
-                height: 90,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.95),
+                  borderRadius: AppSpacing.roundedFull,
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.15),
-                      blurRadius: 15,
-                      offset: const Offset(0, 8),
+                      color: Colors.black.withValues(alpha: 0.08),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
                     ),
                   ],
-                ),
-                child: const Icon(
-                  Icons.person_rounded,
-                  size: 54,
-                  color: AppColors.primary,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.9),
-                  borderRadius: AppSpacing.roundedFull,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Icon(
                       Icons.school_rounded,
-                      size: 16,
+                      size: 14,
                       color: AppColors.primary,
                     ),
                     const SizedBox(width: 4),
@@ -210,21 +235,54 @@ class _HeroGraphic extends StatelessWidget {
                       style: AppTypography.labelSmall.copyWith(
                         color: AppColors.primaryDark,
                         fontWeight: FontWeight.w700,
+                        fontSize: 10.5,
                       ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(height: 8),
+              Container(
+                width: 82,
+                height: 82,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF16250B).withValues(alpha: 0.22),
+                      blurRadius: 16,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: Container(
+                    width: 68,
+                    height: 68,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.primaryLight,
+                    ),
+                    child: const Icon(
+                      Icons.person_rounded,
+                      size: 42,
+                      color: AppColors.primaryDark,
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
 
-          // Floating Card Top-Right: Document Summary
+          // Floating Card Top-Right: AI Summary
           Positioned(
-            top: 20,
-            right: 16,
-            child: _FloatingCard(
+            top: 6,
+            right: 6,
+            child: const _FloatingCard(
               icon: Icons.auto_awesome_rounded,
-              iconColor: const Color(0xFFF59E0B),
+              iconColor: Color(0xFFB45309),
+              iconBgColor: Color(0xFFFEF3C7),
               title: 'AI Summary',
               subtitle: '12 Key Points',
             ),
@@ -232,11 +290,12 @@ class _HeroGraphic extends StatelessWidget {
 
           // Floating Card Bottom-Left: Practice MCQs
           Positioned(
-            bottom: 24,
-            left: 10,
-            child: _FloatingCard(
-              icon: Icons.lightbulb_rounded,
-              iconColor: const Color(0xFF10B981),
+            bottom: 6,
+            left: 6,
+            child: const _FloatingCard(
+              icon: Icons.quiz_rounded,
+              iconColor: AppColors.primaryDark,
+              iconBgColor: AppColors.primaryLight,
               title: 'Practice MCQs',
               subtitle: 'Instant Feedback',
             ),
@@ -250,12 +309,14 @@ class _HeroGraphic extends StatelessWidget {
 class _FloatingCard extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
+  final Color iconBgColor;
   final String title;
   final String subtitle;
 
   const _FloatingCard({
     required this.icon,
     required this.iconColor,
+    required this.iconBgColor,
     required this.title,
     required this.subtitle,
   });
@@ -266,11 +327,15 @@ class _FloatingCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: AppSpacing.roundedMd,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.9),
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.15),
-            blurRadius: 12,
+            color: const Color(0xFF16250B).withValues(alpha: 0.18),
+            blurRadius: 14,
             offset: const Offset(0, 4),
           ),
         ],
@@ -279,9 +344,10 @@ class _FloatingCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: const EdgeInsets.all(6),
+            width: 30,
+            height: 30,
             decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.15),
+              color: iconBgColor,
               shape: BoxShape.circle,
             ),
             child: Icon(icon, size: 16, color: iconColor),
@@ -296,12 +362,14 @@ class _FloatingCard extends StatelessWidget {
                 style: AppTypography.labelSmall.copyWith(
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
+                  fontSize: 11.5,
                 ),
               ),
               Text(
                 subtitle,
                 style: AppTypography.labelSmall.copyWith(
                   fontSize: 10,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textSecondary,
                 ),
               ),
@@ -322,23 +390,27 @@ class _FeatureBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
+        color: Colors.white.withValues(alpha: 0.15),
         borderRadius: AppSpacing.roundedFull,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.28),
+          width: 1.2,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: Colors.white),
-          const SizedBox(width: 4),
+          Icon(icon, size: 15, color: Colors.white),
+          const SizedBox(width: 6),
           Text(
             label,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 11,
+              fontSize: 12.5,
               fontWeight: FontWeight.w600,
+              letterSpacing: 0.1,
             ),
           ),
         ],
@@ -346,3 +418,4 @@ class _FeatureBadge extends StatelessWidget {
     );
   }
 }
+

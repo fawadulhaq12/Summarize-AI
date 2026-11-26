@@ -9,7 +9,9 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/study_plan_model.dart';
+import '../../domain/services/study_workload_estimator.dart';
 import '../providers/study_plan_provider.dart';
 import '../widgets/app_calendar.dart';
 
@@ -35,12 +37,25 @@ class StudyPlanSetupScreen extends ConsumerStatefulWidget {
 class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
   int _currentStep = 0;
   bool _isProcessing = false;
+  bool _shortPeriodWarningDismissed = false;
+  bool _isCustomMode = false;
 
   void _nextStep() {
     if (_currentStep == 1) {
       final plan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
-      if (plan.date == null) {
-        ref.read(studyPlanSetupNotifierProvider(widget.documentId).notifier).setDate(DateTime.now());
+      if (plan.startDate == null) {
+        final rec = StudyWorkloadEstimator.standard.estimate(
+          wordCount: plan.wordCount,
+          pageCount: plan.pageCount,
+          topicCount: plan.selectedTopics.isNotEmpty
+              ? plan.selectedTopics.length
+              : plan.availableTopics.length,
+          learningModes: plan.learningModes,
+          fileSize: plan.fileSize,
+        );
+        ref
+            .read(studyPlanSetupNotifierProvider(widget.documentId).notifier)
+            .setDateRange(rec.startDate, rec.endDate);
       }
     }
     setState(() {
@@ -81,12 +96,16 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
 
     if (pickerResult.file != null) {
       final file = pickerResult.file!;
+      final wordCount = file.extractedText?.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+      final pageCount = wordCount != null ? (wordCount / 300).ceil().clamp(1, 9999) : null;
       notifier.setDocument(
         id: 'doc-${DateTime.now().millisecondsSinceEpoch}',
         title: file.name,
         fileName: file.name,
         fileSize: file.sizeBytes,
         topics: file.extractedTopics,
+        wordCount: wordCount,
+        pageCount: pageCount,
       );
     }
   }
@@ -170,7 +189,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
     final steps = [
       _buildStep1AddMaterial(plan, notifier),
       _buildStep2RevisionFormat(plan, notifier),
-      _buildStep3SelectDate(plan, notifier),
+      _buildStep3StudyPeriod(plan, notifier),
       _buildStep4TimeWindow(plan, notifier),
       _buildStep5Frequency(plan, notifier),
       _buildStep6Configuration(plan, notifier),
@@ -183,7 +202,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
     bool canProceed = true;
     if (_currentStep == 0 && (plan.documentId == null || plan.documentId!.isEmpty)) canProceed = false;
     if (_currentStep == 1 && plan.learningModes.isEmpty) canProceed = false;
-    if (_currentStep == 2 && plan.date == null) canProceed = false;
+    if (_currentStep == 2 && (plan.effectiveStartDate == null || plan.effectiveEndDate == null || plan.effectiveEndDate!.isBefore(plan.effectiveStartDate!))) canProceed = false;
     if (_currentStep == 3 && plan.activeWindowMinutes <= 0) canProceed = false;
     if (_currentStep == 4 && !plan.isScheduleValid) canProceed = false;
     if (_currentStep == 5) {
@@ -195,28 +214,9 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
 
     return AppScaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: Text(
-          'Create Study Plan',
-          style: AppTypography.titleMedium.copyWith(
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
-        ),
-        centerTitle: true,
-        elevation: 0,
-        backgroundColor: AppColors.primaryDark,
-        leading: IconButton(
-          icon: const Icon(Icons.close_rounded, color: Colors.white),
-          tooltip: 'Close',
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.goNamed(RouteNames.study);
-            }
-          },
-        ),
+      appBar: const AppTransparentAppBar(
+        title: 'Create Study Plan',
+        fallbackRouteName: RouteNames.study,
       ),
       bottomNavigationBar: SafeArea(
         child: Container(
@@ -550,10 +550,90 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
     );
   }
 
-  Widget _buildStep3SelectDate(
+  Widget _buildStep3StudyPeriod(
     StudyPlanModel plan,
     StudyPlanSetupNotifier notifier,
   ) {
+    final recommendation = StudyWorkloadEstimator.standard.estimate(
+      wordCount: plan.wordCount,
+      pageCount: plan.pageCount,
+      topicCount: plan.selectedTopics.isNotEmpty
+          ? plan.selectedTopics.length
+          : plan.availableTopics.length,
+      learningModes: plan.learningModes,
+      fileSize: plan.fileSize,
+    );
+
+    // Initialize date range with recommendation if not yet set
+    if (plan.startDate == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && plan.startDate == null) {
+          notifier.setDateRange(recommendation.startDate, recommendation.endDate);
+        }
+      });
+    }
+
+    final isCustom = _isCustomMode ||
+        (plan.totalDays != 1 &&
+            plan.totalDays != 7 &&
+            plan.totalDays != 14 &&
+            plan.totalDays != 30);
+
+    final isUsingRecommended = !_isCustomMode &&
+        plan.effectiveStartDate != null &&
+        plan.effectiveEndDate != null &&
+        plan.totalDays == recommendation.recommendedDays;
+
+    final baseStart = plan.effectiveStartDate ?? DateTime.now();
+
+    // Preset configurations
+    final presets = [
+      {
+        'label': recommendation.recommendedDays == 1 ? '1 Day · Recommended' : '1 Day',
+        'days': 1,
+        'isSelected': !isCustom && plan.totalDays == 1,
+        'onTap': () {
+          setState(() => _isCustomMode = false);
+          notifier.setDateRange(baseStart, baseStart);
+        },
+      },
+      {
+        'label': recommendation.recommendedDays == 7 ? '1 Week · Recommended' : '1 Week',
+        'days': 7,
+        'isSelected': !isCustom && plan.totalDays == 7,
+        'onTap': () {
+          setState(() => _isCustomMode = false);
+          notifier.setDateRange(baseStart, baseStart.add(const Duration(days: 6)));
+        },
+      },
+      {
+        'label': recommendation.recommendedDays == 14 ? '2 Weeks · Recommended' : '2 Weeks',
+        'days': 14,
+        'isSelected': !isCustom && plan.totalDays == 14,
+        'onTap': () {
+          setState(() => _isCustomMode = false);
+          notifier.setDateRange(baseStart, baseStart.add(const Duration(days: 13)));
+        },
+      },
+      {
+        'label': recommendation.recommendedDays == 30 ? '1 Month · Recommended' : '1 Month',
+        'days': 30,
+        'isSelected': !isCustom && plan.totalDays == 30,
+        'onTap': () {
+          setState(() => _isCustomMode = false);
+          notifier.setDateRange(baseStart, baseStart.add(const Duration(days: 29)));
+        },
+      },
+      {
+        'label': 'Custom',
+        'days': -1,
+        'isSelected': isCustom,
+        'onTap': () {
+          setState(() => _isCustomMode = true);
+        },
+      },
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -563,42 +643,316 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          'Choose your study date',
+          'Choose your study period',
           style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
         ),
-        const SizedBox(height: AppSpacing.xl),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Select how long you want to spread your revision.',
+          style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpacing.md),
+
+        // Document Workload Context Card
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Icon(_getFileIcon(plan.fileName), size: 20, color: AppColors.primary),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  '${plan.fileName ?? plan.documentTitle ?? "Document"} • ${_formatNumber(recommendation.wordCount)} words • ${recommendation.pageCount} pages',
+                  style: AppTypography.bodySmall.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+
+        // Compact Recommendation Card
+        AppCard(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryLight.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.auto_awesome_rounded,
+                  color: AppColors.primaryDark,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Recommended Study Period',
+                      style: AppTypography.labelMedium.copyWith(
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${recommendation.recommendedDays} days',
+                      style: AppTypography.titleMedium.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primaryDark,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '“${recommendation.reason}”',
+                      style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              ElevatedButton(
+                onPressed: () {
+                  setState(() => _isCustomMode = false);
+                  notifier.setDateRange(
+                    recommendation.startDate,
+                    recommendation.endDate,
+                  );
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isUsingRecommended
+                      ? AppColors.primaryLight
+                      : AppColors.primaryDark,
+                  foregroundColor: isUsingRecommended
+                      ? AppColors.primaryDark
+                      : Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  minimumSize: const Size(0, 36),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: isUsingRecommended
+                        ? BorderSide(color: AppColors.primary.withValues(alpha: 0.5))
+                        : BorderSide.none,
+                  ),
+                ),
+                child: Text(
+                  isUsingRecommended ? 'Applied' : 'Use Recommended',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+
+        // Quick Duration Presets Row
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: presets.map((preset) {
+            final isSelected = preset['isSelected'] as bool;
+            final label = preset['label'] as String;
+            final onTap = preset['onTap'] as VoidCallback;
+
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(8),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isSelected ? AppColors.primaryDark : AppColors.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isSelected ? AppColors.primaryDark : AppColors.border,
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Text(
+                    label,
+                    style: AppTypography.labelMedium.copyWith(
+                      color: isSelected ? Colors.white : AppColors.textPrimary,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+
+        // Date-Range Calendar
         AppCalendar(
-          selectedDate: plan.date,
+          startDate: plan.startDate,
+          endDate: plan.endDate,
           firstDate: DateTime.now().subtract(const Duration(days: 1)),
           lastDate: DateTime.now().add(const Duration(days: 365)),
-          onDateChanged: (date) {
-            notifier.setDate(date);
+          onRangeChanged: (start, end) {
+            setState(() => _isCustomMode = true);
+            notifier.setDateRange(start, end);
           },
         ),
-        if (plan.date != null) ...[
-          const SizedBox(height: AppSpacing.lg),
+
+        // Study Period Range Summary Card
+        if (plan.effectiveStartDate != null) ...[
+          const SizedBox(height: AppSpacing.md),
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
               color: AppColors.primaryLight.withValues(alpha: 0.3),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
             ),
             child: Row(
               children: [
-                const Icon(Icons.event_available_rounded, color: AppColors.primaryDark),
+                const Icon(
+                  Icons.calendar_month_rounded,
+                  color: AppColors.primaryDark,
+                ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Selected date', style: AppTypography.labelMedium.copyWith(color: AppColors.textSecondary)),
+                      Text(
+                        'Study period',
+                        style: AppTypography.labelMedium.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
                       const SizedBox(height: 2),
                       Text(
-                        '${_getWeekday(plan.date!.weekday)}, ${plan.date!.day} ${_getMonth(plan.date!.month)} ${plan.date!.year}',
-                        style: AppTypography.titleSmall.copyWith(color: AppColors.primaryDark, fontWeight: FontWeight.w600),
+                        plan.endDate == null
+                            ? '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year} → Select an end date'
+                            : (plan.totalDays == 1
+                                ? '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year}'
+                                : '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year} → ${plan.effectiveEndDate!.day} ${_getMonth(plan.effectiveEndDate!.month)} ${plan.effectiveEndDate!.year}'),
+                        style: AppTypography.titleSmall.copyWith(
+                          color: AppColors.primaryDark,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ],
                   ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: plan.endDate == null ? AppColors.textSecondary : AppColors.primaryDark,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    plan.endDate == null
+                        ? 'Selecting...'
+                        : (plan.totalDays == 1 ? '1 day' : '${plan.totalDays} days'),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // Subtle Large Document Warning (if selected duration is much shorter than recommended)
+        if (recommendation.isShortPeriod(plan.totalDays) &&
+            !_shortPeriodWarningDismissed) ...[
+          const SizedBox(height: AppSpacing.md),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.warning.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      color: AppColors.warning,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        recommendation.shortPeriodWarning(plan.totalDays),
+                        style: AppTypography.bodySmall.copyWith(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _shortPeriodWarningDismissed = true);
+                      },
+                      child: Text(
+                        'Keep ${plan.totalDays} days',
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: () {
+                        notifier.setDateRange(
+                          recommendation.startDate,
+                          recommendation.endDate,
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryDark,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        minimumSize: const Size(0, 32),
+                      ),
+                      child: Text(
+                        'Use Recommended ${recommendation.recommendedDays} days',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -826,7 +1180,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
         const SizedBox(height: AppSpacing.xl),
 
         Text(
-          'Maximum Notifications',
+          'Maximum notifications per day',
           style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -881,6 +1235,14 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                 ),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          '${plan.maxNotifications} notifications/day × ${plan.totalDays} ${plan.totalDays == 1 ? "day" : "days"} = ${plan.totalPlanNotifications} total notifications across this plan',
+          style: AppTypography.bodySmall.copyWith(
+            color: AppColors.textSecondary,
+            fontWeight: FontWeight.w500,
           ),
         ),
 
@@ -1337,16 +1699,23 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
               ),
               const Divider(height: 24),
               _ReviewRow(
-                label: 'Date',
-                value: plan.date != null
-                    ? '${plan.date!.day} ${_getMonth(plan.date!.month)} ${plan.date!.year}'
+                label: 'Study Period',
+                value: plan.effectiveStartDate != null
+                    ? (plan.totalDays == 1
+                        ? '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year}'
+                        : '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} – ${plan.effectiveEndDate!.day} ${_getMonth(plan.effectiveEndDate!.month)} ${plan.effectiveEndDate!.year}')
                     : '',
+              ),
+              const Divider(height: 24),
+              _ReviewRow(
+                label: 'Duration',
+                value: plan.totalDays == 1 ? '1 day' : '${plan.totalDays} days',
               ),
               const Divider(height: 24),
               _ReviewRow(
                 label: 'Time Window',
                 value:
-                    '${_formatTime(plan.activeStartHour, plan.activeStartMinute)} – ${_formatTime(plan.activeEndHour, plan.activeEndMinute)}',
+                    '${_formatTime(plan.activeStartHour, plan.activeStartMinute)} – ${_formatTime(plan.activeEndHour, plan.activeEndMinute)} daily',
               ),
               const Divider(height: 24),
               _ReviewRow(
@@ -1356,13 +1725,27 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
               const Divider(height: 24),
               _ReviewRow(
                 label: 'Notifications',
-                value: '${plan.maxNotifications}',
+                value: '${plan.maxNotifications} notifications/day (${plan.totalPlanNotifications} total)',
               ),
             ],
           ),
         ),
       ],
     );
+  }
+
+  String _formatNumber(int number) {
+    final str = number.toString();
+    final buffer = StringBuffer();
+    int count = 0;
+    for (int i = str.length - 1; i >= 0; i--) {
+      buffer.write(str[i]);
+      count++;
+      if (count % 3 == 0 && i != 0) {
+        buffer.write(',');
+      }
+    }
+    return buffer.toString().split('').reversed.join('');
   }
 
   String _formatTime(int hour, int minute) {
@@ -1378,13 +1761,6 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ];
     return months[m - 1];
-  }
-
-  String _getWeekday(int w) {
-    const weekdays = [
-      'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
-    ];
-    return weekdays[w - 1];
   }
 
   String _getModeDescription(LearningMode mode) {

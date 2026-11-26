@@ -7,13 +7,13 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/extensions/context_extensions.dart';
-import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_empty_state.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../../documents/presentation/providers/documents_provider.dart';
 import '../../../smart_recall/domain/models/notification_preference_model.dart';
 import '../../../smart_recall/domain/models/recall_item_model.dart';
@@ -64,9 +64,9 @@ class GeneratedSummaryScreen extends ConsumerWidget {
     final summary = genState.summary;
 
     return AppScaffold(
-      appBar: AppBar(
-        title: const Text('Generated Summary'),
-        leading: const AppBackButton(fallbackRouteName: RouteNames.documents),
+      appBar: AppTransparentAppBar(
+        title: 'Generated Summary',
+        fallbackRouteName: RouteNames.documents,
         actions: [
           if (summary != null) ...[
             IconButton(
