@@ -32,10 +32,6 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
   Future<void> saveUser(UserModel user) async {
     final jsonStr = jsonEncode(user.toJson());
     await _storageService.setString(AppConstants.keyUserData, jsonStr);
-    await _storageService.setString(
-      AppConstants.keyAuthToken,
-      'mock_jwt_token_${user.id}',
-    );
   }
 
   @override

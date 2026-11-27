@@ -966,10 +966,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       if (result.isSuccess && result.file != null) {
         final bytes = result.file!.bytes;
         if (bytes != null && bytes.isNotEmpty) {
-          final base64Image = 'data:image/png;base64,${base64Encode(bytes)}';
-          await ref
-              .read(authNotifierProvider.notifier)
-              .updateProfile(avatarUrl: base64Image);
+          await ref.read(authNotifierProvider.notifier).uploadAvatar(
+                bytes: bytes,
+                filename: result.file!.name,
+              );
         } else if (result.file!.path != null) {
           await ref
               .read(authNotifierProvider.notifier)
@@ -1246,27 +1246,50 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             ),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                           ),
-                          onPressed: () {
+                          onPressed: () async {
                             if (pwdFormKey.currentState?.validate() ?? false) {
                               final messenger = ScaffoldMessenger.of(context);
-                              Navigator.of(sheetCtx).pop();
-                              messenger.showSnackBar(
-                                SnackBar(
-                                  content: const Row(
-                                    children: [
-                                      Icon(Icons.check_circle_rounded,
-                                          color: Colors.white, size: 20),
-                                      SizedBox(width: 10),
-                                      Text('Password updated successfully!'),
-                                    ],
-                                  ),
-                                  backgroundColor: AppColors.primary,
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                ),
-                              );
+                              final nav = Navigator.of(sheetCtx);
+                              try {
+                                await ref
+                                    .read(authNotifierProvider.notifier)
+                                    .changePassword(
+                                      currentPassword:
+                                          currentPasswordController.text,
+                                      newPassword: newPasswordController.text,
+                                    );
+                                if (mounted) {
+                                  nav.pop();
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: const Row(
+                                        children: [
+                                          Icon(Icons.check_circle_rounded,
+                                              color: Colors.white, size: 20),
+                                          SizedBox(width: 10),
+                                          Text('Password updated successfully!'),
+                                        ],
+                                      ),
+                                      backgroundColor: AppColors.primary,
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                  );
+                                }
+                              } catch (e) {
+                                if (mounted) {
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(e.toString()),
+                                      backgroundColor: AppColors.error,
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                }
+                              }
                             }
                           },
                           child: Text(

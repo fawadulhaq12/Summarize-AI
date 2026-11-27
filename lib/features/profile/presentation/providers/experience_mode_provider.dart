@@ -39,13 +39,17 @@ class ExperienceModeNotifier extends StateNotifier<UserExperienceMode> {
     }
   }
 
-  Future<void> setMode(UserExperienceMode mode) async {
+  Future<void> setMode(UserExperienceMode mode, {bool syncRemote = true}) async {
     state = mode;
     try {
       final storage = _ref.read(storageServiceProvider);
       await storage.setString(_keyUserExperienceMode, mode.name);
-    } catch (_) {
-      // Storage not available in mock/test environment
+    } catch (_) {}
+
+    if (syncRemote) {
+      try {
+        _ref.read(authRepositoryProvider).updateProfile(experienceMode: mode.name);
+      } catch (_) {}
     }
   }
 

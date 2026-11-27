@@ -1,14 +1,36 @@
-/// API endpoints for future FastAPI / PostgreSQL backend integration
+import 'package:flutter/foundation.dart';
+
+/// Centralized API endpoint registry for RecallAI FastAPI + Supabase backend.
 class ApiEndpoints {
   ApiEndpoints._();
 
-  static const String baseUrl = 'https://api.recallai.app/v1';
+  /// Resolves the base URL dynamically based on platform and `--dart-define=API_BASE_URL`.
+  /// Android emulator maps `10.0.2.2` to host machine `127.0.0.1`.
+  /// Web, Windows, macOS, and iOS use `127.0.0.1` (localhost).
+  static String get baseUrl {
+    const definedUrl = String.fromEnvironment('API_BASE_URL');
+    if (definedUrl.isNotEmpty) {
+      return definedUrl;
+    }
 
-  // Auth
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:8000/api/v1';
+    }
+    return 'http://127.0.0.1:8000/api/v1';
+  }
+
+  // Auth endpoints
   static const String login = '/auth/login';
   static const String signup = '/auth/signup';
-  static const String refreshToken = '/auth/refresh';
-  static const String profile = '/auth/profile';
+  static const String logout = '/auth/logout';
+  static const String changePassword = '/auth/change-password';
+  static const String resetPassword = '/auth/reset-password';
+  static const String forgotPassword = '/auth/forgot-password';
+  static const String authProviders = '/auth/providers';
+
+  // Profile endpoints
+  static const String profileMe = '/profile/me';
+  static const String profileAvatar = '/profile/avatar';
 
   // Dashboard & Documents
   static const String dashboard = '/dashboard/overview';

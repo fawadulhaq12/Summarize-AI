@@ -7,40 +7,35 @@ const String kThemePreferenceKey = 'settings_theme_preference';
 
 final themeModeProvider = StateNotifierProvider<ThemeModeNotifier, ThemeMode>((ref) {
   final storage = ref.watch(storageServiceProvider);
-  return ThemeModeNotifier(storage);
+  return ThemeModeNotifier(storage, ref);
 });
 
 class ThemeModeNotifier extends StateNotifier<ThemeMode> {
   final StorageService _storage;
+  final Ref? _ref;
 
-  ThemeModeNotifier(this._storage) : super(_loadInitialTheme(_storage));
+  ThemeModeNotifier(this._storage, [this._ref]) : super(_loadInitialTheme(_storage));
 
   static ThemeMode _loadInitialTheme(StorageService storage) {
     final saved = storage.getString(kThemePreferenceKey);
     if (saved == 'Dark theme active' || saved == 'dark') {
       return ThemeMode.dark;
-    } else if (saved == 'Light theme active' || saved == 'light') {
-      return ThemeMode.light;
     } else {
-      return ThemeMode.system;
+      // Default to Light mode everywhere
+      return ThemeMode.light;
     }
   }
 
-  void setThemeMode(ThemeMode mode) {
+  void setThemeMode(ThemeMode mode, {bool syncRemote = true}) {
     state = mode;
-    final String stringValue;
-    switch (mode) {
-      case ThemeMode.dark:
-        stringValue = 'Dark theme active';
-        break;
-      case ThemeMode.light:
-        stringValue = 'Light theme active';
-        break;
-      case ThemeMode.system:
-        stringValue = 'System default active';
-        break;
-    }
+    final String stringValue = mode == ThemeMode.dark ? 'dark' : 'light';
     _storage.setString(kThemePreferenceKey, stringValue);
+
+    if (syncRemote && _ref != null) {
+      try {
+        _ref.read(authRepositoryProvider).updateProfile(themeMode: stringValue);
+      } catch (_) {}
+    }
   }
 
   String get label {
@@ -48,9 +43,8 @@ class ThemeModeNotifier extends StateNotifier<ThemeMode> {
       case ThemeMode.dark:
         return 'Dark theme active';
       case ThemeMode.light:
-        return 'Light theme active';
       case ThemeMode.system:
-        return 'System default active';
+        return 'Light theme active';
     }
   }
 }

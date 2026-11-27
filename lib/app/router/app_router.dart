@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/analytics/presentation/screens/analytics_screen.dart';
 import '../../features/authentication/presentation/providers/auth_provider.dart';
 import '../../features/authentication/presentation/screens/login_screen.dart';
+import '../../features/authentication/presentation/screens/reset_password_screen.dart';
 import '../../features/authentication/presentation/screens/signup_screen.dart';
 import '../../features/concepts/presentation/screens/key_concepts_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
@@ -54,6 +56,7 @@ class RouterNotifier extends ChangeNotifier {
   RouterNotifier(this._ref) {
     _ref.listen(authNotifierProvider, (_, __) => notifyListeners());
     _ref.listen(onboardingCompletedProvider, (_, __) => notifyListeners());
+    _ref.listen(isPasswordRecoveryProvider, (_, __) => notifyListeners());
   }
 }
 
@@ -71,6 +74,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     debugLogDiagnostics: false,
     redirect: (context, state) {
       final currentPath = state.uri.path;
+      final isRecovery = ref.read(isPasswordRecoveryProvider);
+      final isRecoveryPath = currentPath == RoutePaths.resetPassword;
+
+      final isRecoveryUrl = kIsWeb &&
+          (Uri.base.fragment.contains('type=recovery') ||
+              Uri.base.queryParameters['type'] == 'recovery' ||
+              Uri.base.toString().contains('type=recovery') ||
+              state.uri.fragment.contains('type=recovery') ||
+              state.uri.queryParameters['type'] == 'recovery');
+
+      // Priority 0: Password Recovery Flow
+      if (isRecovery || isRecoveryUrl) {
+        if (!isRecovery) {
+          ref.read(isPasswordRecoveryProvider.notifier).state = true;
+        }
+        if (isRecoveryPath) {
+          return null;
+        }
+        return RoutePaths.resetPassword;
+      }
+
       final onboardingState = ref.read(onboardingCompletedProvider);
       final authState = ref.read(authNotifierProvider);
 
@@ -139,7 +163,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.signup,
         name: RouteNames.signup,
-        builder: (context, state) => const SignupScreen(),
+        builder: (context, state) {
+          final emailFromQuery = state.uri.queryParameters['email'];
+          final emailFromExtra = state.extra as String?;
+          return SignupScreen(
+            initialEmail: emailFromExtra ?? emailFromQuery,
+          );
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.resetPassword,
+        name: RouteNames.resetPassword,
+        builder: (context, state) => const ResetPasswordScreen(),
       ),
 
       // Profile Type

@@ -1,0 +1,71 @@
+from typing import List, Optional, Union
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application runtime settings loaded from environment or .env file."""
+
+    APP_NAME: str = "Summarize AI API"
+    APP_ENV: str = "development"
+    ENVIRONMENT: Optional[str] = None
+    API_V1_PREFIX: str = "/api/v1"
+    API_PREFIX: Optional[str] = None
+
+    # Supabase credentials
+    SUPABASE_URL: str = ""
+    SUPABASE_ANON_KEY: str = ""
+    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SUPABASE_JWKS_URL: Optional[str] = None
+    SUPABASE_JWT_SECRET: Optional[str] = None
+
+    # CORS origins list or comma-separated string
+    CORS_ORIGINS: Union[List[str], str] = [
+        "http://localhost:3000",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+        "http://10.0.2.2:8000",
+    ]
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
+        if isinstance(v, str) and not v.startswith("["):
+            return [i.strip() for i in v.split(",") if i.strip()]
+        elif isinstance(v, list):
+            return v
+        return []
+
+    @property
+    def canonical_env(self) -> str:
+        return self.ENVIRONMENT or self.APP_ENV or "development"
+
+    @property
+    def canonical_api_prefix(self) -> str:
+        return self.API_PREFIX or self.API_V1_PREFIX or "/api/v1"
+
+    @property
+    def resolved_jwks_url(self) -> Optional[str]:
+        if self.SUPABASE_JWKS_URL and self.SUPABASE_JWKS_URL.strip():
+            return self.SUPABASE_JWKS_URL.strip()
+        url = (self.SUPABASE_URL or "").strip().rstrip("/")
+        if url and "your_supabase" not in url.lower():
+            return f"{url}/auth/v1/.well-known/jwks.json"
+        return None
+
+    @property
+    def resolved_issuer(self) -> Optional[str]:
+        url = (self.SUPABASE_URL or "").strip().rstrip("/")
+        if url and "your_supabase" not in url.lower():
+            return f"{url}/auth/v1"
+        return None
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
+
+
+settings = Settings()

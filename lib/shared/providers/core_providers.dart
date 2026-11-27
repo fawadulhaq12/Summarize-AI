@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/storage/secure_storage_service.dart';
 import '../../core/storage/storage_service.dart';
+import '../../core/supabase/supabase_config.dart';
 import '../../features/authentication/data/datasources/auth_local_datasource.dart';
 import '../../features/authentication/data/repositories/auth_repository_impl.dart';
 import '../../features/authentication/domain/repositories/auth_repository.dart';
@@ -16,8 +19,24 @@ final storageServiceProvider = Provider<StorageService>((ref) {
   );
 });
 
+final secureStorageServiceProvider = Provider<SecureStorageService>((ref) {
+  return SecureStorageService();
+});
+
+final supabaseClientProvider = Provider<SupabaseClient?>((ref) {
+  if (SupabaseConfig.isConfigured) {
+    try {
+      return Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
+  return null;
+});
+
 final dioClientProvider = Provider<DioClient>((ref) {
-  return DioClient();
+  final secureStorage = ref.watch(secureStorageServiceProvider);
+  return DioClient(secureStorageService: secureStorage);
 });
 
 final authLocalDataSourceProvider = Provider<AuthLocalDataSource>((ref) {
@@ -27,7 +46,15 @@ final authLocalDataSourceProvider = Provider<AuthLocalDataSource>((ref) {
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   final localDataSource = ref.watch(authLocalDataSourceProvider);
-  return AuthRepositoryImpl(localDataSource);
+  final dioClient = ref.watch(dioClientProvider);
+  final secureStorage = ref.watch(secureStorageServiceProvider);
+  final supabaseClient = ref.watch(supabaseClientProvider);
+  return AuthRepositoryImpl(
+    localDataSource,
+    dioClient,
+    secureStorage,
+    supabaseClient: supabaseClient,
+  );
 });
 
 final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {

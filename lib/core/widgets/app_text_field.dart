@@ -86,6 +86,7 @@ class _AppTextFieldState extends State<AppTextField> {
           style: AppTypography.bodyLarge.copyWith(color: AppColors.textPrimary),
           decoration: InputDecoration(
             hintText: widget.hint,
+            errorMaxLines: 3,
             hintStyle: AppTypography.bodyMedium.copyWith(
               color: AppColors.textTertiary,
             ),

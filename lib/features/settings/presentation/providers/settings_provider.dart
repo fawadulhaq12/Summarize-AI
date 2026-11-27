@@ -10,22 +10,29 @@ const String kNotificationPreferenceKey = 'settings_notifications_enabled';
 final notificationPreferenceProvider =
     StateNotifierProvider<NotificationPreferenceNotifier, bool>((ref) {
   final storage = ref.watch(storageServiceProvider);
-  return NotificationPreferenceNotifier(storage);
+  return NotificationPreferenceNotifier(storage, ref);
 });
 
 class NotificationPreferenceNotifier extends StateNotifier<bool> {
   final StorageService _storage;
+  final Ref? _ref;
 
-  NotificationPreferenceNotifier(this._storage)
+  NotificationPreferenceNotifier(this._storage, [this._ref])
       : super(_storage.getBool(kNotificationPreferenceKey) ?? true);
 
   void toggle() {
     setNotifications(!state);
   }
 
-  void setNotifications(bool enabled) {
+  void setNotifications(bool enabled, {bool syncRemote = true}) {
     state = enabled;
     _storage.setBool(kNotificationPreferenceKey, enabled);
+
+    if (syncRemote && _ref != null) {
+      try {
+        _ref.read(authRepositoryProvider).updateProfile(notificationsEnabled: enabled);
+      } catch (_) {}
+    }
   }
 }
 
@@ -55,7 +62,7 @@ class SummaryPreferenceNotifier extends StateNotifier<SummaryLength> {
     return length;
   }
 
-  void setSummaryLength(SummaryLength length) {
+  void setSummaryLength(SummaryLength length, {bool syncRemote = true}) {
     state = length;
     _ref.read(selectedSummaryLengthProvider.notifier).state = length;
     final String stringValue;
@@ -71,6 +78,12 @@ class SummaryPreferenceNotifier extends StateNotifier<SummaryLength> {
         break;
     }
     _storage.setString(kSummaryPreferenceKey, stringValue);
+
+    if (syncRemote) {
+      try {
+        _ref.read(authRepositoryProvider).updateProfile(summaryLength: length.name);
+      } catch (_) {}
+    }
   }
 
   String get label {

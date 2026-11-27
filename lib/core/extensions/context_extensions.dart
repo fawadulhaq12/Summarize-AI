@@ -14,15 +14,22 @@ extension ContextExtensions on BuildContext {
   bool get isTablet => screenWidth >= 600 && screenWidth <= 1024;
   bool get isDesktop => screenWidth > 1024;
 
-  void showSnackBar(String message, {bool isError = false}) {
+  void showSnackBar(String message, {bool isError = false, SnackBarAction? action}) {
     ScaffoldMessenger.of(this).hideCurrentSnackBar();
     ScaffoldMessenger.of(this).showSnackBar(
       SnackBar(
-        content: Text(message),
+        content: Text(
+          message,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
         backgroundColor: isError ? colorScheme.error : const Color(0xFF17213C),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         margin: const EdgeInsets.all(16),
+        action: action,
       ),
     );
   }

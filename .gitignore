@@ -47,3 +47,12 @@ app.*.map.json
 
 jdk17/
 jdk17.zip
+
+# Environment & Secrets
+.env
+.env.*
+*.env
+backend/.env
+backend/.venv/
+backend/__pycache__/
+backend/.pytest_cache/

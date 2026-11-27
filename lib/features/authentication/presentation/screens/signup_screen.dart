@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/router/route_names.dart';
+import '../../../../app/router/route_paths.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -12,7 +13,9 @@ import '../../../../core/widgets/app_text_field.dart';
 import '../providers/auth_provider.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
-  const SignupScreen({super.key});
+  final String? initialEmail;
+
+  const SignupScreen({super.key, this.initialEmail});
 
   @override
   ConsumerState<SignupScreen> createState() => _SignupScreenState();
@@ -28,6 +31,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   bool _isLoading = false;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.initialEmail != null && widget.initialEmail!.isNotEmpty) {
+      _emailController.text = widget.initialEmail!;
+    }
+  }
+
+  @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
@@ -37,7 +48,50 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   }
 
   Future<void> _handleSignup() async {
-    if (!_formKey.currentState!.validate()) return;
+    final nameText = _nameController.text.trim();
+    final emailText = _emailController.text.trim();
+    final passwordText = _passwordController.text;
+    final confirmPasswordText = _confirmPasswordController.text;
+
+    final nameRegex = RegExp(r"^[a-zA-Z\s'-]{2,50}$");
+    if (nameText.isEmpty || !nameRegex.hasMatch(nameText)) {
+      context.showSnackBar(
+        'Please enter a valid full name (at least 2 letters, no numbers or special symbols).',
+        isError: true,
+      );
+      _formKey.currentState?.validate();
+      return;
+    }
+
+    final emailRegex = RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
+    if (emailText.isEmpty || !emailRegex.hasMatch(emailText)) {
+      context.showSnackBar(
+        'Please enter a valid email address in proper format (e.g., name@example.com).',
+        isError: true,
+      );
+      _formKey.currentState?.validate();
+      return;
+    }
+
+    final hasLetters = RegExp(r'[A-Za-z]').hasMatch(passwordText);
+    final hasNumbers = RegExp(r'[0-9]').hasMatch(passwordText);
+    if (passwordText != passwordText.trim() ||
+        passwordText.length < 8 ||
+        !hasLetters ||
+        !hasNumbers) {
+      context.showSnackBar(
+        'Password must be at least 8 characters long and include both letters and numbers.',
+        isError: true,
+      );
+      _formKey.currentState?.validate();
+      return;
+    }
+
+    if (confirmPasswordText.isEmpty || confirmPasswordText != passwordText) {
+      context.showSnackBar('Passwords do not match.', isError: true);
+      _formKey.currentState?.validate();
+      return;
+    }
 
     if (!_agreedToTerms) {
       context.showSnackBar(
@@ -47,18 +101,87 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       return;
     }
 
+    if (!_formKey.currentState!.validate()) return;
+
     setState(() => _isLoading = true);
     try {
       await ref
           .read(authNotifierProvider.notifier)
           .signUp(
-            fullName: _nameController.text.trim(),
-            email: _emailController.text.trim(),
-            password: _passwordController.text,
+            fullName: nameText,
+            email: emailText.toLowerCase(),
+            password: passwordText,
           );
 
       if (mounted) {
-        context.goNamed(RouteNames.home);
+        context.showSnackBar(
+          'Registration successful! Please sign in with your email and password.',
+        );
+        context.go(RoutePaths.login);
+      }
+    } catch (e) {
+      if (mounted) {
+        context.showSnackBar(e.toString(), isError: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    setState(() => _isLoading = true);
+    try {
+      final providers = await ref.read(authNotifierProvider.notifier).getAvailableOAuthProviders();
+      if (providers['google'] != true) {
+        if (mounted) {
+          context.showSnackBar(
+            'Google Sign-In is not enabled yet on the server. Please sign in with email and password.',
+            isError: true,
+          );
+        }
+        return;
+      }
+
+      await ref.read(authNotifierProvider.notifier).signInWithGoogle();
+      if (mounted) {
+        final currentUser = ref.read(authNotifierProvider).value;
+        if (currentUser != null) {
+          context.goNamed(RouteNames.home);
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        context.showSnackBar(e.toString(), isError: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _handleAppleSignIn() async {
+    setState(() => _isLoading = true);
+    try {
+      final providers = await ref.read(authNotifierProvider.notifier).getAvailableOAuthProviders();
+      if (providers['apple'] != true) {
+        if (mounted) {
+          context.showSnackBar(
+            'Apple Sign-In is not configured yet. Please use Google or Email sign-in.',
+            isError: true,
+          );
+        }
+        return;
+      }
+
+      await ref.read(authNotifierProvider.notifier).signInWithApple();
+      if (mounted) {
+        final currentUser = ref.read(authNotifierProvider).value;
+        if (currentUser != null) {
+          context.goNamed(RouteNames.home);
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -84,6 +207,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             constraints: const BoxConstraints(maxWidth: 420),
             child: Form(
               key: _formKey,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -135,8 +259,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       size: 20,
                     ),
                     validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Please enter your name';
+                      final trimmed = value?.trim() ?? '';
+                      if (trimmed.isEmpty ||
+                          !RegExp(r"^[a-zA-Z\s'-]{2,50}$").hasMatch(trimmed)) {
+                        return 'Please enter a valid full name (at least 2 letters, no numbers or special symbols).';
                       }
                       return null;
                     },
@@ -155,11 +281,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       size: 20,
                     ),
                     validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Please enter your email';
-                      }
-                      if (!value.contains('@')) {
-                        return 'Enter a valid email address';
+                      final trimmed = value?.trim().toLowerCase() ?? '';
+                      final emailRegex = RegExp(
+                        r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
+                      );
+                      if (trimmed.isEmpty || !emailRegex.hasMatch(trimmed)) {
+                        return 'Please enter a valid email address in proper format (e.g., name@example.com).';
                       }
                       return null;
                     },
@@ -178,11 +305,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       size: 20,
                     ),
                     validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Please create a password';
-                      }
-                      if (value.length < 6) {
-                        return 'Password must be at least 6 characters';
+                      final val = value ?? '';
+                      final hasLetters = RegExp(r'[A-Za-z]').hasMatch(val);
+                      final hasNumbers = RegExp(r'[0-9]').hasMatch(val);
+                      if (val != val.trim() ||
+                          val.length < 8 ||
+                          !hasLetters ||
+                          !hasNumbers) {
+                        return 'Password must be at least 8 characters long and include both letters and numbers.';
                       }
                       return null;
                     },
@@ -253,6 +383,48 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     isLoading: _isLoading,
                     onPressed: _handleSignup,
                   ),
+                  const SizedBox(height: AppSpacing.lg),
+
+                  // "or continue with" Divider
+                  Row(
+                    children: [
+                      const Expanded(child: Divider(color: AppColors.border)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                        ),
+                        child: Text(
+                          'or continue with',
+                          style: AppTypography.labelSmall.copyWith(
+                            color: AppColors.textTertiary,
+                          ),
+                        ),
+                      ),
+                      const Expanded(child: Divider(color: AppColors.border)),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+
+                  // Social Auth Buttons Row
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _SocialButton(
+                          icon: Icons.g_mobiledata_rounded,
+                          label: 'Google',
+                          onTap: _handleGoogleSignIn,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: _SocialButton(
+                          icon: Icons.apple_rounded,
+                          label: 'Apple',
+                          onTap: _handleAppleSignIn,
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: AppSpacing.xl),
 
                   // Already have an account? Sign In
@@ -282,6 +454,54 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SocialButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _SocialButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: AppSpacing.roundedMd,
+      child: Container(
+        height: 48,
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: AppSpacing.roundedMd,
+          border: Border.all(color: AppColors.border, width: 1.2),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 22, color: AppColors.textPrimary),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                label,
+                style: AppTypography.titleSmall.copyWith(
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
         ),
       ),
     );
