@@ -11,6 +11,11 @@ abstract class SummarizerRepository {
     String? rawText,
     StudyDifficulty difficulty = StudyDifficulty.intermediate,
     SummaryScope scope = SummaryScope.wholeDocument,
+    List<int>? fileBytes,
+    String? fileName,
+    String? webUrl,
+    List<String>? focusOptions,
+    String? focus,
   });
 
   Future<SummaryModel?> getSummaryForDocument(String documentId);
@@ -20,4 +25,6 @@ abstract class SummarizerRepository {
   Future<void> saveSummary(SummaryModel summary);
 
   Future<void> toggleSaveSummary(String summaryId);
+
+  Future<void> deleteSummary(String summaryId);
 }

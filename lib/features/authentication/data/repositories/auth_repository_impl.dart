@@ -513,6 +513,14 @@ class AuthRepositoryImpl implements AuthRepository {
           );
           return;
         } on AuthException catch (supabaseErr) {
+          final errStr = supabaseErr.message;
+          if (errStr.contains('Error sending recovery email') ||
+              errStr.contains('over_email_send_rate_limit') ||
+              supabaseErr.statusCode == '429') {
+            throw const AuthFailure(
+              'Email delivery rate limit reached. Supabase free tier allows only a few reset emails per hour. Please wait a few minutes before trying again.',
+            );
+          }
           throw AuthFailure(supabaseErr.message);
         }
       }

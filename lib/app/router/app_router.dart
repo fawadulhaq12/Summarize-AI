@@ -12,6 +12,7 @@ import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
 import '../../features/documents/presentation/screens/document_details_screen.dart';
 import '../../features/documents/presentation/screens/document_preview_screen.dart';
 import '../../features/documents/presentation/screens/document_processing_screen.dart';
+import '../../features/documents/domain/models/upload_file_info.dart';
 import '../../features/documents/presentation/screens/documents_screen.dart';
 import '../../features/documents/presentation/screens/upload_document_screen.dart';
 import '../../features/navigation/presentation/screens/main_shell.dart';
@@ -27,7 +28,7 @@ import '../../features/study/presentation/screens/study_screen.dart';
 import '../../features/action_items/presentation/screens/action_items_screen.dart';
 import '../../features/summarizer/domain/models/summary_source.dart';
 import '../../features/summarizer/presentation/screens/generated_summary_screen.dart';
-import '../../features/summarizer/presentation/screens/summary_options_screen.dart';
+import '../../features/summarizer/presentation/screens/summary_history_screen.dart';
 import '../../features/summarizer/presentation/screens/summary_workspace_screen.dart';
 import '../../features/tasks/presentation/screens/tasks_screen.dart';
 import '../../features/smart_recall/presentation/screens/smart_recall_dashboard_screen.dart';
@@ -268,12 +269,45 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SettingsScreen(),
       ),
 
-      // Summary Workspace Route
+      // Summary Workspace Route (Single Unified Text Summarizer)
       GoRoute(
         path: RoutePaths.summarize,
         name: RouteNames.summarize,
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const SummaryWorkspaceScreen(),
+        builder: (context, state) {
+          UploadFileInfo? initialFile;
+          String? initialText;
+          String? initialDocumentId;
+          SummarySource? initialSource;
+
+          if (state.extra is UploadFileInfo) {
+            initialFile = state.extra as UploadFileInfo;
+          } else if (state.extra is SummarySource) {
+            initialSource = state.extra as SummarySource;
+          } else if (state.extra is String) {
+            initialText = state.extra as String;
+          } else if (state.extra is Map<String, dynamic>) {
+            final map = state.extra as Map<String, dynamic>;
+            initialFile = map['file'] as UploadFileInfo?;
+            initialText =
+                map['initialText'] as String? ?? map['text'] as String?;
+            initialDocumentId =
+                map['documentId'] as String? ?? map['id'] as String?;
+            initialSource = map['source'] as SummarySource?;
+          }
+
+          final queryText = state.uri.queryParameters['text'];
+          if (queryText != null && queryText.isNotEmpty) {
+            initialText = queryText;
+          }
+
+          return SummaryWorkspaceScreen(
+            initialFile: initialFile,
+            initialText: initialText,
+            initialDocumentId: initialDocumentId,
+            initialSource: initialSource,
+          );
+        },
       ),
 
       // Screens 10-16 Detail Routes
@@ -319,8 +353,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final source = state.extra is SummarySource
               ? state.extra as SummarySource
               : null;
-          return SummaryOptionsScreen(documentId: id, initialSource: source);
+          return SummaryWorkspaceScreen(
+            initialDocumentId: id,
+            initialSource: source,
+          );
         },
+      ),
+      GoRoute(
+        path: RoutePaths.summaryHistory,
+        name: RouteNames.summaryHistory,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SummaryHistoryScreen(),
       ),
       GoRoute(
         path: RoutePaths.generatedSummary,
@@ -340,7 +383,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) {
           final id = state.pathParameters['id'] ?? 'doc-1';
-          return ActionItemsScreen(documentId: id);
+          final extraMap = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : (state.extra is Map ? Map<String, dynamic>.from(state.extra as Map) : null);
+          final title = extraMap?['title'] as String?;
+          final keyPoints = extraMap?['keyPoints'] as List<String>?;
+          return ActionItemsScreen(
+            documentId: id,
+            initialTitle: title,
+            initialKeyPoints: keyPoints,
+          );
         },
       ),
       GoRoute(
@@ -408,8 +460,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: RouteNames.studyPlanSetup,
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) {
-          final id = state.uri.queryParameters['id'];
-          return StudyPlanSetupScreen(documentId: id);
+          final extraMap = state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : (state.extra is Map ? Map<String, dynamic>.from(state.extra as Map) : null);
+
+          final id = state.uri.queryParameters['id'] ?? extraMap?['id'] as String?;
+          final stepStr = state.uri.queryParameters['step'];
+          final step = int.tryParse(stepStr ?? '') ?? (extraMap?['step'] as int? ?? 0);
+          final title = extraMap?['title'] as String?;
+          final overview = extraMap?['overview'] as String?;
+          final keyPoints = extraMap?['keyPoints'] as List<String>?;
+          final sourceType = extraMap?['sourceType'] as String?;
+
+          return StudyPlanSetupScreen(
+            documentId: id,
+            initialStep: step,
+            documentTitle: title,
+            overview: overview,
+            keyPoints: keyPoints,
+            sourceType: sourceType,
+          );
         },
       ),
       GoRoute(

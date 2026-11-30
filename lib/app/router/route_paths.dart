@@ -29,6 +29,7 @@ class RoutePaths {
   static const String documentDetails = '/documents/:id';
   static const String documentPreview = '/documents/:id/preview';
   static const String summaryOptions = '/documents/:id/summary-options';
+  static const String summaryHistory = '/summaries/history';
   static const String generatedSummary = '/documents/:id/summary';
   static const String keyConcepts = '/documents/:id/concepts';
   static const String mcqGenerator = '/documents/:id/mcq-generator';

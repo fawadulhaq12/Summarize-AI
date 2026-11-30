@@ -5,12 +5,12 @@ import 'package:summarizeai/features/documents/domain/models/upload_file_info.da
 
 void main() {
   group('DocumentPickerService & UploadFileInfo Tests', () {
-    test('Summarizer allowed extensions include pdf, docx, txt', () {
+    test('Summarizer allowed extensions include pdf, pptx, docx, txt', () {
       expect(
         DocumentPickerService.summarizerExtensions,
-        containsAll(['pdf', 'docx', 'txt']),
+        containsAll(['pdf', 'pptx', 'docx', 'txt']),
       );
-      expect(DocumentPickerService.summarizerExtensions.length, 3);
+      expect(DocumentPickerService.summarizerExtensions.length, 4);
     });
 
     test('Study Planner allowed extensions include pdf, ppt, pptx, docx, txt', () {
@@ -32,14 +32,23 @@ void main() {
       expect(pdfInfo.extension, 'pdf');
       expect(pdfInfo.errorMessage, isNull);
 
-      // PPTX should be invalid for summarizer
+      // PPTX should be valid for summarizer
       final pptxForSummary = UploadFileInfo.fromSelection(
         name: 'presentation.pptx',
         sizeBytes: 1024 * 500,
         allowedExtensions: DocumentPickerService.summarizerExtensions,
       );
-      expect(pptxForSummary.isValid, isFalse);
-      expect(pptxForSummary.errorMessage, contains('Unsupported file type'));
+      expect(pptxForSummary.isValid, isTrue);
+      expect(pptxForSummary.extension, 'pptx');
+
+      // Unsupported extension should be invalid
+      final invalidForSummary = UploadFileInfo.fromSelection(
+        name: 'archive.zip',
+        sizeBytes: 1024 * 500,
+        allowedExtensions: DocumentPickerService.summarizerExtensions,
+      );
+      expect(invalidForSummary.isValid, isFalse);
+      expect(invalidForSummary.errorMessage, contains('Unsupported file type'));
 
       // PPTX should be valid for study planner
       final pptxForStudy = UploadFileInfo.fromSelection(

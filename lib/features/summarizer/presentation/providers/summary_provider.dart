@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../data/repositories/mock_summarizer_repository.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../data/repositories/summarizer_repository_impl.dart';
 import '../../domain/models/summary_model.dart';
 import '../../domain/models/summary_source.dart';
 import '../../domain/repositories/summarizer_repository.dart';
@@ -7,7 +8,8 @@ import '../../domain/repositories/summarizer_repository.dart';
 final summarizerRepositoryProvider = Provider<CurriculumOrSummarizerRepo>((
   ref,
 ) {
-  return MockSummarizerRepository();
+  final dioClient = ref.watch(dioClientProvider);
+  return SummarizerRepositoryImpl(dioClient);
 });
 
 typedef CurriculumOrSummarizerRepo = SummarizerRepository;
@@ -51,11 +53,13 @@ final selectedSummaryScopeProvider = StateProvider<SummaryScope>(
   (ref) => SummaryScope.wholeDocument,
 );
 
-final extractKeyConceptsProvider = StateProvider<bool>((ref) => true);
-final extractFormulasProvider = StateProvider<bool>((ref) => true);
-final extractExamPointsProvider = StateProvider<bool>((ref) => true);
+final extractKeyConceptsProvider = StateProvider<bool>((ref) => false);
+final extractFormulasProvider = StateProvider<bool>((ref) => false);
+final extractExamPointsProvider = StateProvider<bool>((ref) => false);
+final extractSimpleExplanationProvider = StateProvider<bool>((ref) => false);
+final extractStepByStepExplanationProvider = StateProvider<bool>((ref) => false);
 final autoGenerateFlashcardsNotificationProvider = StateProvider<bool>(
-  (ref) => true,
+  (ref) => false,
 );
 
 class SummaryGenerationState {
@@ -100,6 +104,11 @@ class SummaryGenerationNotifier extends StateNotifier<SummaryGenerationState> {
     String? rawText,
     StudyDifficulty difficulty = StudyDifficulty.intermediate,
     SummaryScope scope = SummaryScope.wholeDocument,
+    List<int>? fileBytes,
+    String? fileName,
+    String? webUrl,
+    List<String>? focusOptions,
+    String? focus,
   }) async {
     state = state.copyWith(isLoading: true, error: null);
 
@@ -114,6 +123,11 @@ class SummaryGenerationNotifier extends StateNotifier<SummaryGenerationState> {
         rawText: rawText,
         difficulty: difficulty,
         scope: scope,
+        fileBytes: fileBytes,
+        fileName: fileName,
+        webUrl: webUrl,
+        focusOptions: focusOptions,
+        focus: focus,
       );
 
       state = state.copyWith(isLoading: false, summary: result);
@@ -122,7 +136,7 @@ class SummaryGenerationNotifier extends StateNotifier<SummaryGenerationState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: 'Failed to generate summary: $e',
+        error: e.toString().replaceFirst(RegExp(r'^Exception:\s*'), ''),
       );
       return null;
     }

@@ -209,6 +209,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
     final formKey = GlobalKey<FormState>();
     bool isSubmitting = false;
+    bool isRequestPending = false;
 
     await showDialog<void>(
       context: context,
@@ -305,7 +306,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   onPressed: isSubmitting
                       ? null
                       : () async {
+                          if (isRequestPending || isSubmitting) return;
                           if (!formKey.currentState!.validate()) return;
+                          isRequestPending = true;
                           setDialogState(() => isSubmitting = true);
                           try {
                             await ref
@@ -325,6 +328,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               );
                             }
                           } catch (e) {
+                            isRequestPending = false;
                             final errText = e.toString();
                             if (dialogContext.mounted) {
                               Navigator.of(dialogContext).pop();
@@ -382,6 +386,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final confirmPasswordController = TextEditingController();
     final formKey = GlobalKey<FormState>();
     bool isSubmitting = false;
+    bool isRequestPending = false;
 
     await showDialog<void>(
       context: context,
@@ -506,7 +511,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   onPressed: isSubmitting
                       ? null
                       : () async {
+                          if (isRequestPending || isSubmitting) return;
                           if (!formKey.currentState!.validate()) return;
+                          isRequestPending = true;
                           setDialogState(() => isSubmitting = true);
                           try {
                             await ref
@@ -526,6 +533,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               context.go(RoutePaths.login);
                             }
                           } catch (e) {
+                            isRequestPending = false;
                             setDialogState(() => isSubmitting = false);
                             if (mounted) {
                               context.showSnackBar(

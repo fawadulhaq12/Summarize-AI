@@ -27,7 +27,21 @@ IconData _getFileIcon(String? fileName) {
 
 class StudyPlanSetupScreen extends ConsumerStatefulWidget {
   final String? documentId;
-  const StudyPlanSetupScreen({super.key, this.documentId});
+  final int initialStep;
+  final String? documentTitle;
+  final String? overview;
+  final List<String>? keyPoints;
+  final String? sourceType;
+
+  const StudyPlanSetupScreen({
+    super.key,
+    this.documentId,
+    this.initialStep = 0,
+    this.documentTitle,
+    this.overview,
+    this.keyPoints,
+    this.sourceType,
+  });
 
   @override
   ConsumerState<StudyPlanSetupScreen> createState() =>
@@ -35,10 +49,41 @@ class StudyPlanSetupScreen extends ConsumerStatefulWidget {
 }
 
 class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
-  int _currentStep = 0;
+  late int _currentStep;
   bool _isProcessing = false;
   bool _shortPeriodWarningDismissed = false;
   bool _isCustomMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentStep = widget.initialStep;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.documentTitle != null || widget.keyPoints != null) {
+        final notifier = ref.read(
+          studyPlanSetupNotifierProvider(widget.documentId).notifier,
+        );
+        final wordCount =
+            widget.overview?.trim().split(RegExp(r'\s+')).length ?? 350;
+        final pageCount = (wordCount / 300).ceil().clamp(1, 9999);
+        final effectiveTopics =
+            (widget.keyPoints != null && widget.keyPoints!.isNotEmpty)
+                ? widget.keyPoints!
+                : [widget.documentTitle ?? 'Core Study Material'];
+
+        notifier.setDocument(
+          id:
+              widget.documentId ??
+              'doc-${DateTime.now().millisecondsSinceEpoch}',
+          title: widget.documentTitle ?? 'Study Material',
+          fileName: widget.documentTitle ?? 'Study Material',
+          topics: effectiveTopics,
+          wordCount: wordCount,
+          pageCount: pageCount,
+        );
+      }
+    });
+  }
 
   void _nextStep() {
     if (_currentStep == 1) {

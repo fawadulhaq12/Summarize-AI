@@ -20,7 +20,7 @@ class DocumentPickerResult {
 class DocumentPickerService {
   DocumentPickerService._();
 
-  static const List<String> summarizerExtensions = ['pdf', 'docx', 'txt'];
+  static const List<String> summarizerExtensions = ['pdf', 'pptx', 'docx', 'txt'];
   static const List<String> studyPlannerExtensions = [
     'pdf',
     'ppt',

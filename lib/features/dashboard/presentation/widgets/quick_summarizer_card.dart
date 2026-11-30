@@ -96,10 +96,9 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
 
     setState(() => _isProcessing = false);
 
-    // Navigate to Summary Options
+    // Navigate to unified Text Summarizer
     context.pushNamed(
-      RouteNames.summaryOptions,
-      pathParameters: {'id': source.id},
+      RouteNames.summarize,
       extra: source,
     );
   }

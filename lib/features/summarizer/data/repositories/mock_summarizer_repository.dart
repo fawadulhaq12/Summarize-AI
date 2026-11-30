@@ -24,6 +24,14 @@ class MockSummarizerRepository implements SummarizerRepository {
         'Gradient descent calculates first-order partial derivatives to adjust weight parameters.',
         'Regularization techniques like Dropout and Weight Decay prevent overfitting to noisy training distributions.',
       ],
+      definitions: const [
+        DefinitionItem(
+          term: 'Gradient Descent',
+          definition:
+              'First-order iterative optimization algorithm for finding a local minimum of a differentiable function.',
+        ),
+      ],
+      focusAreas: const ['key_definitions'],
       sourceReferences: const [
         'Section 1.1: Objective Functions & ERM (Page 2)',
         'Section 1.2: Gradient Descent Optimization (Pages 3-4)',
@@ -50,6 +58,9 @@ class MockSummarizerRepository implements SummarizerRepository {
         'Therapeutic index quantifies the margin between safe efficacy and toxic exposure.',
         'Clearance and volume of distribution govern maintenance dosing and half-life.',
       ],
+      simpleExplanation:
+          'Think of bioavailability like ordering a package: what actually arrives in circulation after liver processing.',
+      focusAreas: const ['simple_explanation'],
       sourceReferences: const [
         'Chapter 1: Pharmacokinetics Overview (Pages 1-5)',
         'Chapter 2: Drug Clearance & Receptors (Pages 8-12)',
@@ -77,6 +88,11 @@ class MockSummarizerRepository implements SummarizerRepository {
     String? rawText,
     StudyDifficulty difficulty = StudyDifficulty.intermediate,
     SummaryScope scope = SummaryScope.wholeDocument,
+    List<int>? fileBytes,
+    String? fileName,
+    String? webUrl,
+    List<String>? focusOptions,
+    String? focus,
   }) async {
     // Realistic AI synthesis latency
     await Future.delayed(const Duration(milliseconds: 650));
@@ -391,6 +407,39 @@ class MockSummarizerRepository implements SummarizerRepository {
       }
     }
 
+    final selectedFocus = focusOptions ?? const [];
+    final List<DefinitionItem> mockDefs = selectedFocus.contains('key_definitions')
+        ? [
+            DefinitionItem(
+              term: 'Core Principle',
+              definition: 'Foundational concept extracted directly from $documentTitle.',
+            ),
+          ]
+        : [];
+    final List<FormulaItem> mockFormulas = selectedFocus.contains('formulas_math')
+        ? [
+            const FormulaItem(
+              formula: 'f(x) = w * x + b',
+              explanation: 'Linear combination model parameters',
+            ),
+          ]
+        : [];
+    final List<String> mockExam = selectedFocus.contains('exam_high_yield')
+        ? [
+            'Essential exam question on core mechanisms in $documentTitle.',
+          ]
+        : [];
+    final String? mockSimple = selectedFocus.contains('simple_explanation')
+        ? 'Think of this topic like a clear, step-by-step everyday analogy that simplifies the core mechanisms.'
+        : null;
+    final List<String> mockSteps = selectedFocus.contains('step_by_step')
+        ? [
+            'Step 1: Identify foundational assumptions.',
+            'Step 2: Apply primary transformation mechanisms.',
+            'Step 3: Evaluate output against criteria.',
+          ]
+        : [];
+
     final summary = SummaryModel(
       id: 'sum-${DateTime.now().millisecondsSinceEpoch}',
       documentId: documentId,
@@ -399,6 +448,12 @@ class MockSummarizerRepository implements SummarizerRepository {
       summaryLength: length,
       content: content,
       keyPoints: keyPoints,
+      definitions: mockDefs,
+      formulas: mockFormulas,
+      examPoints: mockExam,
+      simpleExplanation: mockSimple,
+      stepByStep: mockSteps,
+      focusAreas: selectedFocus,
       sourceReferences: sourceReferences,
       createdAt: DateTime.now(),
       isSaved: false,
@@ -451,5 +506,12 @@ class MockSummarizerRepository implements SummarizerRepository {
         break;
       }
     }
+  }
+
+  @override
+  Future<void> deleteSummary(String summaryId) async {
+    await Future.delayed(const Duration(milliseconds: 60));
+    _cache.removeWhere((_, s) => s.id == summaryId);
+    _recentSummaries.removeWhere((s) => s.id == summaryId);
   }
 }

@@ -112,3 +112,77 @@ CREATE POLICY "Users Can Update Their Own Avatars"
   ON storage.objects FOR UPDATE
   TO authenticated, service_role
   USING (bucket_id = 'avatars');
+
+-- ==============================================================================
+-- 6. Documents and Summaries Tables & RLS Policies
+-- ==============================================================================
+
+-- Documents Table
+CREATE TABLE IF NOT EXISTS public.documents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  type TEXT DEFAULT 'document',
+  size_bytes BIGINT DEFAULT 0,
+  status TEXT DEFAULT 'ready',
+  file_path TEXT,
+  extracted_text TEXT,
+  created_at TIMESTAMPTZ DEFAULT timezone('utc'::TEXT, now()) NOT NULL
+);
+
+-- Summaries Table
+CREATE TABLE IF NOT EXISTS public.summaries (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  document_id UUID REFERENCES public.documents(id) ON DELETE SET NULL,
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  source_type TEXT DEFAULT 'document',
+  length_mode TEXT DEFAULT 'medium',
+  overview TEXT NOT NULL,
+  key_points JSONB DEFAULT '[]'::jsonb,
+  definitions JSONB DEFAULT '[]'::jsonb,
+  word_count INT DEFAULT 0,
+  is_saved BOOLEAN DEFAULT false,
+  created_at TIMESTAMPTZ DEFAULT timezone('utc'::TEXT, now()) NOT NULL
+);
+
+-- Grant privileges on documents and summaries
+GRANT ALL ON TABLE public.documents TO postgres, anon, authenticated, service_role;
+GRANT ALL ON TABLE public.summaries TO postgres, anon, authenticated, service_role;
+
+-- Enable RLS
+ALTER TABLE public.documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.summaries ENABLE ROW LEVEL SECURITY;
+
+-- RLS policies for documents
+DROP POLICY IF EXISTS "Users can read own documents" ON public.documents;
+CREATE POLICY "Users can read own documents"
+  ON public.documents FOR SELECT
+  TO authenticated, service_role
+  USING (auth.uid() = user_id OR auth.role() = 'service_role');
+
+DROP POLICY IF EXISTS "Users can insert own documents" ON public.documents;
+CREATE POLICY "Users can insert own documents"
+  ON public.documents FOR INSERT
+  TO authenticated, service_role
+  WITH CHECK (auth.uid() = user_id OR auth.role() = 'service_role');
+
+-- RLS policies for summaries
+DROP POLICY IF EXISTS "Users can read own summaries" ON public.summaries;
+CREATE POLICY "Users can read own summaries"
+  ON public.summaries FOR SELECT
+  TO authenticated, service_role
+  USING (auth.uid() = user_id OR auth.role() = 'service_role');
+
+DROP POLICY IF EXISTS "Users can insert own summaries" ON public.summaries;
+CREATE POLICY "Users can insert own summaries"
+  ON public.summaries FOR INSERT
+  TO authenticated, service_role
+  WITH CHECK (auth.uid() = user_id OR auth.role() = 'service_role');
+
+DROP POLICY IF EXISTS "Users can delete own summaries" ON public.summaries;
+CREATE POLICY "Users can delete own summaries"
+  ON public.summaries FOR DELETE
+  TO authenticated, service_role
+  USING (auth.uid() = user_id OR auth.role() = 'service_role');
+

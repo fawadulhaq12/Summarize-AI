@@ -18,8 +18,15 @@ import '../widgets/action_item_card.dart';
 
 class ActionItemsScreen extends ConsumerStatefulWidget {
   final String documentId;
+  final String? initialTitle;
+  final List<String>? initialKeyPoints;
 
-  const ActionItemsScreen({super.key, required this.documentId});
+  const ActionItemsScreen({
+    super.key,
+    required this.documentId,
+    this.initialTitle,
+    this.initialKeyPoints,
+  });
 
   @override
   ConsumerState<ActionItemsScreen> createState() => _ActionItemsScreenState();
@@ -41,7 +48,9 @@ class _ActionItemsScreenState extends ConsumerState<ActionItemsScreen> {
     final content =
         activeSummary?.content ??
         'Review strategic roadmap, complete AI quick summarizer integration, test mode switcher toggles, and verify task conversion.';
-    final title = activeSummary?.documentTitle ?? 'Study Document';
+    final title =
+        widget.initialTitle ?? activeSummary?.documentTitle ?? 'Study Document';
+    final keyPoints = widget.initialKeyPoints ?? activeSummary?.keyPoints;
 
     ref
         .read(actionItemsNotifierProvider(widget.documentId).notifier)
@@ -49,6 +58,7 @@ class _ActionItemsScreenState extends ConsumerState<ActionItemsScreen> {
           summaryId: activeSummary?.id ?? 'sum-${widget.documentId}',
           content: content,
           documentTitle: title,
+          keyPoints: keyPoints,
         );
   }
 

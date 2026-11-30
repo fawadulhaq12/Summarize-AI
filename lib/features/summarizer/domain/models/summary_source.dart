@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../../documents/domain/models/document_model.dart';
 
@@ -24,6 +25,9 @@ class SummarySource {
   final int? pageCount;
   final String? formattedSize;
   final DateTime createdAt;
+  final Uint8List? fileBytes;
+  final String? fileName;
+  final String? webUrl;
 
   const SummarySource({
     required this.id,
@@ -36,6 +40,9 @@ class SummarySource {
     this.pageCount,
     this.formattedSize,
     required this.createdAt,
+    this.fileBytes,
+    this.fileName,
+    this.webUrl,
   });
 
   bool get isPastedText => type == SummarySourceType.pastedText;
@@ -117,6 +124,9 @@ class SummarySource {
     int? pageCount,
     String? formattedSize,
     DateTime? createdAt,
+    Uint8List? fileBytes,
+    String? fileName,
+    String? webUrl,
   }) {
     return SummarySource(
       id: id ?? this.id,
@@ -129,6 +139,9 @@ class SummarySource {
       pageCount: pageCount ?? this.pageCount,
       formattedSize: formattedSize ?? this.formattedSize,
       createdAt: createdAt ?? this.createdAt,
+      fileBytes: fileBytes ?? this.fileBytes,
+      fileName: fileName ?? this.fileName,
+      webUrl: webUrl ?? this.webUrl,
     );
   }
 }

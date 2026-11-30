@@ -12,7 +12,7 @@ import '../../../summarizer/presentation/providers/summary_provider.dart';
 class RecentSummariesSection extends ConsumerWidget {
   final int maxItems;
 
-  const RecentSummariesSection({super.key, this.maxItems = 3});
+  const RecentSummariesSection({super.key, this.maxItems = 1});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -67,7 +67,7 @@ class RecentSummariesSection extends ConsumerWidget {
               ],
             ),
             InkWell(
-              onTap: () => context.goNamed(RouteNames.documents),
+              onTap: () => context.pushNamed(RouteNames.summaryHistory),
               borderRadius: AppSpacing.roundedSm,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -191,7 +191,11 @@ class RecentSummaryCard extends ConsumerWidget {
               .setSummary(summary);
           context.pushNamed(
             RouteNames.generatedSummary,
-            pathParameters: {'id': summary.documentId},
+            pathParameters: {
+              'id': summary.documentId.isNotEmpty
+                  ? summary.documentId
+                  : summary.id,
+            },
           );
         },
         borderRadius: BorderRadius.circular(14),
@@ -261,7 +265,7 @@ class RecentSummaryCard extends ConsumerWidget {
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      summary.summaryType.label,
+                      summary.focusTagLabel,
                       style: AppTypography.labelSmall.copyWith(
                         color: AppColors.textSecondary,
                         fontWeight: FontWeight.w600,

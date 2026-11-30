@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
+import 'package:summarizeai/features/summarizer/presentation/providers/summary_provider.dart';
 import 'package:summarizeai/features/summarizer/presentation/screens/summary_workspace_screen.dart';
 
 Widget createSummaryWorkspaceTestWidget() {
@@ -30,7 +31,7 @@ void main() {
       expect(find.text('Text Summarizer'), findsOneWidget);
       expect(
         find.text(
-          'Add your content and generate a clear, focused summary.',
+          'Add text or upload a document to generate a focused summary.',
         ),
         findsOneWidget,
       );
@@ -43,21 +44,30 @@ void main() {
 
       // 3. Upload Document Section (Below Main Input Card)
       expect(find.text('Upload Document'), findsOneWidget);
-      expect(find.textContaining('PDF, DOCX, TXT'), findsOneWidget);
-      // Browse Files button is removed from the new generic upload state,
-      // it is now an InkWell around the whole container.
+      expect(find.textContaining('PDF, PPTX, DOCX, TXT'), findsOneWidget);
 
       // 4. Summary Length Section
       expect(find.text('Summary Length'), findsOneWidget);
-      expect(find.text('Short (TL;DR)'), findsOneWidget);
+      expect(find.text('Short'), findsOneWidget);
       expect(find.text('Medium'), findsOneWidget);
-      expect(find.text('In-Depth'), findsOneWidget);
+      expect(find.text('Detailed'), findsOneWidget);
 
-      // 5. Focus & Concepts Extraction Section
+      // 4B. Difficulty Level Section
+      expect(find.text('Difficulty Level'), findsOneWidget);
+      expect(find.text('Beginner'), findsOneWidget);
+      expect(find.text('Intermediate'), findsOneWidget);
+      expect(find.text('Advanced'), findsOneWidget);
+
+      // 5. Focus & Concepts Extraction Section (5 items)
       expect(find.text('Focus & Concepts Extraction'), findsOneWidget);
-      expect(find.text('Key Definitions'), findsOneWidget);
+      expect(find.text('Key Definitions').first, findsOneWidget);
       expect(find.text('Formulas & Math'), findsOneWidget);
       expect(find.text('Exam High-Yield Points'), findsOneWidget);
+      expect(
+        find.text('Simple Explanation (Plain English)'),
+        findsOneWidget,
+      );
+      expect(find.text('Step-by-Step Explanation'), findsOneWidget);
 
       // 6. Generate Summary CTA
       expect(find.text('Generate Summary'), findsOneWidget);
@@ -123,14 +133,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text(
-          'Please provide at least 20 characters for meaningful AI synthesis.',
-        ),
+        find.textContaining('at least 30 words'),
         findsOneWidget,
       );
     });
 
-    testWidgets('Toggles Summary Length and Focus options smoothly', (
+    testWidgets('Toggles Summary Length and Focus options smoothly and verifies unselected default', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(800, 1400);
@@ -138,20 +146,45 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(createSummaryWorkspaceTestWidget());
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: Consumer(
+            builder: (context, ref, _) {
+              capturedRef = ref;
+              return MaterialApp(
+                theme: AppTheme.lightTheme,
+                home: const SummaryWorkspaceScreen(),
+              );
+            },
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
-      // Tap In-Depth
-      await tester.tap(find.text('In-Depth'));
+      // Verify all 5 options are false by default
+      expect(capturedRef.read(extractKeyConceptsProvider), isFalse);
+      expect(capturedRef.read(extractFormulasProvider), isFalse);
+      expect(capturedRef.read(extractExamPointsProvider), isFalse);
+      expect(capturedRef.read(extractSimpleExplanationProvider), isFalse);
+      expect(capturedRef.read(extractStepByStepExplanationProvider), isFalse);
+
+      // Tap Detailed
+      await tester.tap(find.text('Detailed'));
       await tester.pumpAndSettle();
 
       // Tap Key Definitions
-      await tester.tap(find.text('Key Definitions'));
+      await tester.tap(find.text('Key Definitions').first);
       await tester.pumpAndSettle();
 
+      // Verify Key Definitions is now true
+      expect(capturedRef.read(extractKeyConceptsProvider), isTrue);
+      expect(capturedRef.read(extractFormulasProvider), isFalse);
+      expect(capturedRef.read(extractExamPointsProvider), isFalse);
+
       // Verify no crashes or errors
-      expect(find.text('In-Depth'), findsOneWidget);
-      expect(find.text('Key Definitions'), findsOneWidget);
+      expect(find.text('Detailed'), findsOneWidget);
+      expect(find.text('Key Definitions').first, findsOneWidget);
     });
 
     testWidgets('Updates character and word counter and allows clearing text', (

@@ -37,6 +37,10 @@ class ApiEndpoints {
   static const String documents = '/documents';
   static const String uploadDocument = '/documents/upload';
 
+  // Summaries
+  static const String summaries = '/summaries';
+  static const String generateSummary = '/summaries/generate';
+
   // Study & AI
   static const String studySessions = '/study/sessions';
   static const String generateQuiz = '/ai/generate-quiz';

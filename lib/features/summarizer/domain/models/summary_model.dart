@@ -161,11 +161,11 @@ enum SummaryLength {
   String get label {
     switch (this) {
       case SummaryLength.short:
-        return 'Short (~150 words)';
+        return 'Short';
       case SummaryLength.medium:
-        return 'Medium (~350 words)';
+        return 'Medium';
       case SummaryLength.long:
-        return 'Long (~700 words)';
+        return 'Detailed';
     }
   }
 
@@ -176,9 +176,53 @@ enum SummaryLength {
       case SummaryLength.medium:
         return 'Medium';
       case SummaryLength.long:
-        return 'Long';
+        return 'Detailed';
     }
   }
+}
+
+class DefinitionItem {
+  final String term;
+  final String definition;
+
+  const DefinitionItem({
+    required this.term,
+    required this.definition,
+  });
+
+  factory DefinitionItem.fromJson(Map<String, dynamic> json) {
+    return DefinitionItem(
+      term: json['term']?.toString() ?? '',
+      definition: json['definition']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'term': term,
+    'definition': definition,
+  };
+}
+
+class FormulaItem {
+  final String formula;
+  final String explanation;
+
+  const FormulaItem({
+    required this.formula,
+    required this.explanation,
+  });
+
+  factory FormulaItem.fromJson(Map<String, dynamic> json) {
+    return FormulaItem(
+      formula: json['formula']?.toString() ?? '',
+      explanation: json['explanation']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'formula': formula,
+    'explanation': explanation,
+  };
 }
 
 class SummaryModel {
@@ -189,6 +233,12 @@ class SummaryModel {
   final SummaryLength summaryLength;
   final String content;
   final List<String> keyPoints;
+  final List<DefinitionItem> definitions;
+  final List<FormulaItem> formulas;
+  final List<String> examPoints;
+  final String? simpleExplanation;
+  final List<String> stepByStep;
+  final List<String> focusAreas;
   final List<String> sourceReferences;
   final DateTime createdAt;
   final bool isSaved;
@@ -205,6 +255,12 @@ class SummaryModel {
     required this.summaryLength,
     required this.content,
     required this.keyPoints,
+    this.definitions = const [],
+    this.formulas = const [],
+    this.examPoints = const [],
+    this.simpleExplanation,
+    this.stepByStep = const [],
+    this.focusAreas = const [],
     required this.sourceReferences,
     required this.createdAt,
     this.isSaved = false,
@@ -214,6 +270,35 @@ class SummaryModel {
     this.scope = SummaryScope.wholeDocument,
   });
 
+  String get focusTagLabel {
+    if (focusAreas.isNotEmpty) {
+      if (focusAreas.length == 1) {
+        switch (focusAreas.first) {
+          case 'key_definitions':
+            return 'Key Definitions';
+          case 'formulas_math':
+            return 'Formulas & Math';
+          case 'exam_high_yield':
+            return 'Exam High-Yield';
+          case 'simple_explanation':
+            return 'Simple Explanation';
+          case 'step_by_step':
+            return 'Step-by-Step';
+          default:
+            return focusAreas.first;
+        }
+      } else {
+        return '${focusAreas.length} Focus Areas';
+      }
+    }
+    if (summaryLength == SummaryLength.long) {
+      return 'Detailed Summary';
+    } else if (summaryLength == SummaryLength.short) {
+      return 'Quick Summary';
+    }
+    return 'General Summary';
+  }
+
   SummaryModel copyWith({
     String? id,
     String? documentId,
@@ -222,6 +307,12 @@ class SummaryModel {
     SummaryLength? summaryLength,
     String? content,
     List<String>? keyPoints,
+    List<DefinitionItem>? definitions,
+    List<FormulaItem>? formulas,
+    List<String>? examPoints,
+    String? simpleExplanation,
+    List<String>? stepByStep,
+    List<String>? focusAreas,
     List<String>? sourceReferences,
     DateTime? createdAt,
     bool? isSaved,
@@ -238,6 +329,12 @@ class SummaryModel {
       summaryLength: summaryLength ?? this.summaryLength,
       content: content ?? this.content,
       keyPoints: keyPoints ?? this.keyPoints,
+      definitions: definitions ?? this.definitions,
+      formulas: formulas ?? this.formulas,
+      examPoints: examPoints ?? this.examPoints,
+      simpleExplanation: simpleExplanation ?? this.simpleExplanation,
+      stepByStep: stepByStep ?? this.stepByStep,
+      focusAreas: focusAreas ?? this.focusAreas,
       sourceReferences: sourceReferences ?? this.sourceReferences,
       createdAt: createdAt ?? this.createdAt,
       isSaved: isSaved ?? this.isSaved,
@@ -247,4 +344,162 @@ class SummaryModel {
       scope: scope ?? this.scope,
     );
   }
+
+  factory SummaryModel.fromJson(Map<String, dynamic> json) {
+    SummaryLength parsedLength;
+    final lengthStr = (json['length_mode'] ?? json['length'] ?? '').toString().toLowerCase();
+    if (lengthStr == 'short') {
+      parsedLength = SummaryLength.short;
+    } else if (lengthStr == 'lengthy' || lengthStr == 'long') {
+      parsedLength = SummaryLength.long;
+    } else {
+      parsedLength = SummaryLength.medium;
+    }
+
+    StudyDifficulty parsedDifficulty = StudyDifficulty.intermediate;
+    final diffStr = (json['difficulty'] ?? '').toString().toLowerCase();
+    if (diffStr == 'beginner') {
+      parsedDifficulty = StudyDifficulty.beginner;
+    } else if (diffStr == 'advanced') {
+      parsedDifficulty = StudyDifficulty.advanced;
+    }
+
+    final rawDefs = json['definitions'];
+    final List<DefinitionItem> parsedDefs = [];
+    if (rawDefs is List) {
+      for (final item in rawDefs) {
+        if (item is Map<String, dynamic>) {
+          parsedDefs.add(DefinitionItem.fromJson(item));
+        } else if (item is Map) {
+          parsedDefs.add(DefinitionItem.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    }
+
+    final rawFormulas = json['formulas'];
+    final List<FormulaItem> parsedFormulas = [];
+    if (rawFormulas is List) {
+      for (final item in rawFormulas) {
+        if (item is Map<String, dynamic>) {
+          parsedFormulas.add(FormulaItem.fromJson(item));
+        } else if (item is Map) {
+          parsedFormulas.add(FormulaItem.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    }
+
+    final rawExam = json['exam_points'];
+    final List<String> parsedExam = [];
+    if (rawExam is List) {
+      for (final item in rawExam) {
+        parsedExam.add(item.toString());
+      }
+    }
+
+    final rawStep = json['step_by_step'];
+    final List<String> parsedStep = [];
+    if (rawStep is List) {
+      for (final item in rawStep) {
+        parsedStep.add(item.toString());
+      }
+    }
+
+    final rawFocus = json['focus_areas'];
+    final List<String> parsedFocus = [];
+    if (rawFocus is List) {
+      for (final item in rawFocus) {
+        parsedFocus.add(item.toString());
+      }
+    }
+
+    final rawKeyPoints = json['key_points'];
+    final List<String> parsedKeyPoints = [];
+    if (rawKeyPoints is List) {
+      for (final kp in rawKeyPoints) {
+        parsedKeyPoints.add(kp.toString());
+      }
+    }
+
+    final rawSources = json['source_references'];
+    final List<String> parsedSources = [];
+    if (rawSources is List) {
+      for (final s in rawSources) {
+        parsedSources.add(s.toString());
+      }
+    }
+
+    DateTime parsedDate;
+    final dateStr = json['created_at'];
+    if (dateStr is String) {
+      parsedDate = DateTime.tryParse(dateStr) ?? DateTime.now();
+    } else {
+      parsedDate = DateTime.now();
+    }
+
+    SummarySourceType parsedSourceType;
+    final srcTypeStr = (json['source_type'] ?? '').toString().toLowerCase();
+    if (srcTypeStr == 'url' || srcTypeStr == 'pasted_text' || srcTypeStr == 'pastedtext') {
+      parsedSourceType = SummarySourceType.pastedText;
+    } else {
+      parsedSourceType = SummarySourceType.document;
+    }
+
+    SummaryType parsedType = SummaryType.detailedSummary;
+    final typeStr = (json['summary_type'] ?? '').toString().toLowerCase();
+    for (final st in SummaryType.values) {
+      if (st.name.toLowerCase() == typeStr) {
+        parsedType = st;
+        break;
+      }
+    }
+
+    return SummaryModel(
+      id: json['id']?.toString() ?? '',
+      documentId: json['document_id']?.toString() ?? json['id']?.toString() ?? '',
+      documentTitle: json['title']?.toString() ?? 'Study Summary',
+      summaryType: parsedType,
+      summaryLength: parsedLength,
+      content: json['overview']?.toString() ?? json['content']?.toString() ?? '',
+      keyPoints: parsedKeyPoints,
+      definitions: parsedDefs,
+      formulas: parsedFormulas,
+      examPoints: parsedExam,
+      simpleExplanation: json['simple_explanation']?.toString(),
+      stepByStep: parsedStep,
+      focusAreas: parsedFocus,
+      sourceReferences: parsedSources,
+      createdAt: parsedDate,
+      isSaved: json['is_saved'] == true,
+      sourceType: parsedSourceType,
+      wordCount: json['word_count'] as int?,
+      difficulty: parsedDifficulty,
+      scope: SummaryScope.wholeDocument,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'document_id': documentId,
+    'title': documentTitle,
+    'content': content,
+    'overview': content,
+    'key_points': keyPoints,
+    'definitions': definitions.map((d) => d.toJson()).toList(),
+    'formulas': formulas.map((f) => f.toJson()).toList(),
+    'exam_points': examPoints,
+    'simple_explanation': simpleExplanation,
+    'step_by_step': stepByStep,
+    'focus_areas': focusAreas,
+    'source_references': sourceReferences,
+    'length_mode': summaryLength == SummaryLength.short
+        ? 'short'
+        : summaryLength == SummaryLength.long
+            ? 'lengthy'
+            : 'medium',
+    'difficulty': difficulty.name,
+    'source_type': sourceType == SummarySourceType.pastedText ? 'pasted_text' : 'document',
+    'word_count': wordCount,
+    'is_saved': isSaved,
+    'created_at': createdAt.toIso8601String(),
+  };
 }

@@ -224,8 +224,8 @@ class DocumentDetailsScreen extends ConsumerWidget {
                               bgColor: const Color(0xFFEDE9FE),
                               onTap: () {
                                 context.pushNamed(
-                                  RouteNames.summaryOptions,
-                                  pathParameters: {'id': doc.id},
+                                  RouteNames.summarize,
+                                  extra: {'documentId': doc.id},
                                 );
                               },
                             ),

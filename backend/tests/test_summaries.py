@@ -1,0 +1,402 @@
+import io
+import pytest
+from fastapi.testclient import TestClient
+from pptx import Presentation
+from pypdf import PdfWriter
+from app.core.security import get_current_user
+from app.main import app
+from app.services.extractor_service import extractor_service
+from app.services.summarizer_service import summarizer_service
+
+client = TestClient(app)
+
+MOCK_USER = {
+    "id": "test-user-123",
+    "sub": "test-user-123",
+    "email": "testuser@example.com",
+    "user_metadata": {"full_name": "Test User"},
+}
+
+
+@pytest.fixture(autouse=True)
+def override_auth():
+    app.dependency_overrides[get_current_user] = lambda: MOCK_USER
+    yield
+    app.dependency_overrides.clear()
+
+
+# ==============================================================================
+# 1. Text Extractor Unit Tests
+# ==============================================================================
+
+def test_extract_from_raw_text_success_and_guard():
+    # Long text (>= 30 words)
+    sample_text = (
+        "Cellular respiration is a set of metabolic reactions and processes that take place in the "
+        "cells of organisms to convert biochemical energy from nutrients into adenosine triphosphate, "
+        "and then release waste products. The reactions involved in respiration are catabolic reactions, "
+        "which break large molecules into smaller ones, releasing energy because weak high-energy bonds, "
+        "in particular in molecular oxygen, are replaced by stronger bonds in the products."
+    )
+    cleaned, title = extractor_service.extract_from_raw_text(sample_text)
+    assert len(cleaned.split()) >= 30
+    assert "Cellular respiration" in title
+
+    # Short text (< 30 words) raises 400
+    with pytest.raises(Exception) as excinfo:
+        extractor_service.extract_from_raw_text("Too short to summarize properly.")
+    assert "at least 30 words" in str(excinfo.value.detail)
+
+
+def test_extract_from_txt_bytes():
+    sample_content = (
+        "Photosynthesis is a biological process used by many cellular organisms to convert light energy "
+        "into chemical energy. This chemical energy is stored in carbohydrate molecules, such as sugars, "
+        "which are synthesized from carbon dioxide and water. In most cases, oxygen is released as a waste "
+        "product. Most plants, algae, and cyanobacteria perform photosynthesis; such organisms are called "
+        "photoautotrophs. It is largely responsible for producing and maintaining the oxygen content."
+    ).encode("utf-8")
+
+    text, title = extractor_service.extract_from_txt(sample_content, "biology_chapter1.txt")
+    assert title == "biology_chapter1"
+    assert "Photosynthesis" in text
+    assert len(text.split()) >= 30
+
+
+def test_extract_from_pptx_slides():
+    prs = Presentation()
+    # Slide 1: Title and bullets
+    slide_layout = prs.slide_layouts[1]  # Title and Content
+    slide1 = prs.slides.add_slide(slide_layout)
+    slide1.shapes.title.text = "Introduction to Neural Networks"
+    content_shape = slide1.shapes.placeholders[1]
+    tf = content_shape.text_frame
+    tf.text = "Artificial neural networks are computational models inspired by biological neural brains."
+    p2 = tf.add_paragraph()
+    p2.text = "They consist of connected units or nodes called artificial neurons that process signals."
+
+    # Add speaker notes
+    notes_slide = slide1.notes_slide
+    notes_slide.notes_text_frame.text = "Remember to emphasize backpropagation and weight optimization mechanisms."
+
+    # Slide 2: Additional context to satisfy 30-word minimum
+    slide2 = prs.slides.add_slide(slide_layout)
+    slide2.shapes.title.text = "Deep Learning Architectures"
+    tf2 = slide2.shapes.placeholders[1].text_frame
+    tf2.text = "Convolutional neural networks excel at spatial image recognition and computer vision tasks."
+    p3 = tf2.add_paragraph()
+    p3.text = "Recurrent neural networks and transformers process sequential natural language information efficiently."
+
+    buf = io.BytesIO()
+    prs.save(buf)
+    pptx_bytes = buf.getvalue()
+
+    text, title = extractor_service.extract_from_pptx(pptx_bytes, "lecture_ai.pptx")
+    assert "Slide 1: Introduction to Neural Networks" in text
+    assert "Speaker Notes: Remember to emphasize" in text
+    assert "Slide 2: Deep Learning Architectures" in text
+    assert len(text.split()) >= 30
+
+
+def test_extract_from_pdf_pages():
+    writer = PdfWriter()
+    page_text = (
+        "Quantum mechanics is a fundamental theory in physics that describes the physical properties of nature "
+        "at the scale of atoms and subatomic particles. It is the foundation of all quantum physics including "
+        "quantum chemistry, quantum field theory, quantum technology, and quantum information science. "
+        "Classical physics cannot explain many phenomena such as black-body radiation and the stability of electrons."
+    )
+    writer.add_blank_page(width=300, height=300)
+    # Write sample text via annotation or stream
+    buf = io.BytesIO()
+    writer.write(buf)
+    pdf_bytes = buf.getvalue()
+
+    # Empty blank page PDF should raise 400 with clear message
+    with pytest.raises(Exception) as excinfo:
+        extractor_service.extract_from_pdf(pdf_bytes, "empty_scan.pdf")
+    assert "No readable text found" in str(excinfo.value.detail)
+
+
+# ==============================================================================
+# 2. Endpoints Integration Tests (/api/v1/summaries)
+# ==============================================================================
+
+def test_generate_summary_unauthorized_when_not_logged_in():
+    app.dependency_overrides.clear()
+    resp = client.post("/api/v1/summaries/generate")
+    assert resp.status_code == 401
+
+
+def test_generate_summary_rejects_empty_inputs():
+    resp = client.post("/api/v1/summaries/generate", data={})
+    assert resp.status_code == 400
+    assert "Please provide an uploaded document" in resp.json()["detail"]
+
+
+def test_generate_summary_short_mode():
+    sample_text = (
+        "The mitochondria is an organelle found in large numbers in most cells, in which the biochemical "
+        "processes of respiration and energy production occur. It has a double membrane, the inner layer being "
+        "folded inward to form layers known as cristae. Mitochondria are often called the powerhouses of the cell "
+        "because they generate most of the chemical energy needed to power the cell's biochemical reactions, stored as ATP."
+    )
+
+    resp = client.post(
+        "/api/v1/summaries/generate",
+        data={
+            "raw_text": sample_text,
+            "length": "short",
+            "focus_areas": '["key_definitions"]',
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["id"] is not None
+    assert data["length_mode"] == "short"
+    assert data["source_type"] == "pasted_text"
+    assert len(data["overview"]) > 0
+    assert len(data["key_points"]) >= 1
+    assert len(data["definitions"]) >= 1
+
+
+def test_generate_summary_medium_and_lengthy_modes():
+    sample_text = (
+        "Machine learning is a field of study in artificial intelligence concerned with the development and study "
+        "of statistical algorithms that can learn from data and generalize to unseen data, and thus perform tasks "
+        "without explicit instructions. Supervised learning algorithms build a mathematical model of a set of data "
+        "that contains both the inputs and the desired outputs. Unsupervised learning algorithms take a set of data "
+        "that contains only inputs, and find structure in the data, like grouping or clustering of data points."
+    )
+
+    # Medium mode
+    resp_med = client.post(
+        "/api/v1/summaries/generate",
+        data={"raw_text": sample_text, "length": "medium"},
+    )
+    assert resp_med.status_code == 200
+    assert resp_med.json()["length_mode"] == "medium"
+
+    # Lengthy mode
+    resp_long = client.post(
+        "/api/v1/summaries/generate",
+        data={"raw_text": sample_text, "length": "lengthy"},
+    )
+    assert resp_long.status_code == 200
+    assert resp_long.json()["length_mode"] == "lengthy"
+
+
+def test_generate_summary_from_uploaded_txt_file():
+    file_content = (
+        "Operating systems manage computer hardware and software resources, and provide common services for computer programs. "
+        "Time-sharing operating systems schedule tasks for efficient use of the system and may also include accounting software "
+        "for cost allocation of processor time, mass storage, printing, and other resources. The kernel is the core of an "
+        "operating system, controlling all program execution and hardware access interfaces."
+    ).encode("utf-8")
+
+    resp = client.post(
+        "/api/v1/summaries/generate",
+        files={"file": ("operating_systems.txt", file_content, "text/plain")},
+        data={"length": "medium"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "operating" in data["title"].lower()
+    assert data["source_type"] == "document"
+
+
+def test_extract_from_17_slide_pptx_deck():
+    """Verify that a 17-slide presentation extracts all 17 slides in full without early cutoff."""
+    prs = Presentation()
+    slide_layout = prs.slide_layouts[1]
+    topics = [
+        "Introduction to Database Systems",
+        "Relational Data Model Concepts",
+        "Entity Relationship Modeling",
+        "SQL Queries and Joins",
+        "Normalization First Normal Form",
+        "Second Normal Form Dependencies",
+        "Third Normal Form and BCNF",
+        "Transaction Processing Concepts",
+        "ACID Properties Explained",
+        "Concurrency Control Mechanisms",
+        "Two-Phase Locking Protocol",
+        "Deadlock Prevention and Detection",
+        "Database Recovery Techniques",
+        "WAL Write Ahead Logging",
+        "B-Tree and Hash Indexing",
+        "Query Optimization Strategies",
+        "Distributed Databases and Final Review",
+    ]
+    for idx, topic in enumerate(topics, start=1):
+        slide = prs.slides.add_slide(slide_layout)
+        slide.shapes.title.text = f"{idx}. {topic}"
+        tf = slide.shapes.placeholders[1].text_frame
+        tf.text = f"Key concept for lecture module {idx}: {topic}."
+        p = tf.add_paragraph()
+        p.text = f"Students must study the practical examples on slide {idx} for their exams."
+
+    buf = io.BytesIO()
+    prs.save(buf)
+    pptx_bytes = buf.getvalue()
+
+    text, title = extractor_service.extract_from_pptx(pptx_bytes, "database_lecture_full.pptx")
+    # All 17 slides must appear in the extracted text
+    for idx, topic in enumerate(topics, start=1):
+        assert f"Slide {idx}:" in text
+        assert topic in text
+
+    # Verify Slide 17 is present (no early truncation at slide 9 or 10)
+    assert "Slide 17: 17. Distributed Databases and Final Review" in text
+    assert "Slide 1: 1. Introduction to Database Systems" in text
+
+
+def test_generate_summary_gemini_failure_raises_502_or_503():
+    """Verify that when Gemini API fails, an explicit HTTP 503/502 is raised (no raw text fallback)."""
+    from fastapi import HTTPException
+    from unittest.mock import MagicMock
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = RuntimeError("Simulated Gemini API connection outage")
+
+    svc = summarizer_service.__class__(client=mock_client)
+    with pytest.raises(HTTPException) as exc_info:
+        svc.generate_summary(
+            text="Operating systems manage hardware resources and allocate processor time to running tasks.",
+            title_hint="OS Lecture",
+        )
+    assert exc_info.value.status_code in (502, 503)
+    assert "temporarily busy or unavailable" in exc_info.value.detail or "AI summarization service" in exc_info.value.detail
+
+
+def test_get_summaries_list_and_details_and_delete():
+    # 1. Fetch summaries list
+    list_resp = client.get("/api/v1/summaries")
+    assert list_resp.status_code == 200
+    items = list_resp.json()
+    assert isinstance(items, list)
+    assert len(items) > 0
+
+    first_id = items[0]["id"]
+
+    # 2. Fetch single summary
+    detail_resp = client.get(f"/api/v1/summaries/{first_id}")
+    assert detail_resp.status_code == 200
+    assert detail_resp.json()["id"] == first_id
+
+    # 3. Delete summary
+    del_resp = client.delete(f"/api/v1/summaries/{first_id}")
+    assert del_resp.status_code == 200
+    assert del_resp.json()["id"] == first_id
+
+    # 4. Fetch deleted returns 404
+    not_found_resp = client.get(f"/api/v1/summaries/{first_id}")
+    assert not_found_resp.status_code == 404
+
+
+def test_focus_areas_normalization_and_deterministic_post_filter():
+    from app.schemas.summary import DefinitionItem, FormulaItem, SummarySchema
+
+    # Mock full Gemini output where model produced everything
+    full_output = SummarySchema(
+        title="Cellular Biology Overview",
+        overview="Cellular biology examines the fundamental units of biological life.",
+        key_points=["Cells are the basic unit of life.", "Energy is converted in mitochondria."],
+        definitions=[DefinitionItem(term="Mitochondria", definition="The powerhouse of the eukaryotic cell.")],
+        formulas=[FormulaItem(formula="ATP -> ADP + Pi", explanation="Energy release reaction")],
+        exam_points=["High probability question on ATP synthesis pathways"],
+        simple_explanation="Think of the cell like a tiny bustling factory.",
+        step_by_step=["Glycolysis takes place", "Krebs cycle occurs", "Electron transport chain generates ATP"],
+        focus_areas=[],
+    )
+
+    # Case A: User selected ONLY key_definitions
+    filtered_a = summarizer_service.enforce_focus_post_filter(full_output.model_copy(deep=True), ["key_definitions"])
+    assert len(filtered_a.definitions) == 1
+    assert filtered_a.definitions[0].term == "Mitochondria"
+    assert filtered_a.formulas == []
+    assert filtered_a.exam_points == []
+    assert filtered_a.simple_explanation is None
+    assert filtered_a.step_by_step == []
+    assert filtered_a.focus_areas == ["key_definitions"]
+
+    # Case B: User selected key_definitions AND step_by_step
+    filtered_b = summarizer_service.enforce_focus_post_filter(full_output.model_copy(deep=True), ["key_definitions", "step_by_step"])
+    assert len(filtered_b.definitions) == 1
+    assert len(filtered_b.step_by_step) == 3
+    assert filtered_b.formulas == []
+    assert filtered_b.exam_points == []
+    assert filtered_b.simple_explanation is None
+    assert set(filtered_b.focus_areas) == {"key_definitions", "step_by_step"}
+
+    # Case C: User selected NONE of the focus areas
+    filtered_c = summarizer_service.enforce_focus_post_filter(full_output.model_copy(deep=True), [])
+    assert filtered_c.definitions == []
+    assert filtered_c.formulas == []
+    assert filtered_c.exam_points == []
+    assert filtered_c.simple_explanation is None
+    assert filtered_c.step_by_step == []
+    assert filtered_c.focus_areas == []
+
+
+def test_difficulty_normalization():
+    assert summarizer_service.normalize_difficulty("beginner") == "beginner"
+    assert summarizer_service.normalize_difficulty("Easy") == "beginner"
+    assert summarizer_service.normalize_difficulty("intermediate") == "intermediate"
+    assert summarizer_service.normalize_difficulty(None) == "intermediate"
+    assert summarizer_service.normalize_difficulty("advanced") == "advanced"
+    assert summarizer_service.normalize_difficulty("Hard") == "advanced"
+
+
+def test_generate_summary_endpoint_with_focus_areas_and_difficulty():
+    from unittest.mock import MagicMock
+    from app.schemas.summary import DefinitionItem, FormulaItem, SummarySchema
+
+    mock_client = MagicMock()
+    # Mock Gemini returning schema with multiple populated fields
+    mock_resp = MagicMock()
+    mock_resp.parsed = SummarySchema(
+        title="Quantum Mechanics Fundamentals",
+        overview="Quantum mechanics describes the physical properties of nature at the scale of atoms.",
+        key_points=["Wave-particle duality governs subatomic particles.", "Heisenberg uncertainty principle limits precision."],
+        definitions=[DefinitionItem(term="Wavefunction", definition="Mathematical description of quantum state.")],
+        formulas=[FormulaItem(formula="E = h*f", explanation="Planck relation for photon energy")],
+        exam_points=["Expect question on photoelectric effect"],
+        simple_explanation="Think of particles as tiny ripples in a pond.",
+        step_by_step=["Photon strikes electron", "Energy transferred instantaneously", "Electron emitted"],
+        focus_areas=[],
+    )
+    mock_resp.text = mock_resp.parsed.model_dump_json()
+    mock_client.models.generate_content.return_value = mock_resp
+
+    orig_client = summarizer_service._client
+    summarizer_service._client = mock_client
+    try:
+        sample_text = (
+            "Quantum mechanics is a fundamental theory in physics that provides a description of the "
+            "physical properties of nature at the scale of atoms and subatomic particles. It is the "
+            "foundation of all quantum physics including quantum chemistry, quantum field theory, "
+            "quantum technology, and quantum information science. Classical physics cannot explain it."
+        )
+        resp = client.post(
+            "/api/v1/summaries/generate",
+            data={
+                "raw_text": sample_text,
+                "length": "short",
+                "difficulty": "beginner",
+                "focus_areas": '["key_definitions"]',
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["difficulty"] == "beginner"
+        assert data["focus_areas"] == ["key_definitions"]
+        assert len(data["definitions"]) == 1
+        assert data["definitions"][0]["term"] == "Wavefunction"
+        # Deterministically filtered: formulas, exam_points, simple_explanation, step_by_step MUST be empty/null
+        assert data["formulas"] == []
+        assert data["exam_points"] == []
+        assert data["simple_explanation"] is None
+        assert data["step_by_step"] == []
+    finally:
+        summarizer_service._client = orig_client
+

@@ -40,7 +40,7 @@ class UploadFileInfo {
   }
 
   static const int maxFileSizeBytes = 50 * 1024 * 1024; // 50MB
-  static const List<String> allowedExtensions = ['pdf', 'docx', 'txt'];
+  static const List<String> allowedExtensions = ['pdf', 'pptx', 'docx', 'txt'];
 
   UploadFileInfo copyWith({
     String? name,

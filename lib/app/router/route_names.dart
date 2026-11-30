@@ -29,6 +29,7 @@ class RouteNames {
   static const String documentDetails = 'document-details';
   static const String documentPreview = 'document-preview';
   static const String summaryOptions = 'summary-options';
+  static const String summaryHistory = 'summary-history';
   static const String generatedSummary = 'generated-summary';
   static const String keyConcepts = 'key-concepts';
   static const String mcqGenerator = 'mcq-generator';

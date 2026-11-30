@@ -47,9 +47,42 @@ class ActionItemsNotifier extends StateNotifier<ActionItemsState> {
     required String summaryId,
     required String content,
     String? documentTitle,
+    List<String>? keyPoints,
   }) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
+      if (keyPoints != null && keyPoints.isNotEmpty) {
+        final items = keyPoints.asMap().entries.map((e) {
+          final idx = e.key + 1;
+          final point =
+              e.value.replaceAll(RegExp(r'^[•\-\*\#\d\.\s]+'), '').trim();
+          final priority = idx == 1
+              ? ActionItemPriority.high
+              : (idx <= 3
+                  ? ActionItemPriority.medium
+                  : ActionItemPriority.low);
+          return ActionItem(
+            id: 'act-${DateTime.now().millisecondsSinceEpoch}-$idx',
+            summaryId: summaryId,
+            title: point.length > 60 ? '${point.substring(0, 57)}...' : point,
+            description: 'Actionable takeaway: "$point"',
+            priority: priority,
+            deadline: null,
+            status: ActionItemStatus.proposed,
+            isSelected: true,
+            sourceReference: ActionItemSourceReference(
+              section: documentTitle != null
+                  ? 'From $documentTitle'
+                  : 'Key Point #$idx',
+              excerpt:
+                  point.length > 80 ? '${point.substring(0, 77)}...' : point,
+            ),
+          );
+        }).toList();
+        state = state.copyWith(isLoading: false, items: items);
+        return;
+      }
+
       final repo = _ref.read(actionItemsRepositoryProvider);
       final items = await repo.extractActionItems(
         summaryId: summaryId,

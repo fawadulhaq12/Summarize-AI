@@ -267,8 +267,8 @@ class DocumentProcessingScreen extends ConsumerWidget {
                         icon: Icons.auto_awesome_rounded,
                         onPressed: () {
                           context.pushReplacementNamed(
-                            RouteNames.summaryOptions,
-                            pathParameters: {'id': documentId},
+                            RouteNames.summarize,
+                            extra: {'documentId': documentId},
                           );
                         },
                       ),
