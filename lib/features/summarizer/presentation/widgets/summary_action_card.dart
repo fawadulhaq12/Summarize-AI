@@ -25,21 +25,32 @@ class SummaryActionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surfaceColor = isDark ? AppColors.darkSurface : AppColors.surface;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
+    final textPrimary = isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
+    final textSecondary =
+        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final badgeFg = isDark ? AppColors.darkPrimaryDark : AppColors.primaryDark;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
+    final chevronBg = isDark ? AppColors.darkSurfaceSubtle : AppColors.background;
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Container(
+          constraints: const BoxConstraints(minHeight: 74),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md,
             vertical: 14,
           ),
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: surfaceColor,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-            boxShadow: AppSpacing.subtleShadow,
+            border: Border.all(color: borderColor),
+            boxShadow: isDark ? null : AppSpacing.subtleShadow,
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -61,67 +72,63 @@ class SummaryActionCard extends StatelessWidget {
                   children: [
                     Wrap(
                       crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 6,
+                      spacing: 8,
                       runSpacing: 4,
                       children: [
                         Text(
                           title,
+                          textAlign: TextAlign.start,
                           style: AppTypography.titleSmall.copyWith(
                             fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                            color: AppColors.textPrimary,
+                            fontSize: 14.5,
+                            color: textPrimary,
                           ),
                         ),
-                        if (badge != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryLight,
-                              borderRadius: AppSpacing.roundedFull,
-                              border: Border.all(
-                                color: AppColors.primary.withValues(alpha: 0.25),
-                                width: 0.8,
-                              ),
-                            ),
-                            child: Text(
-                              badge!,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primaryDark,
-                                letterSpacing: 0.2,
-                              ),
+                        if (badge != null) ...[
+                          Text(
+                            '·',
+                            style: AppTypography.labelSmall.copyWith(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: textSecondary,
                             ),
                           ),
+                          Text(
+                            badge!,
+                            style: AppTypography.labelSmall.copyWith(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: badgeFg,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
                       subtitle,
+                      textAlign: TextAlign.start,
                       style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                        color: textSecondary,
                         fontSize: 12.5,
-                        height: 1.35,
+                        height: 1.4,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.sm),
               Container(
                 width: 28,
                 height: 28,
                 decoration: BoxDecoration(
-                  color: AppColors.background,
+                  color: chevronBg,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.arrow_forward_ios_rounded,
                   size: 13,
-                  color: AppColors.primary,
+                  color: primaryAccent,
                 ),
               ),
             ],

@@ -7,6 +7,7 @@ import 'app_back_button.dart';
 /// Renders with zero background, zero shadow, zero surface tint, a centered title, and a back arrow on the left.
 class AppTransparentAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
+  final Widget? titleWidget;
   final VoidCallback? onBackPressed;
   final String fallbackRouteName;
   final Map<String, String>? fallbackPathParameters;
@@ -15,12 +16,16 @@ class AppTransparentAppBar extends StatelessWidget implements PreferredSizeWidge
   final TextStyle? titleTextStyle;
   final Widget? leading;
   final bool showBackButton;
+  final bool centerTitle;
+  final double? titleSpacing;
+  final double? leadingWidth;
   final Widget? trailing;
   final List<Widget>? actions;
 
   const AppTransparentAppBar({
     super.key,
     required this.title,
+    this.titleWidget,
     this.onBackPressed,
     this.fallbackRouteName = RouteNames.home,
     this.fallbackPathParameters,
@@ -29,6 +34,9 @@ class AppTransparentAppBar extends StatelessWidget implements PreferredSizeWidge
     this.titleTextStyle,
     this.leading,
     this.showBackButton = true,
+    this.centerTitle = true,
+    this.titleSpacing,
+    this.leadingWidth,
     this.trailing,
     this.actions,
   });
@@ -45,7 +53,9 @@ class AppTransparentAppBar extends StatelessWidget implements PreferredSizeWidge
       shadowColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-      centerTitle: true,
+      centerTitle: centerTitle,
+      titleSpacing: titleSpacing,
+      leadingWidth: leadingWidth,
       automaticallyImplyLeading: false,
       leading: leading ??
           (showBackButton
@@ -56,19 +66,18 @@ class AppTransparentAppBar extends StatelessWidget implements PreferredSizeWidge
                   fallbackPathParameters: fallbackPathParameters,
                 )
               : null),
-      title: Text(
-        title,
-        textAlign: TextAlign.center,
-        style: titleTextStyle ??
-            AppTypography.titleLarge.copyWith(
-              fontWeight: FontWeight.w700,
-              color: titleColor ?? Theme.of(context).colorScheme.onSurface,
-              letterSpacing: -0.2,
-            ),
-      ),
-      actions: trailing != null
-          ? [trailing!]
-          : actions,
+      title: titleWidget ??
+          Text(
+            title,
+            textAlign: centerTitle ? TextAlign.center : TextAlign.start,
+            style: titleTextStyle ??
+                AppTypography.titleLarge.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: titleColor ?? Theme.of(context).colorScheme.onSurface,
+                  letterSpacing: -0.2,
+                ),
+          ),
+      actions: trailing != null ? [trailing!] : actions,
     );
   }
 }

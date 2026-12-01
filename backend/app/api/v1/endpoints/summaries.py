@@ -157,10 +157,10 @@ def toggle_save_summary(
 ):
     """Toggle is_saved status for a summary."""
     user_id = str(current_user.get("id") or current_user.get("sub") or "")
-    saved = summary_storage_service.toggle_save_summary(user_id, summary_id)
-    if saved is None:
+    updated = summary_storage_service.toggle_saved(user_id, summary_id)
+    if updated is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Summary not found.",
         )
-    return {"id": summary_id, "is_saved": saved}
+    return {"id": updated.id, "is_saved": updated.is_saved}

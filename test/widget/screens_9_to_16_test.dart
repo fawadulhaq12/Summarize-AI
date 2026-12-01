@@ -213,7 +213,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Generated Summary'), findsOneWidget);
-        expect(find.text('Executive Synthesis'), findsOneWidget);
+        expect(find.text('Executive Overview'), findsOneWidget);
         expect(find.textContaining('statistical learning'), findsOneWidget);
         expect(find.text('Core Takeaways & Findings'), findsOneWidget);
         expect(find.text('Document Source References'), findsOneWidget);

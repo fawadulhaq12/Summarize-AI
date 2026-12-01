@@ -1,9 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/services/summary_export_service.dart';
 import '../../../../shared/providers/core_providers.dart';
 import '../../data/repositories/summarizer_repository_impl.dart';
 import '../../domain/models/summary_model.dart';
 import '../../domain/models/summary_source.dart';
 import '../../domain/repositories/summarizer_repository.dart';
+
+final summaryExportServiceProvider = Provider<SummaryExportService>((ref) {
+  return const SummaryExportService();
+});
 
 final summarizerRepositoryProvider = Provider<CurriculumOrSummarizerRepo>((
   ref,
@@ -38,7 +43,7 @@ class SummarySourceRegistryNotifier
 }
 
 final selectedSummaryTypeProvider = StateProvider<SummaryType>(
-  (ref) => SummaryType.simpleExplanation,
+  (ref) => SummaryType.detailedSummary,
 );
 
 final selectedSummaryLengthProvider = StateProvider<SummaryLength>(
@@ -64,22 +69,26 @@ final autoGenerateFlashcardsNotificationProvider = StateProvider<bool>(
 
 class SummaryGenerationState {
   final bool isLoading;
+  final bool isSaving;
   final SummaryModel? summary;
   final String? error;
 
   const SummaryGenerationState({
     this.isLoading = false,
+    this.isSaving = false,
     this.summary,
     this.error,
   });
 
   SummaryGenerationState copyWith({
     bool? isLoading,
+    bool? isSaving,
     SummaryModel? summary,
     String? error,
   }) {
     return SummaryGenerationState(
       isLoading: isLoading ?? this.isLoading,
+      isSaving: isSaving ?? this.isSaving,
       summary: summary ?? this.summary,
       error: error,
     );
@@ -110,6 +119,7 @@ class SummaryGenerationNotifier extends StateNotifier<SummaryGenerationState> {
     List<String>? focusOptions,
     String? focus,
   }) async {
+    if (state.isLoading) return null;
     state = state.copyWith(isLoading: true, error: null);
 
     try {
@@ -142,16 +152,38 @@ class SummaryGenerationNotifier extends StateNotifier<SummaryGenerationState> {
     }
   }
 
-  Future<void> toggleSave() async {
-    final current = state.summary;
-    if (current == null) return;
+  /// Toggles saved status in the repository/backend and returns the new `isSaved` state.
+  /// Throws on failure so callers can surface feedback without resetting the summary view.
+  Future<bool> toggleSave({SummaryModel? fallbackSummary}) async {
+    final current = state.summary ?? fallbackSummary;
+    if (current == null) {
+      throw Exception('No summary available to save.');
+    }
+    if (state.isSaving) {
+      return current.isSaved;
+    }
 
-    final repo = _ref.read(summarizerRepositoryProvider);
-    await repo.toggleSaveSummary(current.id);
-    state = state.copyWith(
-      summary: current.copyWith(isSaved: !current.isSaved),
-    );
-    _ref.invalidate(recentSummariesProvider);
+    state = state.copyWith(isSaving: true, summary: current, error: state.error);
+    try {
+      final repo = _ref.read(summarizerRepositoryProvider);
+      final newSaved = await repo.toggleSaveSummary(current.id);
+      state = state.copyWith(
+        isSaving: false,
+        summary: current.copyWith(isSaved: newSaved),
+        error: state.error,
+      );
+      _ref.invalidate(recentSummariesProvider);
+      if (current.documentId.isNotEmpty) {
+        _ref.invalidate(documentSummaryProvider(current.documentId));
+      }
+      if (current.id.isNotEmpty) {
+        _ref.invalidate(documentSummaryProvider(current.id));
+      }
+      return newSaved;
+    } catch (e) {
+      state = state.copyWith(isSaving: false, summary: current, error: state.error);
+      rethrow;
+    }
   }
 }
 

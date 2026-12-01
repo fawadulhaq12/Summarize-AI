@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
 import 'package:summarizeai/features/dashboard/presentation/widgets/recent_summaries_section.dart';
+import 'package:summarizeai/features/summarizer/data/repositories/mock_summarizer_repository.dart';
 import 'package:summarizeai/features/summarizer/domain/models/summary_model.dart';
 import 'package:summarizeai/features/summarizer/presentation/providers/summary_provider.dart';
 import 'package:summarizeai/features/summarizer/presentation/screens/generated_summary_screen.dart';
@@ -217,6 +218,151 @@ void main() {
         expect(find.text('Key Definitions'), findsOneWidget);
         // And definitely NOT hardcoded "Simple Explanation (Plain English)"
         expect(find.text('Simple Explanation (Plain English)'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'GeneratedSummaryScreen displays neutral "Executive Overview" and does NOT label summary as Simple Explanation',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final summary = SummaryModel(
+          id: 'sum-neutral-heading',
+          documentId: 'doc-4',
+          documentTitle: 'Cellular Respiration.pdf',
+          summaryType: SummaryType.detailedSummary,
+          summaryLength: SummaryLength.medium,
+          content: 'Cellular respiration is the set of metabolic reactions that convert biochemical energy into ATP.',
+          keyPoints: const ['Glycolysis produces 2 ATP net.', 'Oxidative phosphorylation produces 32-34 ATP.'],
+          definitions: const [
+            DefinitionItem(term: 'Glycolysis', definition: 'The breakdown of glucose by enzymes.'),
+          ],
+          focusAreas: const ['key_definitions'],
+          sourceReferences: const ['Page 12'],
+          createdAt: DateTime.now(),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              summaryGenerationNotifierProvider.overrideWith(
+                (ref) => SummaryGenerationNotifier(ref)..setSummary(summary),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const GeneratedSummaryScreen(documentId: 'doc-4'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Overview card title MUST be "Executive Overview"
+        expect(find.text('Executive Overview'), findsOneWidget);
+
+        // 2. Overview card title MUST NOT say "Simple Explanation (Plain English)"
+        expect(find.text('Simple Explanation (Plain English)'), findsNothing);
+
+        // 3. Clean lightweight metadata should display source, length, reading time, and difficulty
+        expect(find.text('PDF'), findsOneWidget);
+        expect(find.text('Medium'), findsOneWidget);
+        expect(find.text('Intermediate'), findsOneWidget);
+        expect(find.textContaining('min read'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'GeneratedSummaryScreen displays honest non-applicable note when formulas_math is selected but empty',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final summary = SummaryModel(
+          id: 'sum-no-formulas',
+          documentId: 'doc-5',
+          documentTitle: 'Literature & Poetry.pdf',
+          summaryType: SummaryType.detailedSummary,
+          summaryLength: SummaryLength.short,
+          content: 'Analysis of Romantic period poetry and emotional expression.',
+          keyPoints: const ['Romanticism emphasized emotion and nature over rationalism.'],
+          formulas: const [], // No formulas in this literature text!
+          focusAreas: const ['formulas_math'], // User explicitly selected formulas_math
+          sourceReferences: const ['Page 1'],
+          createdAt: DateTime.now(),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              summaryGenerationNotifierProvider.overrideWith(
+                (ref) => SummaryGenerationNotifier(ref)..setSummary(summary),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const GeneratedSummaryScreen(documentId: 'doc-5'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Honest contextual message MUST be displayed
+        expect(
+          find.text('No mathematical formulas or quantitative relationships found in the provided source material.'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    test(
+      'MockSummarizerRepository generates genuinely distinct lengths satisfying Short < Medium < Detailed',
+      () async {
+        final repo = MockSummarizerRepository();
+        final testText =
+            'Cellular biology examines the fundamental units of biological life. '
+            'Organisms depend on continuous energy transduction to maintain enzymatic activity, '
+            'metabolic homeostasis, and reproductive fidelity across varying ecological conditions.';
+
+        final shortSummary = await repo.generateSummary(
+          documentId: 'doc-len-s',
+          documentTitle: 'Cellular Biology.pdf',
+          type: SummaryType.detailedSummary,
+          length: SummaryLength.short,
+          rawText: testText,
+        );
+
+        final mediumSummary = await repo.generateSummary(
+          documentId: 'doc-len-m',
+          documentTitle: 'Cellular Biology.pdf',
+          type: SummaryType.detailedSummary,
+          length: SummaryLength.medium,
+          rawText: testText,
+        );
+
+        final detailedSummary = await repo.generateSummary(
+          documentId: 'doc-len-d',
+          documentTitle: 'Cellular Biology.pdf',
+          type: SummaryType.detailedSummary,
+          length: SummaryLength.long,
+          rawText: testText,
+        );
+
+        // Word counts must strictly satisfy: Short < Medium < Detailed
+        expect(shortSummary.wordCount! < mediumSummary.wordCount!, isTrue);
+        expect(mediumSummary.wordCount! < detailedSummary.wordCount!, isTrue);
+
+        // Key points count must strictly satisfy: Short < Medium < Detailed
+        expect(shortSummary.keyPoints.length < mediumSummary.keyPoints.length, isTrue);
+        expect(mediumSummary.keyPoints.length < detailedSummary.keyPoints.length, isTrue);
+
+        // Core summary content must be different
+        expect(shortSummary.content != mediumSummary.content, isTrue);
+        expect(mediumSummary.content != detailedSummary.content, isTrue);
       },
     );
   });

@@ -138,13 +138,27 @@ CREATE TABLE IF NOT EXISTS public.summaries (
   title TEXT NOT NULL,
   source_type TEXT DEFAULT 'document',
   length_mode TEXT DEFAULT 'medium',
+  difficulty TEXT DEFAULT 'intermediate',
   overview TEXT NOT NULL,
   key_points JSONB DEFAULT '[]'::jsonb,
   definitions JSONB DEFAULT '[]'::jsonb,
+  formulas JSONB DEFAULT '[]'::jsonb,
+  exam_points JSONB DEFAULT '[]'::jsonb,
+  simple_explanation TEXT,
+  step_by_step JSONB DEFAULT '[]'::jsonb,
+  focus_areas JSONB DEFAULT '[]'::jsonb,
   word_count INT DEFAULT 0,
   is_saved BOOLEAN DEFAULT false,
   created_at TIMESTAMPTZ DEFAULT timezone('utc'::TEXT, now()) NOT NULL
 );
+
+-- Backward-compatible non-destructive column additions for existing tables
+ALTER TABLE public.summaries ADD COLUMN IF NOT EXISTS difficulty TEXT DEFAULT 'intermediate';
+ALTER TABLE public.summaries ADD COLUMN IF NOT EXISTS formulas JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.summaries ADD COLUMN IF NOT EXISTS exam_points JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.summaries ADD COLUMN IF NOT EXISTS simple_explanation TEXT;
+ALTER TABLE public.summaries ADD COLUMN IF NOT EXISTS step_by_step JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.summaries ADD COLUMN IF NOT EXISTS focus_areas JSONB DEFAULT '[]'::jsonb;
 
 -- Grant privileges on documents and summaries
 GRANT ALL ON TABLE public.documents TO postgres, anon, authenticated, service_role;

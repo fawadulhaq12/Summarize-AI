@@ -268,7 +268,7 @@ def test_generate_summary_gemini_failure_raises_502_or_503():
     assert "temporarily busy or unavailable" in exc_info.value.detail or "AI summarization service" in exc_info.value.detail
 
 
-def test_get_summaries_list_and_details_and_delete():
+def test_get_summaries_list_and_details_toggle_save_and_delete():
     # 1. Fetch summaries list
     list_resp = client.get("/api/v1/summaries")
     assert list_resp.status_code == 200
@@ -277,18 +277,33 @@ def test_get_summaries_list_and_details_and_delete():
     assert len(items) > 0
 
     first_id = items[0]["id"]
+    initial_saved = bool(items[0]["is_saved"])
 
     # 2. Fetch single summary
     detail_resp = client.get(f"/api/v1/summaries/{first_id}")
     assert detail_resp.status_code == 200
     assert detail_resp.json()["id"] == first_id
 
-    # 3. Delete summary
+    # 3. Toggle save on -> verify persisted on re-fetch -> toggle save off
+    save_resp = client.post(f"/api/v1/summaries/{first_id}/toggle-save")
+    assert save_resp.status_code == 200
+    assert save_resp.json()["id"] == first_id
+    assert save_resp.json()["is_saved"] is (not initial_saved)
+
+    refetch_resp = client.get(f"/api/v1/summaries/{first_id}")
+    assert refetch_resp.status_code == 200
+    assert refetch_resp.json()["is_saved"] is (not initial_saved)
+
+    unsave_resp = client.post(f"/api/v1/summaries/{first_id}/toggle-save")
+    assert unsave_resp.status_code == 200
+    assert unsave_resp.json()["is_saved"] is initial_saved
+
+    # 4. Delete summary
     del_resp = client.delete(f"/api/v1/summaries/{first_id}")
     assert del_resp.status_code == 200
     assert del_resp.json()["id"] == first_id
 
-    # 4. Fetch deleted returns 404
+    # 5. Fetch deleted returns 404
     not_found_resp = client.get(f"/api/v1/summaries/{first_id}")
     assert not_found_resp.status_code == 404
 
@@ -399,4 +414,123 @@ def test_generate_summary_endpoint_with_focus_areas_and_difficulty():
         assert data["step_by_step"] == []
     finally:
         summarizer_service._client = orig_client
+
+
+def test_adaptive_length_guidelines():
+    # 1. Very short source (< 150 words)
+    short_src = "A brief lecture note on cellular metabolism and glucose breakdown."
+    spec_short_s = summarizer_service.get_adaptive_length_spec(short_src, "short")
+    spec_short_m = summarizer_service.get_adaptive_length_spec(short_src, "medium")
+    spec_short_l = summarizer_service.get_adaptive_length_spec(short_src, "lengthy")
+
+    assert spec_short_s["min_core_words"] < spec_short_m["min_core_words"] < spec_short_l["min_core_words"]
+    assert spec_short_s["min_kps"] <= spec_short_m["min_kps"] <= spec_short_l["min_kps"]
+
+    # 2. Rich lecture document (> 600 words)
+    rich_src = "word " * 750
+    spec_rich_s = summarizer_service.get_adaptive_length_spec(rich_src, "short")
+    spec_rich_m = summarizer_service.get_adaptive_length_spec(rich_src, "medium")
+    spec_rich_l = summarizer_service.get_adaptive_length_spec(rich_src, "lengthy")
+
+    assert spec_rich_s["min_core_words"] >= 80
+    assert spec_rich_s["max_core_words"] <= 220
+    assert spec_rich_m["min_core_words"] >= 180
+    assert spec_rich_m["max_core_words"] <= 550
+    assert spec_rich_l["min_core_words"] >= 450
+    assert spec_rich_l["max_core_words"] <= 1200
+
+    # Guarantee Short < Medium < Detailed
+    assert spec_rich_s["min_core_words"] < spec_rich_m["min_core_words"] < spec_rich_l["min_core_words"]
+    assert spec_rich_s["min_kps"] < spec_rich_m["min_kps"] < spec_rich_l["min_kps"]
+
+
+def test_token_budget_calculation():
+    budget_short = summarizer_service.get_token_budget("short", 0)
+    budget_med = summarizer_service.get_token_budget("medium", 0)
+    budget_len = summarizer_service.get_token_budget("lengthy", 0)
+
+    assert budget_short < budget_med < budget_len
+    # Token budget increases when focus areas are selected
+    budget_len_with_focus = summarizer_service.get_token_budget("lengthy", 5)
+    assert budget_len_with_focus > budget_len
+
+
+def test_output_validation():
+    from app.schemas.summary import SummarySchema
+
+    # Valid short summary on 700-word document (~100-160 words core)
+    valid_short = SummarySchema(
+        title="Valid Short",
+        overview=(
+            "This lecture provides an essential conceptual synthesis of cellular energy transduction, focusing on "
+            "glycolysis and oxidative phosphorylation. Biological organisms depend on ATP as a universal energy currency, "
+            "driving enzymatic processes and cellular survival across aerobic and anaerobic conditions."
+        ),
+        key_points=[
+            "Glycolysis serves as the initial anaerobic pathway converting glucose into pyruvate and net ATP.",
+            "Mitochondria facilitate high-yield oxidative phosphorylation via the electron transport chain.",
+            "Membrane potential gradients drive ATP synthase mechanics to produce cellular energy.",
+            "Feedback inhibition by high ATP concentrations regulates metabolic flux through phosphofructokinase.",
+        ],
+        definitions=[],
+        formulas=[],
+        exam_points=[],
+        simple_explanation=None,
+        step_by_step=[],
+        focus_areas=[],
+    )
+    is_valid, msg = summarizer_service.validate_summary_output(valid_short, "short", 700)
+    assert is_valid is True
+    assert msg == ""
+
+    # Invalid lengthy summary (only 1 key point, 20 words)
+    invalid_lengthy = SummarySchema(
+        title="Invalid Lengthy",
+        overview="Too short overview.",
+        key_points=["Only one point."],
+        definitions=[],
+        formulas=[],
+        exam_points=[],
+        simple_explanation=None,
+        step_by_step=[],
+        focus_areas=[],
+    )
+    is_valid_len, msg_len = summarizer_service.validate_summary_output(invalid_lengthy, "lengthy", 700)
+    assert is_valid_len is False
+    assert "Too few key points" in msg_len
+
+
+def test_all_five_focus_areas_simultaneously():
+    from app.schemas.summary import DefinitionItem, FormulaItem, SummarySchema
+
+    full_output = SummarySchema(
+        title="Comprehensive Biochemistry",
+        overview="Biochemistry bridges biology and chemistry.",
+        key_points=["Key point 1", "Key point 2"],
+        definitions=[
+            DefinitionItem(term="Enzyme", definition="Biological catalyst."),
+            DefinitionItem(term="enzyme", definition="Duplicate term that should be deduplicated."),
+        ],
+        formulas=[
+            FormulaItem(formula="v = (Vmax * [S]) / (Km + [S])", explanation="Michaelis-Menten equation"),
+            FormulaItem(formula="v = (Vmax * [S]) / (Km + [S])", explanation="Duplicate formula"),
+        ],
+        exam_points=["High yield comparison between competitive and noncompetitive inhibition"],
+        simple_explanation="Think of an enzyme like a key opening a specific lock.",
+        step_by_step=["Step 1: Substrate binds active site", "Step 2: Transition state formed", "Step 3: Products released"],
+        focus_areas=[],
+    )
+
+    all_keys = ["key_definitions", "formulas_math", "exam_high_yield", "simple_explanation", "step_by_step"]
+    filtered = summarizer_service.enforce_focus_post_filter(full_output, all_keys)
+
+    # All 5 populated
+    assert len(filtered.definitions) == 1  # Deduplicated case-insensitively
+    assert filtered.definitions[0].term == "Enzyme"
+    assert len(filtered.formulas) == 1  # Deduplicated
+    assert len(filtered.exam_points) == 1
+    assert filtered.simple_explanation == "Think of an enzyme like a key opening a specific lock."
+    assert len(filtered.step_by_step) == 3
+    assert set(filtered.focus_areas) == set(all_keys)
+
 

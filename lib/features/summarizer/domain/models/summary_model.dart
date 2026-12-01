@@ -348,9 +348,9 @@ class SummaryModel {
   factory SummaryModel.fromJson(Map<String, dynamic> json) {
     SummaryLength parsedLength;
     final lengthStr = (json['length_mode'] ?? json['length'] ?? '').toString().toLowerCase();
-    if (lengthStr == 'short') {
+    if (lengthStr == 'short' || lengthStr == 'brief' || lengthStr == 'quick') {
       parsedLength = SummaryLength.short;
-    } else if (lengthStr == 'lengthy' || lengthStr == 'long') {
+    } else if (lengthStr == 'lengthy' || lengthStr == 'long' || lengthStr == 'detailed' || lengthStr == 'in-depth' || lengthStr == 'comprehensive') {
       parsedLength = SummaryLength.long;
     } else {
       parsedLength = SummaryLength.medium;

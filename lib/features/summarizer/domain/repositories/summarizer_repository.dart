@@ -24,7 +24,7 @@ abstract class SummarizerRepository {
 
   Future<void> saveSummary(SummaryModel summary);
 
-  Future<void> toggleSaveSummary(String summaryId);
+  Future<bool> toggleSaveSummary(String summaryId);
 
   Future<void> deleteSummary(String summaryId);
 }

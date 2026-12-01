@@ -109,8 +109,33 @@ class SummaryStorageService:
                     logger.debug(f"Document Supabase insert error: {doc_err}")
 
                 # Insert summary
+                full_summary_payload = {
+                    "id": summary_id,
+                    "document_id": doc_id,
+                    "user_id": user_id,
+                    "title": summary_data.title or title,
+                    "source_type": source_type,
+                    "length_mode": length_mode,
+                    "difficulty": difficulty,
+                    "overview": summary_data.overview,
+                    "key_points": summary_data.key_points,
+                    "definitions": definitions_dicts,
+                    "formulas": formulas_dicts,
+                    "exam_points": summary_data.exam_points,
+                    "simple_explanation": summary_data.simple_explanation,
+                    "step_by_step": summary_data.step_by_step,
+                    "focus_areas": summary_data.focus_areas,
+                    "word_count": len(summary_data.overview.split()),
+                    "is_saved": False,
+                    "created_at": now.isoformat(),
+                }
+                summary_persisted = False
                 try:
-                    admin_client.table("summaries").insert({
+                    admin_client.table("summaries").insert(full_summary_payload).execute()
+                    summary_persisted = True
+                except Exception as col_err:
+                    logger.debug(f"Full summary Supabase insert error (falling back to base columns): {col_err}")
+                    base_summary_payload = {
                         "id": summary_id,
                         "document_id": doc_id,
                         "user_id": user_id,
@@ -123,9 +148,13 @@ class SummaryStorageService:
                         "word_count": len(summary_data.overview.split()),
                         "is_saved": False,
                         "created_at": now.isoformat(),
-                    }).execute()
-                except Exception as sum_err:
-                    logger.debug(f"Summary Supabase insert error: {sum_err}")
+                    }
+                    try:
+                        admin_client.table("summaries").insert(base_summary_payload).execute()
+                        summary_persisted = True
+                    except Exception as sum_err:
+                        logger.debug(f"Summary Supabase insert error: {sum_err}")
+                summary_record["supabase_persisted"] = summary_persisted
             except Exception as exc:
                 logger.debug(f"Remote Supabase persistence error: {exc}")
 
@@ -161,26 +190,50 @@ class SummaryStorageService:
                 resp = admin_client.table("summaries").select("*").eq("user_id", user_id).order("created_at", desc=True).execute()
                 if resp.data and len(resp.data) > 0:
                     for row in resp.data:
+                        sum_id = row["id"]
+                        cached_item = _mock_summaries.get(sum_id, {})
+
+                        defs_raw = row.get("definitions") or cached_item.get("definitions") or []
                         defs = [
                             DefinitionItem.model_validate(d) if isinstance(d, dict) else DefinitionItem(term=str(d), definition="")
-                            for d in (row.get("definitions") or [])
+                            for d in defs_raw
                         ]
+
+                        forms_raw = row.get("formulas") or cached_item.get("formulas") or []
+                        forms = [
+                            FormulaItem.model_validate(f) if isinstance(f, dict) else FormulaItem(formula=str(f), explanation="")
+                            for f in forms_raw
+                        ]
+
+                        exam_raw = row.get("exam_points") or cached_item.get("exam_points") or []
+                        exam_points = [str(x) for x in exam_raw]
+
+                        simple_exp = row.get("simple_explanation") or cached_item.get("simple_explanation")
+
+                        step_raw = row.get("step_by_step") or cached_item.get("step_by_step") or []
+                        step_by_step = [str(x) for x in step_raw]
+
+                        focus_raw = row.get("focus_areas") or cached_item.get("focus_areas") or []
+                        focus_areas = [str(x) for x in focus_raw]
+
+                        diff = row.get("difficulty") or cached_item.get("difficulty") or "intermediate"
+
                         results.append(
                             SummaryResponse(
-                                id=row["id"],
+                                id=sum_id,
                                 document_id=row.get("document_id"),
                                 title=row.get("title") or "Study Summary",
                                 source_type=row.get("source_type") or "document",
                                 length_mode=row.get("length_mode") or "medium",
-                                difficulty=row.get("difficulty") or "intermediate",
+                                difficulty=diff,
                                 overview=row.get("overview") or "",
                                 key_points=row.get("key_points") or [],
                                 definitions=defs,
-                                formulas=[],
-                                exam_points=[],
-                                simple_explanation=None,
-                                step_by_step=[],
-                                focus_areas=[],
+                                formulas=forms,
+                                exam_points=exam_points,
+                                simple_explanation=simple_exp,
+                                step_by_step=step_by_step,
+                                focus_areas=focus_areas,
                                 word_count=row.get("word_count") or 0,
                                 created_at=datetime.fromisoformat(row["created_at"]) if isinstance(row["created_at"], str) else row["created_at"],
                                 is_saved=bool(row.get("is_saved", False)),
@@ -237,24 +290,58 @@ class SummaryStorageService:
 
     @classmethod
     def toggle_saved(cls, user_id: str, summary_id: str) -> Optional[SummaryResponse]:
-        """Toggles the is_saved status of a summary."""
-        # 1. Update in-memory
-        if summary_id in _mock_summaries:
-            current = _mock_summaries[summary_id].get("is_saved", False)
-            _mock_summaries[summary_id]["is_saved"] = not current
+        """Toggles the is_saved status of a summary and persists the updated state."""
+        resolved_id: Optional[str] = None
+        new_saved_state: Optional[bool] = None
 
-        # 2. Update remote
+        # 1. Update remote Supabase if configured
         if is_supabase_configured():
             try:
                 admin_client = get_supabase_admin_client()
-                resp = admin_client.table("summaries").select("is_saved").eq("id", summary_id).execute()
+                resp = (
+                    admin_client.table("summaries")
+                    .select("id, is_saved")
+                    .eq("id", summary_id)
+                    .eq("user_id", user_id)
+                    .execute()
+                )
+                if not resp.data:
+                    resp = (
+                        admin_client.table("summaries")
+                        .select("id, is_saved")
+                        .eq("document_id", summary_id)
+                        .eq("user_id", user_id)
+                        .execute()
+                    )
                 if resp.data and len(resp.data) > 0:
-                    current = resp.data[0].get("is_saved", False)
-                    admin_client.table("summaries").update({"is_saved": not current}).eq("id", summary_id).execute()
+                    resolved_id = str(resp.data[0]["id"])
+                    current = bool(resp.data[0].get("is_saved", False))
+                    new_saved_state = not current
+                    admin_client.table("summaries").update(
+                        {"is_saved": new_saved_state}
+                    ).eq("id", resolved_id).eq("user_id", user_id).execute()
             except Exception as e:
-                logger.debug(f"Error toggling saved state in Supabase: {e}")
+                cached = _mock_summaries.get(summary_id)
+                if cached is None or cached.get("supabase_persisted", False):
+                    logger.error(f"Error toggling saved state in Supabase: {e}")
+                    raise
+                logger.debug(f"Supabase toggle_saved fallback to in-memory cache: {e}")
 
-        return cls.get_summary_by_id(user_id, summary_id)
+        # 2. Update in-memory cache so fallback & remote stay synchronized
+        for key, item in _mock_summaries.items():
+            if item.get("user_id") != user_id:
+                continue
+            if key == summary_id or item.get("document_id") == summary_id or (resolved_id and key == resolved_id):
+                if new_saved_state is None:
+                    new_saved_state = not bool(item.get("is_saved", False))
+                item["is_saved"] = new_saved_state
+                resolved_id = resolved_id or key
+                break
+
+        if resolved_id is None:
+            return None
+
+        return cls.get_summary_by_id(user_id, resolved_id)
 
     @classmethod
     def delete_summary(cls, user_id: str, summary_id: str) -> bool:

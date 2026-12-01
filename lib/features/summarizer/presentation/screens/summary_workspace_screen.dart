@@ -239,7 +239,11 @@ class _SummaryWorkspaceScreenState
     // Collect selected focus areas & options
     final selectedLength = ref.read(selectedSummaryLengthProvider);
     final selectedDifficulty = ref.read(selectedStudyDifficultyProvider);
-    final selectedType = ref.read(selectedSummaryTypeProvider);
+    final SummaryType effectiveType = selectedLength == SummaryLength.short
+        ? SummaryType.shortSummary
+        : selectedLength == SummaryLength.long
+            ? SummaryType.detailedSummary
+            : SummaryType.studyNotes;
     final extractConcepts = ref.read(extractKeyConceptsProvider);
     final extractFormulas = ref.read(extractFormulasProvider);
     final extractExamPoints = ref.read(extractExamPointsProvider);
@@ -264,7 +268,7 @@ class _SummaryWorkspaceScreenState
         .generate(
           documentId: source.id,
           documentTitle: source.title,
-          type: selectedType,
+          type: effectiveType,
           length: selectedLength,
           difficulty: selectedDifficulty,
           sourceType: source.type,
@@ -272,7 +276,7 @@ class _SummaryWorkspaceScreenState
           fileBytes: fileBytes,
           fileName: fileName,
           webUrl: webUrl,
-          focusOptions: focusList.isNotEmpty ? focusList : null,
+          focusOptions: focusList,
         );
 
     if (mounted) {

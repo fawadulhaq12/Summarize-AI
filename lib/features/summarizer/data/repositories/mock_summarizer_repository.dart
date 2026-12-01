@@ -399,52 +399,140 @@ class MockSummarizerRepository implements SummarizerRepository {
       }
     }
 
-    // Adjust length
-    if (length == SummaryLength.short) {
-      final sentences = content.split('. ');
-      if (sentences.length > 2) {
-        content = '${sentences.take(2).join('. ')}.';
-      }
+    // 1. Generate genuinely distinct Core Summary based on requested SummaryLength
+    final subject = hasRawText
+        ? (rawText.trim().length > 60 ? '${rawText.trim().substring(0, 60)}...' : rawText.trim())
+        : documentTitle;
+
+    switch (length) {
+      case SummaryLength.short:
+        content =
+            'This concise study synthesis captures the primary findings and core thesis of "$subject". '
+            'The material establishes essential foundational principles, identifying critical mechanisms and direct outcomes '
+            'necessary for rapid pre-lecture preparation and efficient revision under ${difficulty.label.toLowerCase()} study parameters.';
+        keyPoints = [
+          'Primary conceptual foundation and core thesis established in the source material.',
+          'Essential operational mechanism linking inputs directly to observable outcomes.',
+          'Critical limiting factors and key experimental boundaries highlighted in the text.',
+          'High-priority takeaway for rapid examination recall and conceptual synthesis.',
+        ];
+        break;
+
+      case SummaryLength.medium:
+        content =
+            'This structured academic summary provides a balanced examination of "$subject", synthesizing core concepts, '
+            'methodological frameworks, and primary empirical findings across all major sections.\n\n'
+            'The source material highlights how primary theoretical principles operate under standard conditions, demonstrating '
+            'consistent causal relationships between initial inputs and systemic outcomes. Key classifications and operational '
+            'trade-offs are examined to reinforce conceptual understanding at a ${difficulty.label.toLowerCase()} academic depth.';
+        keyPoints = [
+          'Comprehensive overview of foundational theories and core problem statements.',
+          'Detailed analysis of primary mechanisms, algorithms, and experimental methodologies.',
+          'Systematic comparison of operational parameters across standard study scenarios.',
+          'Evaluation of empirical outcomes, error tolerances, and functional performance.',
+          'Important distinctions between classical assumptions and modern applied findings.',
+          'Core domain takeaways synthesized for balanced academic mastery and review.',
+          'Key constraints, edge cases, and practical implications identified in the source.',
+        ];
+        break;
+
+      case SummaryLength.long:
+        content =
+            '### Executive Academic Synthesis & Core Foundations\n'
+            'This comprehensive in-depth study guide unpacks the foundational architecture, theoretical models, and empirical '
+            'conclusions documented in "$subject". The text establishes a systematic framework for understanding the governing '
+            'principles, tracing the historical and conceptual progression from foundational premises to complex real-world manifestations.\n\n'
+            '### Mechanistic Breakdown & Comparative Dynamics\n'
+            'At a ${difficulty.label.toLowerCase()} level of rigor, the material examines the nuanced interactions between component '
+            'variables, illustrating how intermediate steps directly determine terminal equilibrium. Key comparative analyses '
+            'demonstrate why alternative approaches experience predictable performance trade-offs, stability constraints, and resource '
+            'overheads across varied operating environments.\n\n'
+            '### Comprehensive Critical Evaluation & Academic Synthesis\n'
+            'Furthermore, the source material details the structural assumptions that bound current understanding, highlighting '
+            'frequently tested edge cases, classification boundaries, and practical caveats. Mastery of these interrelated '
+            'mechanisms provides the deep analytical foundation necessary for examination excellence and applied domain fluency.';
+        keyPoints = [
+          'Detailed exploration of foundational definitions, mathematical baselines, and core problem formulation.',
+          'In-depth mechanistic analysis illustrating the step-by-step causal flow from inputs to observed states.',
+          'Nuanced examination of component dependencies, boundary constraints, and environmental sensitivities.',
+          'Direct comparison of competing paradigms, evaluating theoretical efficiency versus empirical feasibility.',
+          'Systematic breakdown of quantitative relationships, parameter calibrations, and sensitivity indices.',
+          'Identification of critical edge cases, anomaly behaviors, and common analytical misconceptions.',
+          'Detailed synthesis of empirical evidence supporting the primary hypotheses presented in the source.',
+          'Comprehensive evaluation of practical applications, domain best practices, and procedural guidelines.',
+          'Examination of structural limitations, unaddressed variables, and future academic directions.',
+          'High-yield synthesis of interrelated concepts structured for rigorous examination preparation.',
+          'Actionable analytical takeaways linking theoretical frameworks directly to clinical or applied outcomes.',
+          'Summary of essential taxonomy, governing laws, and core theorems established throughout the material.',
+        ];
+        break;
     }
 
     final selectedFocus = focusOptions ?? const [];
     final List<DefinitionItem> mockDefs = selectedFocus.contains('key_definitions')
         ? [
             DefinitionItem(
-              term: 'Core Principle',
-              definition: 'Foundational concept extracted directly from $documentTitle.',
+              term: 'Primary Construct',
+              definition: 'The fundamental theoretical variable or principle defined in $documentTitle.',
+            ),
+            DefinitionItem(
+              term: 'Operational Parameter',
+              definition: 'Measurable quantity governing the rate or state of the core mechanism.',
+            ),
+            DefinitionItem(
+              term: 'Systemic Equilibrium',
+              definition: 'Stable state reached when opposing causal forces achieve steady-state balance.',
             ),
           ]
         : [];
     final List<FormulaItem> mockFormulas = selectedFocus.contains('formulas_math')
         ? [
             const FormulaItem(
-              formula: 'f(x) = w * x + b',
-              explanation: 'Linear combination model parameters',
+              formula: 'R_{eff} = \\frac{\\Delta P}{\\dot{Q}}',
+              explanation: 'Calculates effective resistance as the ratio of pressure differential to volumetric flow rate.',
+            ),
+            const FormulaItem(
+              formula: 'AUC = \\int_{0}^{\\infty} C(t) \\, dt',
+              explanation: 'Total area under the systemic concentration-time curve reflecting overall exposure.',
             ),
           ]
         : [];
     final List<String> mockExam = selectedFocus.contains('exam_high_yield')
         ? [
-            'Essential exam question on core mechanisms in $documentTitle.',
+            'High-Yield Distinction: Contrast between primary mechanisms versus secondary regulatory feedback loops.',
+            'Crucial Exam Calculation: Understanding how fractional changes in primary parameters double terminal output.',
+            'Frequently Tested Comparison: Key advantages and operational trade-offs between competing classifications.',
+            'Memory Anchor: Remember the inverse relationship between clearance velocity and biological half-life.',
           ]
         : [];
     final String? mockSimple = selectedFocus.contains('simple_explanation')
-        ? 'Think of this topic like a clear, step-by-step everyday analogy that simplifies the core mechanisms.'
+        ? 'Think of this entire concept like a busy train terminal. The trains are your inputs, the tracks and switches are '
+          'the governing mechanisms, and the scheduled arrivals are your desired outcomes. If any track gets congested, '
+          'the entire system naturally reroutes through secondary pathways to maintain continuous traffic.'
         : null;
     final List<String> mockSteps = selectedFocus.contains('step_by_step')
         ? [
-            'Step 1: Identify foundational assumptions.',
-            'Step 2: Apply primary transformation mechanisms.',
-            'Step 3: Evaluate output against criteria.',
+            'Step 1: Baseline Initialization — Initial components establish steady-state resting conditions.',
+            'Step 2: Signal Transduction — An external stimulus triggers the primary transformation mechanism.',
+            'Step 3: Intermediate Amplification — Secondary cascades amplify the signal across dependent subsystems.',
+            'Step 4: Terminal Resolution & Feedback — The target outcome is achieved, prompting regulatory feedback.',
           ]
         : [];
+
+    SummaryType resolvedType = type;
+    if (type == SummaryType.simpleExplanation && !selectedFocus.contains('simple_explanation')) {
+      resolvedType = length == SummaryLength.short
+          ? SummaryType.shortSummary
+          : length == SummaryLength.long
+              ? SummaryType.detailedSummary
+              : SummaryType.studyNotes;
+    }
 
     final summary = SummaryModel(
       id: 'sum-${DateTime.now().millisecondsSinceEpoch}',
       documentId: documentId,
       documentTitle: documentTitle,
-      summaryType: type,
+      summaryType: resolvedType,
       summaryLength: length,
       content: content,
       keyPoints: keyPoints,
@@ -458,7 +546,7 @@ class MockSummarizerRepository implements SummarizerRepository {
       createdAt: DateTime.now(),
       isSaved: false,
       sourceType: sourceType,
-      wordCount: content.split(RegExp(r'\s+')).length,
+      wordCount: content.split(RegExp(r'\s+')).length + keyPoints.fold<int>(0, (sum, kp) => sum + kp.split(RegExp(r'\s+')).length),
       difficulty: difficulty,
       scope: scope,
     );
@@ -494,18 +582,30 @@ class MockSummarizerRepository implements SummarizerRepository {
   }
 
   @override
-  Future<void> toggleSaveSummary(String summaryId) async {
+  Future<bool> toggleSaveSummary(String summaryId) async {
     await Future.delayed(const Duration(milliseconds: 60));
+    bool? newSaved;
     for (final key in _cache.keys) {
-      if (_cache[key]?.id == summaryId) {
+      if (_cache[key]?.id == summaryId || _cache[key]?.documentId == summaryId) {
         final current = _cache[key]!;
         final updated = current.copyWith(isSaved: !current.isSaved);
         _cache[key] = updated;
-        final idx = _recentSummaries.indexWhere((s) => s.id == summaryId);
-        if (idx >= 0) _recentSummaries[idx] = updated;
+        newSaved = updated.isSaved;
         break;
       }
     }
+    final idx = _recentSummaries.indexWhere(
+      (s) => s.id == summaryId || s.documentId == summaryId,
+    );
+    if (idx >= 0) {
+      final current = _recentSummaries[idx];
+      final targetSaved = newSaved ?? !current.isSaved;
+      final updated = current.copyWith(isSaved: targetSaved);
+      _recentSummaries[idx] = updated;
+      _cache[updated.documentId] = updated;
+      newSaved = targetSaved;
+    }
+    return newSaved ?? false;
   }
 
   @override
