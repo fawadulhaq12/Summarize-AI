@@ -1,6 +1,6 @@
-# SUmmariz — AI-Powered Study and Productivity Assistant
+# Summarize AI — AI-Powered Study and Productivity Assistant
 
-RecallAI is a cross-platform study and productivity assistant built using Flutter (Material 3), Riverpod, and GoRouter. Designed to scale seamlessly across Android, iOS, and Web from a single codebase.
+Summarize AI is a cross-platform study and productivity assistant built using Flutter (Material 3), Riverpod, and GoRouter. Designed to scale seamlessly across Android, iOS, and Web from a single codebase.
 
 ---
 
