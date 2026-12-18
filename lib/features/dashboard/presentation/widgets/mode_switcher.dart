@@ -28,9 +28,9 @@ class ModeSwitcher extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: AppColors.of(context).background,
         borderRadius: AppSpacing.roundedFull,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -68,7 +68,9 @@ class ModeSwitcher extends ConsumerWidget {
         curve: Curves.easeInOut,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.surface : Colors.transparent,
+          color: isSelected
+              ? AppColors.of(context).surface
+              : Colors.transparent,
           borderRadius: AppSpacing.roundedFull,
           boxShadow: isSelected
               ? [
@@ -86,15 +88,17 @@ class ModeSwitcher extends ConsumerWidget {
             Icon(
               icon,
               size: 14,
-              color: isSelected ? AppColors.primary : AppColors.textSecondary,
+              color: isSelected
+                  ? AppColors.of(context).primaryAccent
+                  : AppColors.of(context).textSecondary,
             ),
             const SizedBox(width: 5),
             Text(
               label,
-              style: AppTypography.labelSmall.copyWith(
+              style: AppTypography.of(context).labelSmall!.copyWith(
                 color: isSelected
-                    ? AppColors.textPrimary
-                    : AppColors.textSecondary,
+                    ? AppColors.of(context).textPrimary
+                    : AppColors.of(context).textSecondary,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
               ),
             ),

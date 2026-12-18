@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:developer' as developer;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,21 +11,72 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
+import '../../../documents/domain/models/upload_file_info.dart';
+import '../../../settings/presentation/providers/settings_provider.dart';
+import '../../data/repositories/api_study_plan_repository.dart';
 import '../../domain/models/study_plan_model.dart';
-import '../../domain/services/study_workload_estimator.dart';
+import '../../domain/models/study_recommendation.dart';
+import '../../domain/services/study_reminders.dart';
+import '../../domain/services/study_push.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../domain/services/study_schedule_rules.dart';
 import '../providers/study_plan_provider.dart';
+import '../providers/study_schedule_clock.dart';
 import '../widgets/app_calendar.dart';
+import '../widgets/study_recommendation_card.dart';
+import '../widgets/study_schedule_number_field.dart';
+import '../widgets/study_schedule_review.dart';
+import '../widgets/study_time_picker.dart';
+
+final studyMaterialPickerProvider =
+    Provider<Future<DocumentPickerResult> Function()>(
+      (ref) =>
+          () => DocumentPickerService.pickDocument(
+            allowedExtensions: DocumentPickerService.studyPlannerExtensions,
+            withData: true,
+          ),
+    );
 
 IconData _getFileIcon(String? fileName) {
   if (fileName == null) return Icons.insert_drive_file_rounded;
   final lower = fileName.toLowerCase();
   if (lower.endsWith('.pdf')) return Icons.picture_as_pdf_rounded;
-  if (lower.endsWith('.ppt') || lower.endsWith('.pptx')) return Icons.present_to_all_rounded;
-  if (lower.endsWith('.docx') || lower.endsWith('.doc')) return Icons.description_rounded;
+  if (lower.endsWith('.ppt') || lower.endsWith('.pptx')) {
+    return Icons.present_to_all_rounded;
+  }
+  if (lower.endsWith('.docx') || lower.endsWith('.doc')) {
+    return Icons.description_rounded;
+  }
   if (lower.endsWith('.txt')) return Icons.text_snippet_rounded;
   return Icons.insert_drive_file_rounded;
+}
+
+enum _StudyPlanStep {
+  material,
+  format,
+  period,
+  window,
+  frequency,
+  content,
+  review,
+}
+
+// Use the router's value-based page key so stacked wizard routes stay independent.
+class _StudyPlanRouteKey extends GlobalKey<_StudyPlanSetupScreenState> {
+  const _StudyPlanRouteKey(this.pageKey) : super.constructor();
+
+  final ValueKey<String> pageKey;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _StudyPlanRouteKey && other.pageKey == pageKey;
+
+  @override
+  int get hashCode => pageKey.hashCode;
 }
 
 class StudyPlanSetupScreen extends ConsumerStatefulWidget {
@@ -32,6 +86,8 @@ class StudyPlanSetupScreen extends ConsumerStatefulWidget {
   final String? overview;
   final List<String>? keyPoints;
   final String? sourceType;
+  final String? summaryId;
+  final String? editPlanId;
 
   const StudyPlanSetupScreen({
     super.key,
@@ -41,234 +97,498 @@ class StudyPlanSetupScreen extends ConsumerStatefulWidget {
     this.overview,
     this.keyPoints,
     this.sourceType,
+    this.summaryId,
+    this.editPlanId,
   });
+
+  static Key routeKey(GoRouterState state) => _StudyPlanRouteKey(state.pageKey);
+
+  static Future<bool> onBrowserRouteExit(
+    BuildContext context,
+    GoRouterState state,
+  ) async {
+    final wizard = _StudyPlanRouteKey(state.pageKey).currentState;
+    if (wizard == null || wizard._allowRouteExit) return true;
+
+    final router = GoRouter.of(context);
+    final requested = router.routeInformationProvider.value;
+    final current = router.routeInformationParser.restoreRouteInformation(
+      router.routerDelegate.currentConfiguration,
+    );
+    // Router commands and refreshes should retain their existing behavior.
+    if (requested.state is RouteInformationState ||
+        (requested.uri == current?.uri &&
+            jsonEncode(requested.state) == jsonEncode(current?.state))) {
+      return true;
+    }
+
+    final step = wizard._step;
+    if (!wizard._canNavigate(step)) return false;
+    if (step == _StudyPlanStep.material) return wizard._confirmExit();
+    wizard._goToStep(_StudyPlanStep.values[step.index - 1]);
+    return false;
+  }
 
   @override
   ConsumerState<StudyPlanSetupScreen> createState() =>
       _StudyPlanSetupScreenState();
 }
 
-class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
-  late int _currentStep;
+class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
+    with WidgetsBindingObserver {
+  late _StudyPlanStep _step;
+  int get _currentStep => _step.index;
+  late StudyPlanModel _initialPlan;
+  bool _stepChangePending = false;
+  bool _exitPending = false;
+  bool _allowRouteExit = false;
   bool _isProcessing = false;
+  bool _isPickingFile = false;
   bool _shortPeriodWarningDismissed = false;
   bool _isCustomMode = false;
+  StudyRecommendation? _appliedRecommendation;
+  String? _sourceError;
+  String? _saveError;
+  StudySaveStage? _saveStage;
+  UploadFileInfo? _pendingUpload;
+  static const _contentWidth = 600.0;
+  static const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   @override
   void initState() {
     super.initState();
-    _currentStep = widget.initialStep;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (widget.documentTitle != null || widget.keyPoints != null) {
-        final notifier = ref.read(
-          studyPlanSetupNotifierProvider(widget.documentId).notifier,
-        );
-        final wordCount =
-            widget.overview?.trim().split(RegExp(r'\s+')).length ?? 350;
-        final pageCount = (wordCount / 300).ceil().clamp(1, 9999);
-        final effectiveTopics =
-            (widget.keyPoints != null && widget.keyPoints!.isNotEmpty)
-                ? widget.keyPoints!
-                : [widget.documentTitle ?? 'Core Study Material'];
-
-        notifier.setDocument(
-          id:
-              widget.documentId ??
-              'doc-${DateTime.now().millisecondsSinceEpoch}',
-          title: widget.documentTitle ?? 'Study Material',
-          fileName: widget.documentTitle ?? 'Study Material',
-          topics: effectiveTopics,
-          wordCount: wordCount,
-          pageCount: pageCount,
-        );
+    WidgetsBinding.instance.addObserver(this);
+    _step = _StudyPlanStep
+        .values[widget.initialStep.clamp(0, _StudyPlanStep.values.length - 1)];
+    _initialPlan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (widget.editPlanId != null ||
+          widget.summaryId != null ||
+          widget.documentId != null) {
+        await _loadSource();
       }
     });
   }
 
-  void _nextStep() {
-    if (_currentStep == 1) {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    ref.invalidate(studyScheduleTickProvider);
+    if (_currentStep == 2) {
       final plan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
-      if (plan.startDate == null) {
-        final rec = StudyWorkloadEstimator.standard.estimate(
-          wordCount: plan.wordCount,
-          pageCount: plan.pageCount,
-          topicCount: plan.selectedTopics.isNotEmpty
-              ? plan.selectedTopics.length
-              : plan.availableTopics.length,
-          learningModes: plan.learningModes,
-          fileSize: plan.fileSize,
-        );
-        ref
-            .read(studyPlanSetupNotifierProvider(widget.documentId).notifier)
-            .setDateRange(rec.startDate, rec.endDate);
+      if (_recommendationKey(plan) case final key?) {
+        ref.invalidate(studyRecommendationProvider(key));
       }
     }
-    setState(() {
-      _currentStep++;
-    });
   }
 
-  void _prevStep() {
-    setState(() {
-      _currentStep--;
-    });
+  StudyRecommendationKey? _recommendationKey(StudyPlanModel plan) {
+    final sourceId = plan.documentId;
+    final mode = plan.contentType;
+    return sourceId == null || mode == null
+        ? null
+        : (sourceId: sourceId, mode: mode);
   }
 
-  Future<void> _pickFile(StudyPlanSetupNotifier notifier) async {
-    final pickerResult = await DocumentPickerService.pickDocument(
-      allowedExtensions: DocumentPickerService.studyPlannerExtensions,
-      withData: true,
-    );
+  StudyScheduleRules _rules() => StudyScheduleRules(
+    ref.read(studyClockProvider)(),
+    ref.read(studyScheduleLeadProvider),
+  );
 
-    if (pickerResult.isCancelled) {
-      return;
-    }
+  String? _scheduleError(StudyPlanModel plan, int step) {
+    if (step < 2) return null;
+    final rules = _rules();
+    return rules.dateError(plan) ??
+        (step >= 3
+            ? rules.windowError(
+                plan,
+                checkFrequency: step >= 4,
+                checkQuantity: step >= 5,
+              )
+            : null);
+  }
 
-    if (pickerResult.userErrorMessage != null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              pickerResult.userErrorMessage!,
-              style: AppTypography.bodyMedium.copyWith(color: Colors.white),
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
-      return;
-    }
-
-    if (pickerResult.file != null) {
-      final file = pickerResult.file!;
-      final wordCount = file.extractedText?.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
-      final pageCount = wordCount != null ? (wordCount / 300).ceil().clamp(1, 9999) : null;
-      notifier.setDocument(
-        id: 'doc-${DateTime.now().millisecondsSinceEpoch}',
-        title: file.name,
-        fileName: file.name,
-        fileSize: file.sizeBytes,
-        topics: file.extractedTopics,
-        wordCount: wordCount,
-        pageCount: pageCount,
+  Future<void> _loadSource({UploadFileInfo? file}) async {
+    if (_isProcessing) return;
+    setState(() {
+      _isProcessing = true;
+      _sourceError = null;
+    });
+    try {
+      final notifier = ref.read(
+        studyPlanSetupNotifierProvider(widget.documentId).notifier,
       );
+      final edit = widget.editPlanId;
+      if (edit != null) {
+        await notifier.loadPlan(edit);
+        if (mounted) {
+          _initialPlan = ref.read(
+            studyPlanSetupNotifierProvider(widget.documentId),
+          );
+        }
+      } else {
+        await notifier.prepareSource(
+          file: file,
+          documentId: file == null ? widget.documentId : null,
+          summaryId: file == null ? widget.summaryId : null,
+        );
+      }
+      if (mounted) setState(() => _pendingUpload = null);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _sourceError = _failureMessage(
+            error,
+            'We couldn’t prepare your study material. Please try again.',
+          );
+          _step = _StudyPlanStep.material;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
+    }
+  }
+
+  String _failureMessage(Object error, String fallback) {
+    if (error is StudyPlanAuthException) return error.toString();
+    if (error is StudyPlanRequestException) return error.message;
+    developer.log(
+      'Unexpected study plan failure (${error.runtimeType})',
+      name: 'StudyPlanSetup',
+    );
+    return fallback;
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.of(context).error,
+      ),
+    );
+  }
+
+  bool _canNavigate(_StudyPlanStep from) =>
+      mounted &&
+      _step == from &&
+      !_stepChangePending &&
+      !_isProcessing &&
+      !_isPickingFile &&
+      !_exitPending;
+
+  void _goToStep(_StudyPlanStep step) {
+    // Keep inputs from overlapping until the new step has rendered.
+    _stepChangePending = true;
+    setState(() {
+      _step = step;
+      _saveError = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _stepChangePending = false;
+    });
+  }
+
+  String? _stepScheduleError(
+    StudyPlanModel plan,
+    _StudyPlanStep step, [
+    StudySchedulePreview? preview,
+  ]) {
+    if (step.index < _StudyPlanStep.frequency.index) {
+      return _scheduleError(plan, step.index);
+    }
+    final available =
+        preview ??
+        _rules().preview(
+          plan,
+          checkQuantity: step.index >= _StudyPlanStep.content.index,
+        );
+    return available.error ??
+        (available.needsConfirmation(plan)
+            ? 'Review and confirm the available sessions in Step 5.'
+            : null);
+  }
+
+  bool _hasStepInputs(StudyPlanModel plan, _StudyPlanStep step) {
+    if (step == _StudyPlanStep.material) {
+      return plan.documentId?.isNotEmpty == true &&
+          _pendingUpload == null &&
+          _sourceError == null;
+    }
+    if (step == _StudyPlanStep.format) return plan.contentType != null;
+    if (step.index >= _StudyPlanStep.content.index) {
+      return plan.contentType != null && plan.selectedTopics.isNotEmpty;
+    }
+    return true;
+  }
+
+  void _nextStep(_StudyPlanStep from) {
+    if (!_canNavigate(from) || from == _StudyPlanStep.review) return;
+    final plan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
+    if (!_hasStepInputs(plan, from)) return;
+    if (_stepScheduleError(plan, from) case final error?) {
+      _showError(error);
+      return;
+    }
+    _goToStep(_StudyPlanStep.values[from.index + 1]);
+  }
+
+  Future<void> _prevStep(_StudyPlanStep from) async {
+    if (!_canNavigate(from)) return;
+    if (from != _StudyPlanStep.material) {
+      _goToStep(_StudyPlanStep.values[from.index - 1]);
+      return;
+    }
+    final navigator = Navigator.of(context);
+    final router = GoRouter.maybeOf(context);
+    if (router == null && !navigator.canPop()) return;
+    if (!await _confirmExit() || !mounted) return;
+    if (router != null && router.canPop()) {
+      router.pop();
+    } else if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      router?.goNamed(RouteNames.study);
+    }
+  }
+
+  Future<bool> _confirmExit() async {
+    if (_exitPending) return false;
+    _exitPending = true;
+    final plan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
+    if (!identical(plan, _initialPlan) || _pendingUpload != null) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Discard changes?'),
+          content: const Text('Your unsaved study plan settings will be lost.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Keep Editing'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || discard != true) {
+        _exitPending = false;
+        return false;
+      }
+    }
+    _allowRouteExit = true;
+    return true;
+  }
+
+  Future<void> _pickFile() async {
+    if (_isProcessing || _isPickingFile) return;
+    _isPickingFile = true;
+    try {
+      final result = await ref.read(studyMaterialPickerProvider)();
+      if (!mounted || result.isCancelled) return;
+      final file = result.file;
+      final pickerError = result.userErrorMessage ?? file?.errorMessage;
+      if (pickerError != null) {
+        _showError(pickerError);
+        return;
+      }
+      if (file == null || !file.isValid || file.bytes?.isNotEmpty != true) {
+        _showError(
+          'Could not read that file. Choose a supported document and try again.',
+        );
+        return;
+      }
+      _pendingUpload = file;
+      await _loadSource(file: file);
+    } finally {
+      _isPickingFile = false;
     }
   }
 
   Future<void> _handleSavePlan() async {
-    final hasPermission = await _requestNotificationPermission(context);
-    if (!hasPermission) return; // User denied or dismissed
-
+    if (!_canNavigate(_StudyPlanStep.review)) return;
     final notifier = ref.read(
       studyPlanSetupNotifierProvider(widget.documentId).notifier,
     );
-    setState(() => _isProcessing = true);
-
-    // Simulate API delay
-    await Future.delayed(const Duration(seconds: 1));
-
-    final success = await notifier.savePlan();
-    setState(() => _isProcessing = false);
-
-    if (success && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Study plan created.',
-            style: AppTypography.bodyMedium.copyWith(color: Colors.white),
-          ),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      context.pop();
+    final config = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
+    if (_scheduleError(config, 6) case final error?) {
+      setState(() => _saveError = error);
+      return;
     }
-  }
+    final enabled = ref.read(notificationPreferenceProvider);
+    final timer = Stopwatch()..start();
+    void showStage(StudySaveStage stage) {
+      if (!mounted || _saveStage == stage) return;
+      developer.log(
+        '${stage.name} after ${timer.elapsedMilliseconds} ms',
+        name: 'StudyPlanSetup',
+      );
+      setState(() => _saveStage = stage);
+    }
 
-  Future<bool> _requestNotificationPermission(BuildContext context) async {
-    // Check if permissions are already granted in a real app.
-    return await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            backgroundColor: AppColors.surface,
-            title: Text(
-              'Enable Notifications',
-              style: AppTypography.titleMedium.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            content: Text(
-              'Summarize AI needs notification permission to deliver your scheduled revision prompts.',
-              style: AppTypography.bodyMedium,
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text(
-                  'Not Now',
-                  style: TextStyle(color: AppColors.textSecondary),
-                ),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Allow'),
-              ),
-            ],
+    setState(() {
+      _isProcessing = true;
+      _saveError = null;
+      _saveStage = StudySaveStage.validating;
+    });
+    try {
+      var chromeRegistered = false;
+      if (enabled && config.notificationsEnabled && studyPushSupported) {
+        final owner = ref.read(authNotifierProvider).valueOrNull?.id;
+        if (owner != null) {
+          try {
+            await enableStudyPush(ref.read(dioClientProvider).dio, owner);
+            chromeRegistered = true;
+          } catch (_) {
+            // Saving the plan remains available when browser delivery is unavailable.
+          }
+        }
+      }
+      if (enabled && config.notificationsEnabled && StudyReminders.supported) {
+        if (!await StudyReminders.requestPermission()) {
+          if (mounted) {
+            setState(
+              () => _saveError =
+                  'Android notification permission is off. Enable it or turn off reminders in the preview.',
+            );
+          }
+          return;
+        }
+      }
+      final success = await notifier.savePlan(onStage: showStage);
+      if (!mounted) return;
+      if (!success) {
+        setState(
+          () => _saveError =
+              config.validationErrorMessage ??
+              'Check your study schedule and try again.',
+        );
+        return;
+      }
+      var message = widget.editPlanId == null
+          ? 'Study plan created.'
+          : 'Study plan updated.';
+      if (enabled && config.notificationsEnabled && StudyReminders.supported) {
+        showStage(StudySaveStage.scheduling);
+        try {
+          final events = await ref.read(calendarEventsProvider.future);
+          if (!mounted) return;
+          final now = _rules().now;
+          final missed = notifier.savedSchedule.any(
+            (time) => !time.isAfter(now),
+          );
+          await StudyReminders.reconcile(events, enabled: enabled);
+          message = missed
+              ? 'Study plan saved. Some reminder times passed before registration. Edit the plan to reschedule them.'
+              : '$message Android reminders scheduled.';
+        } catch (_) {
+          message =
+              'Plan saved. Android reminders could not be registered. Reopen the app to retry.';
+        }
+      } else if (enabled && config.notificationsEnabled && studyPushSupported) {
+        message = chromeRegistered
+            ? '$message Chrome study reminders registered.'
+            : 'Plan saved. Chrome reminders are unavailable. Check site notification permission and enable reminders in Settings.';
+      } else if (config.notificationsEnabled) {
+        message = enabled
+            ? 'Plan saved. Scheduled sessions are available in the planner. Device reminders require Android.'
+            : 'Plan saved. Device reminders are off in Settings.';
+      }
+      if (!mounted) return;
+      developer.log(
+        'Completed in ${timer.elapsedMilliseconds} ms',
+        name: 'StudyPlanSetup',
+      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+      _allowRouteExit = true;
+      context.pop();
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _saveError = _failureMessage(
+            error,
+            'We couldn’t save your study plan. Please try again.',
           ),
-        ) ??
-        false;
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+          _saveStage = null;
+        });
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_currentStep >= 2) ref.watch(studyScheduleTickProvider);
     final plan = ref.watch(studyPlanSetupNotifierProvider(widget.documentId));
     final notifier = ref.read(
       studyPlanSetupNotifierProvider(widget.documentId).notifier,
     );
 
-    // Step sequence
-    final steps = [
-      _buildStep1AddMaterial(plan, notifier),
-      _buildStep2RevisionFormat(plan, notifier),
-      _buildStep3StudyPeriod(plan, notifier),
-      _buildStep4TimeWindow(plan, notifier),
-      _buildStep5Frequency(plan, notifier),
-      _buildStep6Configuration(plan, notifier),
-      _buildStep7Review(plan),
-    ];
+    final preview = _currentStep >= 4
+        ? _rules().preview(plan, checkQuantity: _currentStep >= 5)
+        : const StudySchedulePreview();
+    final recommendationKey = _currentStep == 2
+        ? _recommendationKey(plan)
+        : null;
+    final recommendation = recommendationKey == null
+        ? null
+        : ref.watch(studyRecommendationProvider(recommendationKey));
+    final step = _step;
+    final content = switch (step) {
+      _StudyPlanStep.material => _buildStep1AddMaterial(plan, notifier),
+      _StudyPlanStep.format => _buildStep2RevisionFormat(plan, notifier),
+      _StudyPlanStep.period => _buildStep3StudyPeriod(
+        plan,
+        notifier,
+        recommendation,
+        recommendationKey,
+      ),
+      _StudyPlanStep.window => _buildStep4TimeWindow(plan, notifier),
+      _StudyPlanStep.frequency => _buildStep5Frequency(plan, notifier, preview),
+      _StudyPlanStep.content => _buildStep6Configuration(plan, notifier),
+      _StudyPlanStep.review => _buildStep7Review(plan, preview),
+    };
 
-    final isLastStep = _currentStep == steps.length - 1;
+    final isLastStep = step == _StudyPlanStep.review;
+    final wrapScheduleActions =
+        (_currentStep == 4 || _currentStep == 5) &&
+        MediaQuery.textScalerOf(context).scale(16) > 16;
 
-    // Validation for next step
-    bool canProceed = true;
-    if (_currentStep == 0 && (plan.documentId == null || plan.documentId!.isEmpty)) canProceed = false;
-    if (_currentStep == 1 && plan.learningModes.isEmpty) canProceed = false;
-    if (_currentStep == 2 && (plan.effectiveStartDate == null || plan.effectiveEndDate == null || plan.effectiveEndDate!.isBefore(plan.effectiveStartDate!))) canProceed = false;
-    if (_currentStep == 3 && plan.activeWindowMinutes <= 0) canProceed = false;
-    if (_currentStep == 4 && !plan.isScheduleValid) canProceed = false;
-    if (_currentStep == 5) {
-      // Step 6 validation
-      if (plan.selectedTopics.isEmpty) {
-        canProceed = false;
-      }
-    }
+    final scheduleError = _stepScheduleError(plan, step, preview);
+    final canProceed =
+        scheduleError == null && _hasStepInputs(plan, step) && !_isProcessing;
 
-    return AppScaffold(
-      backgroundColor: AppColors.background,
-      appBar: const AppTransparentAppBar(
+    final scaffold = AppScaffold(
+      backgroundColor: AppColors.of(context).background,
+      appBar: AppTransparentAppBar(
         title: 'Create Study Plan',
         fallbackRouteName: RouteNames.study,
+        onBackPressed: () => _prevStep(step),
       ),
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.lg),
           decoration: BoxDecoration(
-            color: AppColors.surface,
-            border: Border(top: BorderSide(color: AppColors.border)),
+            color: AppColors.of(context).surface,
+            border: Border(
+              top: BorderSide(color: AppColors.of(context).border),
+            ),
           ),
           child: _currentStep == 0
               ? Row(
@@ -280,7 +600,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                         child: AppButton(
                           label: 'Continue',
                           isLoading: _isProcessing,
-                          onPressed: canProceed ? _nextStep : null,
+                          onPressed: canProceed ? () => _nextStep(step) : null,
                           backgroundColor: AppColors.primaryDark,
                           textColor: Colors.white,
                         ),
@@ -293,17 +613,25 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                     Expanded(
                       child: AppButton.outline(
                         label: 'Back',
-                        onPressed: _isProcessing ? null : _prevStep,
+                        wrapLabel: wrapScheduleActions,
+                        onPressed: _isProcessing ? null : () => _prevStep(step),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
                       flex: 2,
                       child: AppButton(
-                        label: isLastStep ? 'Create Study Plan' : 'Continue',
-                        isLoading: _isProcessing,
+                        label: isLastStep
+                            ? (widget.editPlanId == null
+                                  ? 'Create Study Plan'
+                                  : 'Save Changes')
+                            : 'Continue',
+                        wrapLabel: wrapScheduleActions,
+                        isLoading: _isProcessing && !isLastStep,
                         onPressed: canProceed
-                            ? (isLastStep ? _handleSavePlan : _nextStep)
+                            ? (isLastStep
+                                  ? _handleSavePlan
+                                  : () => _nextStep(step))
                             : null,
                         backgroundColor: AppColors.primaryDark,
                         textColor: Colors.white,
@@ -317,18 +645,20 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
         children: [
           // Progress Indicator
           Container(
-            color: AppColors.surface,
+            color: AppColors.of(context).surface,
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(steps.length, (index) {
+              children: List.generate(_StudyPlanStep.values.length, (index) {
                 final isActive = index <= _currentStep;
                 return Expanded(
                   child: Container(
                     height: 4,
                     margin: const EdgeInsets.symmetric(horizontal: 2),
                     decoration: BoxDecoration(
-                      color: isActive ? AppColors.primary : AppColors.border,
+                      color: isActive
+                          ? AppColors.primary
+                          : AppColors.of(context).border,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -337,18 +667,133 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
             ),
           ),
 
+          if (isLastStep && (_saveStage != null || _saveError != null))
+            _buildSaveFeedback(canProceed),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 600),
-                  child: steps[_currentStep],
+                  constraints: const BoxConstraints(maxWidth: _contentWidth),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      content,
+                      if (_sourceError case final message?
+                          when _currentStep == 0)
+                        AppErrorView(
+                          title: 'Couldn’t open study material',
+                          message: _pendingUpload == null
+                              ? message
+                              : '${_pendingUpload!.name}\n$message',
+                          retryLabel: 'Retry',
+                          onRetry: () => _loadSource(file: _pendingUpload),
+                        ),
+                      if (scheduleError != null &&
+                          scheduleError != _saveError &&
+                          _currentStep != 4 &&
+                          plan.effectiveStartDate != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.md),
+                          child: Text(
+                            scheduleError,
+                            style: AppTypography.of(context).bodySmall!
+                                .copyWith(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                          ),
+                        ),
+                      if (_currentStep == 2) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        Text(
+                          'Study Days',
+                          style: AppTypography.of(context).titleSmall!,
+                        ),
+                        Wrap(
+                          spacing: AppSpacing.xs,
+                          children: [
+                            for (var i = 0; i < _dayNames.length; i++)
+                              FilterChip(
+                                label: Text(_dayNames[i]),
+                                selected: plan.weekdays.contains(i + 1),
+                                onSelected: (_) =>
+                                    notifier.toggleWeekday(i + 1),
+                              ),
+                          ],
+                        ),
+                      ],
+                      if (isLastStep)
+                        SwitchListTile(
+                          title: const Text('Study reminders'),
+                          value: plan.notificationsEnabled,
+                          onChanged: _isProcessing
+                              ? null
+                              : notifier.setNotificationsEnabled,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ],
+      ),
+    );
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _prevStep(step);
+      },
+      child: scaffold,
+    );
+  }
+
+  Widget _buildSaveFeedback(bool canRetry) {
+    final message = switch (_saveStage) {
+      StudySaveStage.validating => 'Validating your study plan…',
+      StudySaveStage.pending => 'Waiting to prepare your study plan…',
+      StudySaveStage.preparing => 'Preparing your learning content…',
+      StudySaveStage.organizing => 'Organizing revision sessions…',
+      StudySaveStage.saving => 'Saving your study plan…',
+      StudySaveStage.updating => 'Updating your study plan…',
+      StudySaveStage.scheduling => 'Scheduling notifications…',
+      null => _saveError!,
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.xs,
+        AppSpacing.lg,
+        AppSpacing.sm,
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _contentWidth),
+          child: Semantics(
+            liveRegion: true,
+            child: AppCard(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                spacing: AppSpacing.xs,
+                children: [
+                  Text(message, style: AppTypography.of(context).bodyMedium!),
+                  if (_saveStage != null)
+                    const LinearProgressIndicator()
+                  else if (canRetry)
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton(
+                        onPressed: _handleSavePlan,
+                        child: const Text('Retry'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -362,12 +807,16 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
       children: [
         Text(
           'Step 1 of 7',
-          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+          style: AppTypography.of(
+            context,
+          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'Add Study Material',
-          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+          style: AppTypography.of(
+            context,
+          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: AppSpacing.md),
         if (plan.documentId != null && plan.documentId!.isNotEmpty)
@@ -378,7 +827,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
               children: [
                 Icon(
                   _getFileIcon(plan.fileName),
-                  color: AppColors.primary,
+                  color: AppColors.of(context).primaryAccent,
                   size: 40,
                 ),
                 const SizedBox(width: AppSpacing.md),
@@ -389,9 +838,9 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                     children: [
                       Text(
                         plan.fileName ?? plan.documentTitle ?? 'Document',
-                        style: AppTypography.titleMedium.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: AppTypography.of(
+                          context,
+                        ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -400,8 +849,8 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                         plan.fileSize != null
                             ? '${(plan.fileSize! / 1024 / 1024).toStringAsFixed(1)} MB'
                             : 'Ready to use',
-                        style: AppTypography.bodyMedium.copyWith(
-                          color: AppColors.textSecondary,
+                        style: AppTypography.of(context).bodyMedium!.copyWith(
+                          color: AppColors.of(context).textSecondary,
                         ),
                       ),
                     ],
@@ -412,9 +861,11 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     TextButton(
-                      onPressed: () => _pickFile(notifier),
+                      onPressed: _isProcessing || widget.editPlanId != null
+                          ? null
+                          : _pickFile,
                       style: TextButton.styleFrom(
-                        foregroundColor: AppColors.primary,
+                        foregroundColor: AppColors.of(context).primaryAccent,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
                           vertical: 8,
@@ -425,18 +876,24 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                     ),
                     const SizedBox(height: 4),
                     TextButton(
-                      onPressed: () {
-                        notifier.clearDocument();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Document removed'),
-                            behavior: SnackBarBehavior.floating,
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                      },
+                      onPressed: _isProcessing || widget.editPlanId != null
+                          ? null
+                          : () {
+                              setState(() {
+                                _pendingUpload = null;
+                                _sourceError = null;
+                              });
+                              notifier.clearDocument();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Document removed'),
+                                  behavior: SnackBarBehavior.floating,
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            },
                       style: TextButton.styleFrom(
-                        foregroundColor: AppColors.error,
+                        foregroundColor: AppColors.of(context).error,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
                           vertical: 8,
@@ -452,37 +909,40 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
           )
         else
           InkWell(
-            onTap: () => _pickFile(notifier),
+            onTap: _isProcessing || widget.editPlanId != null
+                ? null
+                : _pickFile,
             borderRadius: BorderRadius.circular(16),
             child: Container(
+              width: double.infinity,
               padding: const EdgeInsets.all(AppSpacing.xl),
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: AppColors.of(context).surface,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: AppColors.border,
+                  color: AppColors.of(context).border,
                   style: BorderStyle.solid,
                 ),
               ),
               child: Column(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.upload_file_rounded,
                     size: 48,
-                    color: AppColors.primary,
+                    color: AppColors.of(context).primaryAccent,
                   ),
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     'Upload Study Material',
-                    style: AppTypography.titleMedium.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).titleMedium!.copyWith(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     'PDF, PPTX, DOCX, TXT',
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).bodySmall!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
@@ -492,14 +952,14 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: AppColors.of(context).border),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       'Browse Files',
-                      style: AppTypography.labelMedium.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).labelMedium!.copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
@@ -519,12 +979,16 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
       children: [
         Text(
           'Step 2 of 7',
-          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+          style: AppTypography.of(
+            context,
+          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'What would you like to receive?',
-          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+          style: AppTypography.of(
+            context,
+          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: AppSpacing.md),
         GridView.count(
@@ -535,57 +999,67 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
           crossAxisSpacing: AppSpacing.sm,
           childAspectRatio: 0.95,
           children: LearningMode.values.map((mode) {
-            final isSelected = plan.learningModes.contains(mode);
+            final isSelected = plan.contentType == mode;
             return InkWell(
-              onTap: () => notifier.toggleLearningMode(mode),
+              onTap: () => notifier.selectContentType(mode),
               borderRadius: BorderRadius.circular(12),
-              child: Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? AppColors.primaryLight
-                      : AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isSelected ? AppColors.primary : AppColors.border,
-                    width: isSelected ? 2 : 1,
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      mode.icon,
+              child: Semantics(
+                key: ValueKey('study-format-${mode.name}'),
+                selected: isSelected,
+                inMutuallyExclusiveGroup: true,
+                button: true,
+                child: Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? AppColors.of(context).primaryLight
+                        : AppColors.of(context).surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
                       color: isSelected
-                          ? AppColors.primaryDark
-                          : AppColors.textSecondary,
-                      size: 32,
+                          ? AppColors.primary
+                          : AppColors.of(context).border,
+                      width: isSelected ? 2 : 1,
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      mode.label,
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w600,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        mode.icon,
                         color: isSelected
-                            ? AppColors.primaryDark
-                            : AppColors.textPrimary,
+                            ? AppColors.of(context).primaryDarkAccent
+                            : AppColors.of(context).textSecondary,
+                        size: 32,
                       ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _getModeDescription(mode),
-                      style: AppTypography.bodySmall.copyWith(
-                        color: isSelected
-                            ? AppColors.primaryDark.withValues(alpha: 0.8)
-                            : AppColors.textSecondary,
-                        fontSize: 11,
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        mode.label,
+                        style: AppTypography.of(context).titleSmall!.copyWith(
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          color: isSelected
+                              ? AppColors.of(context).primaryDarkAccent
+                              : AppColors.of(context).textPrimary,
+                        ),
+                        textAlign: TextAlign.center,
                       ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      Text(
+                        _getModeDescription(mode),
+                        style: AppTypography.of(context).bodySmall!.copyWith(
+                          color: isSelected
+                              ? AppColors.of(
+                                  context,
+                                ).primaryDarkAccent.withValues(alpha: 0.8)
+                              : AppColors.of(context).textSecondary,
+                          fontSize: 11,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -598,76 +1072,86 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
   Widget _buildStep3StudyPeriod(
     StudyPlanModel plan,
     StudyPlanSetupNotifier notifier,
+    AsyncValue<StudyRecommendation>? recommendationState,
+    StudyRecommendationKey? recommendationKey,
   ) {
-    final recommendation = StudyWorkloadEstimator.standard.estimate(
-      wordCount: plan.wordCount,
-      pageCount: plan.pageCount,
-      topicCount: plan.selectedTopics.isNotEmpty
-          ? plan.selectedTopics.length
-          : plan.availableTopics.length,
-      learningModes: plan.learningModes,
-      fileSize: plan.fileSize,
-    );
-
-    // Initialize date range with recommendation if not yet set
-    if (plan.startDate == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && plan.startDate == null) {
-          notifier.setDateRange(recommendation.startDate, recommendation.endDate);
+    final rules = _rules();
+    final recommendation = recommendationState?.valueOrNull;
+    final proposed = recommendation?.schedule;
+    final days = proposed?.duration;
+    final words = recommendation?.wordCount ?? plan.wordCount;
+    final loading = recommendationState?.isLoading ?? false;
+    void applyRecommendation() {
+      if (recommendation == null || proposed == null) return;
+      if (!notifier.applyRecommendation(recommendation)) {
+        if (recommendationKey != null) {
+          ref.invalidate(studyRecommendationProvider(recommendationKey));
         }
+        _showError(
+          'The suggested schedule is no longer available. Review the refreshed recommendation or choose times manually.',
+        );
+        return;
+      }
+      setState(() {
+        _appliedRecommendation = recommendation;
+        _isCustomMode = false;
+        _shortPeriodWarningDismissed = false;
       });
     }
 
-    final isCustom = _isCustomMode ||
+    final isCustom =
+        _isCustomMode ||
         (plan.totalDays != 1 &&
             plan.totalDays != 7 &&
             plan.totalDays != 14 &&
             plan.totalDays != 30);
 
-    final isUsingRecommended = !_isCustomMode &&
-        plan.effectiveStartDate != null &&
-        plan.effectiveEndDate != null &&
-        plan.totalDays == recommendation.recommendedDays;
+    final isUsingRecommended =
+        proposed != null &&
+        _appliedRecommendation?.sourceId == plan.documentId &&
+        _appliedRecommendation?.contentType == plan.contentType &&
+        _appliedRecommendation?.schedule?.matches(plan) == true &&
+        proposed.matches(plan);
 
-    final baseStart = plan.effectiveStartDate ?? DateTime.now();
+    final baseStart = plan.effectiveStartDate ?? rules.today;
+    bool canApplyDuration(int days) =>
+        rules.allowsDate(baseStart) &&
+        rules.allowsDate(StudyScheduleRules.endForDuration(baseStart, days));
+
+    void applyDuration(int days) {
+      setState(() => _isCustomMode = false);
+      notifier.setDateRange(
+        baseStart,
+        StudyScheduleRules.endForDuration(baseStart, days),
+      );
+    }
 
     // Preset configurations
     final presets = [
       {
-        'label': recommendation.recommendedDays == 1 ? '1 Day · Recommended' : '1 Day',
+        'label': days == 1 ? '1 Day · Recommended' : '1 Day',
         'days': 1,
-        'isSelected': !isCustom && plan.totalDays == 1,
-        'onTap': () {
-          setState(() => _isCustomMode = false);
-          notifier.setDateRange(baseStart, baseStart);
-        },
+        'isSelected':
+            !isCustom && plan.effectiveEndDate != null && plan.totalDays == 1,
+        'onTap': () => applyDuration(1),
       },
       {
-        'label': recommendation.recommendedDays == 7 ? '1 Week · Recommended' : '1 Week',
+        'label': days == 7 ? '1 Week · Recommended' : '1 Week',
         'days': 7,
         'isSelected': !isCustom && plan.totalDays == 7,
-        'onTap': () {
-          setState(() => _isCustomMode = false);
-          notifier.setDateRange(baseStart, baseStart.add(const Duration(days: 6)));
-        },
+        'onTap': () => applyDuration(7),
       },
       {
-        'label': recommendation.recommendedDays == 14 ? '2 Weeks · Recommended' : '2 Weeks',
+        'label': days == 14 ? '2 Weeks · Recommended' : '2 Weeks',
         'days': 14,
         'isSelected': !isCustom && plan.totalDays == 14,
-        'onTap': () {
-          setState(() => _isCustomMode = false);
-          notifier.setDateRange(baseStart, baseStart.add(const Duration(days: 13)));
-        },
+        'onTap': () => applyDuration(14),
       },
       {
-        'label': recommendation.recommendedDays == 30 ? '1 Month · Recommended' : '1 Month',
+        'label': days == 30 ? '1 Month · Recommended' : '1 Month',
         'days': 30,
         'isSelected': !isCustom && plan.totalDays == 30,
-        'onTap': () {
-          setState(() => _isCustomMode = false);
-          notifier.setDateRange(baseStart, baseStart.add(const Duration(days: 29)));
-        },
+        'onTap': () => applyDuration(30),
       },
       {
         'label': 'Custom',
@@ -684,17 +1168,23 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
       children: [
         Text(
           'Step 3 of 7',
-          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+          style: AppTypography.of(
+            context,
+          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'Choose your study period',
-          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+          style: AppTypography.of(
+            context,
+          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'Select how long you want to spread your revision.',
-          style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondary),
+          style: AppTypography.of(
+            context,
+          ).bodyMedium!.copyWith(color: AppColors.of(context).textSecondary),
         ),
         const SizedBox(height: AppSpacing.md),
 
@@ -702,20 +1192,25 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: AppColors.of(context).surface,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: AppColors.of(context).border),
           ),
           child: Row(
             children: [
-              Icon(_getFileIcon(plan.fileName), size: 20, color: AppColors.primary),
+              Icon(
+                _getFileIcon(plan.fileName),
+                size: 20,
+                color: AppColors.of(context).primaryAccent,
+              ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  '${plan.fileName ?? plan.documentTitle ?? "Document"} • ${_formatNumber(recommendation.wordCount)} words • ${recommendation.pageCount} pages',
-                  style: AppTypography.bodySmall.copyWith(
+                  '${plan.fileName ?? plan.documentTitle ?? "Document"}'
+                  '${words == null ? '' : ' • ${_formatNumber(words)} extracted words'}',
+                  style: AppTypography.of(context).bodySmall!.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
+                    color: AppColors.of(context).textPrimary,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -725,88 +1220,11 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
         ),
         const SizedBox(height: AppSpacing.md),
 
-        // Compact Recommendation Card
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: AppColors.primaryLight.withValues(alpha: 0.4),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  color: AppColors.primaryDark,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Recommended Study Period',
-                      style: AppTypography.labelMedium.copyWith(
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${recommendation.recommendedDays} days',
-                      style: AppTypography.titleMedium.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '“${recommendation.reason}”',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              ElevatedButton(
-                onPressed: () {
-                  setState(() => _isCustomMode = false);
-                  notifier.setDateRange(
-                    recommendation.startDate,
-                    recommendation.endDate,
-                  );
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: isUsingRecommended
-                      ? AppColors.primaryLight
-                      : AppColors.primaryDark,
-                  foregroundColor: isUsingRecommended
-                      ? AppColors.primaryDark
-                      : Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  minimumSize: const Size(0, 36),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: isUsingRecommended
-                        ? BorderSide(color: AppColors.primary.withValues(alpha: 0.5))
-                        : BorderSide.none,
-                  ),
-                ),
-                child: Text(
-                  isUsingRecommended ? 'Applied' : 'Use Recommended',
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
-                ),
-              ),
-            ],
-          ),
+        StudyRecommendationCard(
+          recommendation: recommendation,
+          loading: loading,
+          applied: isUsingRecommended,
+          onApply: applyRecommendation,
         ),
         const SizedBox(height: AppSpacing.md),
 
@@ -818,28 +1236,43 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
             final isSelected = preset['isSelected'] as bool;
             final label = preset['label'] as String;
             final onTap = preset['onTap'] as VoidCallback;
+            final days = preset['days'] as int;
+            final available = days < 0 || canApplyDuration(days);
 
             return Material(
               color: Colors.transparent,
               child: InkWell(
-                onTap: onTap,
+                onTap: available ? onTap : null,
                 borderRadius: BorderRadius.circular(8),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
-                    color: isSelected ? AppColors.primaryDark : AppColors.surface,
+                    color: isSelected
+                        ? AppColors.primaryDark
+                        : AppColors.of(context).surface,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: isSelected ? AppColors.primaryDark : AppColors.border,
+                      color: isSelected
+                          ? AppColors.primaryDark
+                          : AppColors.of(context).border,
                       width: 1.2,
                     ),
                   ),
                   child: Text(
                     label,
-                    style: AppTypography.labelMedium.copyWith(
-                      color: isSelected ? Colors.white : AppColors.textPrimary,
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    style: AppTypography.of(context).labelMedium!.copyWith(
+                      color: available
+                          ? (isSelected
+                                ? Colors.white
+                                : AppColors.of(context).textPrimary)
+                          : Theme.of(context).disabledColor,
+                      fontWeight: isSelected
+                          ? FontWeight.w700
+                          : FontWeight.w600,
                     ),
                   ),
                 ),
@@ -853,8 +1286,10 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
         AppCalendar(
           startDate: plan.startDate,
           endDate: plan.endDate,
-          firstDate: DateTime.now().subtract(const Duration(days: 1)),
-          lastDate: DateTime.now().add(const Duration(days: 365)),
+          firstDate: rules.today,
+          lastDate: StudyScheduleRules.day(rules.today, 365),
+          selectableDay: rules.allowsDate,
+          currentDate: rules.today,
           onRangeChanged: (start, end) {
             setState(() => _isCustomMode = true);
             notifier.setDateRange(start, end);
@@ -867,15 +1302,17 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.primaryLight.withValues(alpha: 0.3),
+              color: AppColors.of(context).primaryLight.withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: 0.3),
+              ),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.calendar_month_rounded,
-                  color: AppColors.primaryDark,
+                  color: AppColors.of(context).primaryDarkAccent,
                 ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
@@ -884,8 +1321,8 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                     children: [
                       Text(
                         'Study period',
-                        style: AppTypography.labelMedium.copyWith(
-                          color: AppColors.textSecondary,
+                        style: AppTypography.of(context).labelMedium!.copyWith(
+                          color: AppColors.of(context).textSecondary,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -893,10 +1330,10 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                         plan.endDate == null
                             ? '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year} → Select an end date'
                             : (plan.totalDays == 1
-                                ? '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year}'
-                                : '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year} → ${plan.effectiveEndDate!.day} ${_getMonth(plan.effectiveEndDate!.month)} ${plan.effectiveEndDate!.year}'),
-                        style: AppTypography.titleSmall.copyWith(
-                          color: AppColors.primaryDark,
+                                  ? '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year}'
+                                  : '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year} → ${plan.effectiveEndDate!.day} ${_getMonth(plan.effectiveEndDate!.month)} ${plan.effectiveEndDate!.year}'),
+                        style: AppTypography.of(context).titleSmall!.copyWith(
+                          color: AppColors.of(context).primaryDarkAccent,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -904,15 +1341,22 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
-                    color: plan.endDate == null ? AppColors.textSecondary : AppColors.primaryDark,
+                    color: plan.endDate == null
+                        ? AppColors.of(context).textSecondary
+                        : AppColors.primaryDark,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     plan.endDate == null
                         ? 'Selecting...'
-                        : (plan.totalDays == 1 ? '1 day' : '${plan.totalDays} days'),
+                        : (plan.totalDays == 1
+                              ? '1 day'
+                              : '${plan.totalDays} days'),
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w700,
@@ -926,15 +1370,20 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
         ],
 
         // Subtle Large Document Warning (if selected duration is much shorter than recommended)
-        if (recommendation.isShortPeriod(plan.totalDays) &&
+        if (days != null &&
+            days > 3 &&
+            plan.effectiveEndDate != null &&
+            plan.totalDays < (days / 2).round() &&
             !_shortPeriodWarningDismissed) ...[
           const SizedBox(height: AppSpacing.md),
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.warning.withValues(alpha: 0.08),
+              color: AppColors.of(context).warning.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+              border: Border.all(
+                color: AppColors.of(context).warning.withValues(alpha: 0.4),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -942,17 +1391,17 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.warning_amber_rounded,
-                      color: AppColors.warning,
+                      color: AppColors.of(context).warning,
                       size: 20,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        recommendation.shortPeriodWarning(plan.totalDays),
-                        style: AppTypography.bodySmall.copyWith(
-                          color: AppColors.textPrimary,
+                        'This is a short period for the document. You can keep ${plan.totalDays} days and customize the workload.',
+                        style: AppTypography.of(context).bodySmall!.copyWith(
+                          color: AppColors.of(context).textPrimary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -969,20 +1418,15 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                       },
                       child: Text(
                         'Keep ${plan.totalDays} days',
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
+                        style: TextStyle(
+                          color: AppColors.of(context).textSecondary,
                           fontSize: 12,
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     ElevatedButton(
-                      onPressed: () {
-                        notifier.setDateRange(
-                          recommendation.startDate,
-                          recommendation.endDate,
-                        );
-                      },
+                      onPressed: !loading ? applyRecommendation : null,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primaryDark,
                         foregroundColor: Colors.white,
@@ -993,8 +1437,11 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                         minimumSize: const Size(0, 32),
                       ),
                       child: Text(
-                        'Use Recommended ${recommendation.recommendedDays} days',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        'Use Recommended $days days',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
@@ -1016,12 +1463,16 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
       children: [
         Text(
           'Step 4 of 7',
-          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+          style: AppTypography.of(
+            context,
+          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'When should we send notifications?',
-          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+          style: AppTypography.of(
+            context,
+          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: AppSpacing.xl),
         Row(
@@ -1029,6 +1480,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
             Expanded(
               child: _buildTimePickerBox(
                 context: context,
+                plan: plan,
                 label: 'FROM',
                 hour: plan.activeStartHour,
                 minute: plan.activeStartMinute,
@@ -1043,14 +1495,15 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
               ),
             ),
             const SizedBox(width: AppSpacing.md),
-            const Icon(
+            Icon(
               Icons.arrow_forward_rounded,
-              color: AppColors.textSecondary,
+              color: AppColors.of(context).textSecondary,
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
               child: _buildTimePickerBox(
                 context: context,
+                plan: plan,
                 label: 'TO',
                 hour: plan.activeEndHour,
                 minute: plan.activeEndMinute,
@@ -1071,21 +1524,23 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.primaryLight,
+              color: AppColors.of(context).primaryLight,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.access_time_filled_rounded,
-                  color: AppColors.primaryDark,
+                  color: AppColors.of(context).primaryDarkAccent,
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                Text(
-                  'Study window: ${(plan.activeWindowMinutes / 60).toStringAsFixed(1)} hours',
-                  style: AppTypography.titleSmall.copyWith(
-                    color: AppColors.primaryDark,
-                    fontWeight: FontWeight.w600,
+                Flexible(
+                  child: Text(
+                    'Study window: ${(plan.activeWindowMinutes / 60).toStringAsFixed(1)} hours',
+                    style: AppTypography.of(context).titleSmall!.copyWith(
+                      color: AppColors.of(context).primaryDarkAccent,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -1095,17 +1550,20 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.error.withValues(alpha: 0.1),
+              color: AppColors.of(context).error.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
               children: [
-                const Icon(Icons.error_outline_rounded, color: AppColors.error),
+                Icon(
+                  Icons.error_outline_rounded,
+                  color: AppColors.of(context).error,
+                ),
                 const SizedBox(width: AppSpacing.sm),
                 Text(
                   'End time must be after start time.',
-                  style: AppTypography.titleSmall.copyWith(
-                    color: AppColors.error,
+                  style: AppTypography.of(context).titleSmall!.copyWith(
+                    color: AppColors.of(context).error,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1118,6 +1576,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
 
   Widget _buildTimePickerBox({
     required BuildContext context,
+    required StudyPlanModel plan,
     required String label,
     required int hour,
     required int minute,
@@ -1130,35 +1589,47 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
 
     return InkWell(
       onTap: () async {
-        final time = await showTimePicker(
+        final time = await showDialog<TimeOfDay>(
           context: context,
-          initialTime: TimeOfDay(hour: hour, minute: minute),
+          builder: (_) => StudyTimePicker(
+            plan: plan,
+            isStart: label == 'FROM',
+            initialTime: TimeOfDay(hour: hour, minute: minute),
+          ),
         );
-        if (time != null) onChanged(time);
+        if (mounted &&
+            time != null &&
+            _rules().allowsTime(
+              plan,
+              time.hour * 60 + time.minute,
+              isStart: label == 'FROM',
+            )) {
+          onChanged(time);
+        }
       },
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.all(AppSpacing.md),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: AppColors.of(context).surface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(color: AppColors.of(context).border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               label,
-              style: AppTypography.labelMedium.copyWith(
-                color: AppColors.textSecondary,
+              style: AppTypography.of(context).labelMedium!.copyWith(
+                color: AppColors.of(context).textSecondary,
               ),
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
               timeStr,
-              style: AppTypography.titleLarge.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+              style: AppTypography.of(
+                context,
+              ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
             ),
           ],
         ),
@@ -1169,51 +1640,92 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
   Widget _buildStep5Frequency(
     StudyPlanModel plan,
     StudyPlanSetupNotifier notifier,
+    StudySchedulePreview preview,
   ) {
+    final count = plan.maxNotifications;
+    final canIncrease =
+        count > 0 && count < StudyPlanModel.maxDailyNotifications;
+    final unit = plan.customIntervalUnit;
+    final needsConfirmation = preview.needsConfirmation(plan);
+    final todayOnly =
+        plan.totalDays == 1 && plan.effectiveStartDate == _rules().today;
+    final feedback =
+        preview.error ??
+        (needsConfirmation
+            ? 'Fewer sessions fit these dates and hours at the selected interval. Adjust the schedule or confirm the sessions below.${todayOnly ? ' You can also choose tomorrow.' : ''}'
+            : preview.isPartial(plan)
+            ? 'Available sessions confirmed. Your daily maximum remains $count.'
+            : 'Your selected window fits the requested maximum of $count per day.');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Step 5 of 7',
-          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+          style: AppTypography.of(
+            context,
+          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'How often should we notify you?',
-          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+          style: AppTypography.of(
+            context,
+          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: AppSpacing.xl),
 
         Text(
           'Notify me every',
-          style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w600),
+          style: AppTypography.of(
+            context,
+          ).titleSmall!.copyWith(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: AppSpacing.sm),
         Wrap(
           spacing: AppSpacing.md,
           runSpacing: AppSpacing.md,
-          children: [10, 15, 30, 60].map((mins) {
-            final isSelected = plan.intervalMinutes == mins;
-            return Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => notifier.setIntervalMinutes(mins),
-                borderRadius: BorderRadius.circular(12),
-                child: Ink(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: isSelected ? AppColors.primary : AppColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isSelected ? AppColors.primary : AppColors.border,
-                      width: 1.5,
+          children: [...StudyScheduleRules.intervalOptions, null].map((mins) {
+            final isSelected = mins == null
+                ? unit != null
+                : unit == null && plan.intervalMinutes == mins;
+            return Semantics(
+              selected: isSelected,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: mins == null
+                      ? notifier.selectCustomInterval
+                      : () => notifier.setIntervalMinutes(mins),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Ink(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
                     ),
-                  ),
-                  child: Text(
-                    mins == 60 ? '1 hour' : '$mins min',
-                    style: AppTypography.titleSmall.copyWith(
-                      color: isSelected ? Colors.white : AppColors.textPrimary,
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? AppColors.primary
+                          : AppColors.of(context).surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isSelected
+                            ? AppColors.primary
+                            : AppColors.of(context).border,
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Text(
+                      mins == null
+                          ? 'Custom'
+                          : (mins == 60 ? '1 hour' : '$mins min'),
+                      style: AppTypography.of(context).titleSmall!.copyWith(
+                        color: isSelected
+                            ? Colors.white
+                            : AppColors.of(context).textPrimary,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -1221,19 +1733,49 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
             );
           }).toList(),
         ),
+        if (unit != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: StudyScheduleNumberField(
+                  key: const ValueKey('custom-interval-input'),
+                  label: 'Interval',
+                  value: plan.customIntervalInput,
+                  onChanged: notifier.setCustomIntervalInput,
+                  style: AppTypography.of(context).bodyMedium!,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              DropdownButton<StudyIntervalUnit>(
+                key: const ValueKey('custom-interval-unit'),
+                value: unit,
+                onChanged: (unit) {
+                  if (unit != null) notifier.setCustomIntervalUnit(unit);
+                },
+                items: [
+                  for (final option in StudyIntervalUnit.values)
+                    DropdownMenuItem(value: option, child: Text(option.label)),
+                ],
+              ),
+            ],
+          ),
+        ],
 
         const SizedBox(height: AppSpacing.xl),
 
         Text(
           'Maximum notifications per day',
-          style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w600),
+          style: AppTypography.of(
+            context,
+          ).titleSmall!.copyWith(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: AppSpacing.sm),
         Container(
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: AppColors.of(context).surface,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border, width: 1.5),
+            border: Border.all(color: AppColors.of(context).border, width: 1.5),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1242,14 +1784,22 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                 color: Colors.transparent,
                 child: InkWell(
                   onTap: plan.maxNotifications > 1
-                      ? () => notifier.setMaxNotifications(plan.maxNotifications - 1)
+                      ? () => notifier.setMaxNotifications(
+                          plan.maxNotifications - 1,
+                        )
                       : null,
-                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(10)),
+                  borderRadius: const BorderRadius.horizontal(
+                    left: Radius.circular(10),
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Icon(
                       Icons.remove_rounded,
-                      color: plan.maxNotifications > 1 ? AppColors.primary : AppColors.textSecondary.withValues(alpha: 0.3),
+                      color: plan.maxNotifications > 1
+                          ? AppColors.of(context).primaryAccent
+                          : AppColors.of(
+                              context,
+                            ).textSecondary.withValues(alpha: 0.3),
                       size: 24,
                     ),
                   ),
@@ -1260,22 +1810,43 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   border: Border.symmetric(
-                    vertical: BorderSide(color: AppColors.border, width: 1.5),
+                    vertical: BorderSide(
+                      color: AppColors.of(context).border,
+                      width: 1.5,
+                    ),
                   ),
                 ),
-                child: Text(
-                  '${plan.maxNotifications}',
-                  style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w700),
+                child: StudyScheduleNumberField(
+                  key: const ValueKey('daily-notification-count'),
+                  label: 'Maximum notifications per day',
+                  value: plan.notificationCountText,
+                  onChanged: notifier.setNotificationCountInput,
+                  style: AppTypography.of(
+                    context,
+                  ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
+                  compact: true,
                 ),
               ),
               Material(
                 color: Colors.transparent,
                 child: InkWell(
-                  onTap: () => notifier.setMaxNotifications(plan.maxNotifications + 1),
-                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(10)),
-                  child: const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Icon(Icons.add_rounded, color: AppColors.primary, size: 24),
+                  onTap: canIncrease
+                      ? () => notifier.setMaxNotifications(
+                          plan.maxNotifications + 1,
+                        )
+                      : null,
+                  borderRadius: const BorderRadius.horizontal(
+                    right: Radius.circular(10),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Icon(
+                      Icons.add_rounded,
+                      color: canIncrease
+                          ? AppColors.of(context).primaryAccent
+                          : Theme.of(context).disabledColor,
+                      size: 24,
+                    ),
                   ),
                 ),
               ),
@@ -1283,80 +1854,82 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.xs),
-        Text(
-          '${plan.maxNotifications} notifications/day × ${plan.totalDays} ${plan.totalDays == 1 ? "day" : "days"} = ${plan.totalPlanNotifications} total notifications across this plan',
-          style: AppTypography.bodySmall.copyWith(
-            color: AppColors.textSecondary,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
+        _buildSessionStats(plan, preview),
 
         const SizedBox(height: AppSpacing.xl),
 
-        if (plan.validationErrorMessage != null)
+        if (preview.error != null || needsConfirmation)
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.warning.withValues(alpha: 0.05),
+              color: AppColors.of(context).warning.withValues(alpha: 0.05),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: AppColors.warning.withValues(alpha: 0.3),
+                color: AppColors.of(context).warning.withValues(alpha: 0.3),
               ),
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.warning_amber_rounded,
-                      color: AppColors.warning,
+                      color: AppColors.of(context).warning,
                       size: 20,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        plan.validationErrorMessage!,
-                        style: AppTypography.bodyMedium.copyWith(
-                          color: AppColors.textPrimary,
+                        feedback,
+                        style: AppTypography.of(context).bodyMedium!.copyWith(
+                          color: AppColors.of(context).textPrimary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.md),
-                AppButton.outline(
-                  label: 'Use ${plan.maxPossibleNotifications}',
-                  height: 40,
-                  onPressed: () => notifier.setMaxNotifications(
-                    plan.maxPossibleNotifications,
+                if (needsConfirmation) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  AppButton.outline(
+                    label:
+                        'Confirm ${preview.sessionCount} ${preview.sessionCount == 1 ? 'session' : 'sessions'}',
+                    wrapLabel: true,
+                    onPressed: () =>
+                        notifier.confirmAvailableSessions(preview.timestamps),
                   ),
-                ),
+                ],
               ],
             ),
           )
         else
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
             decoration: BoxDecoration(
-              color: AppColors.success.withValues(alpha: 0.05),
+              color: AppColors.of(context).success.withValues(alpha: 0.05),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.success.withValues(alpha: 0.2)),
+              border: Border.all(
+                color: AppColors.of(context).success.withValues(alpha: 0.2),
+              ),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.check_circle_outline_rounded,
-                  color: AppColors.success,
+                  color: AppColors.of(context).success,
                   size: 20,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    '${plan.maxNotifications} notifications fit perfectly in this time window.',
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.textPrimary,
+                    feedback,
+                    style: AppTypography.of(context).bodySmall!.copyWith(
+                      color: AppColors.of(context).textPrimary,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -1368,35 +1941,86 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
     );
   }
 
+  Widget _buildSessionStats(StudyPlanModel plan, StudySchedulePreview preview) {
+    final style = AppTypography.of(context).bodySmall!.copyWith(
+      color: AppColors.of(context).textSecondary,
+      fontWeight: FontWeight.w500,
+    );
+    if (preview.sessionCount == 0) {
+      return Text('No future sessions currently fit.', style: style);
+    }
+    final counts =
+        preview.slotsByDay.values.map((day) => day.length).toSet().toList()
+          ..sort();
+    final perDay = counts.length == 1
+        ? '${counts.single}'
+        : '${counts.first}–${counts.last}';
+    final items = preview.sessionCount * plan.itemsPerSession;
+    final itemLabel = switch (plan.contentType) {
+      LearningMode.quiz => items == 1 ? 'MCQ' : 'MCQs',
+      LearningMode.flashcards => items == 1 ? 'flashcard' : 'flashcards',
+      LearningMode.summary =>
+        items == 1 ? 'summary portion' : 'summary portions',
+      LearningMode.keyPoints => items == 1 ? 'key point' : 'key points',
+      null => null,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: AppSpacing.xs,
+      children: [
+        Text(
+          '${preview.sessionCount} future ${preview.sessionCount == 1 ? 'session' : 'sessions'}',
+          style: style,
+        ),
+        Text(
+          '${preview.validDays} of ${preview.slotsByDay.length} study '
+          '${preview.slotsByDay.length == 1 ? 'day' : 'days'} with sessions. $perDay per day.',
+          style: style,
+        ),
+        if (itemLabel != null)
+          Text('$items $itemLabel to review', style: style),
+      ],
+    );
+  }
+
   Widget _buildStep6Configuration(
     StudyPlanModel plan,
     StudyPlanSetupNotifier notifier,
   ) {
+    final quizCounts = {3, 5, 10, 20, 50, plan.quizQuestionCount}.toList()
+      ..sort();
+    final keyPointCounts = {5, 10, 15, 20, plan.keyPointCount}.toList()..sort();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Step 6 of 7',
-          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+          style: AppTypography.of(
+            context,
+          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'Configure Generated Content',
-          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+          style: AppTypography.of(
+            context,
+          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: AppSpacing.md),
 
-        if (plan.learningModes.contains(LearningMode.quiz))
+        if (plan.contentType == LearningMode.quiz)
           _buildConfigSection(
             title: 'Quiz Settings',
             children: [
               _buildDropdown(
                 label: 'Number of Questions',
-                options: ['5 Questions', '10 Questions', '20 Questions', '50 Questions'],
+                options: quizCounts.map((count) => '$count Questions').toList(),
                 value: '${plan.quizQuestionCount} Questions',
                 onChanged: (val) {
                   if (val != null) {
-                    notifier.setQuizQuestionCount(int.parse(val.split(' ').first));
+                    notifier.setQuizQuestionCount(
+                      int.parse(val.split(' ').first),
+                    );
                   }
                 },
               ),
@@ -1409,10 +2033,21 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
                   if (val != null) notifier.setQuizDifficulty(val);
                 },
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Keep selected difficulty'),
+                subtitle: const Text('Override adaptive difficulty for this plan.'),
+                value: plan.difficultyLocked,
+                onChanged: notifier.setDifficultyLocked,
+              ),
               const SizedBox(height: AppSpacing.md),
               _buildDropdown(
                 label: 'Question Type',
-                options: ['Single-Answer Multiple Choice', 'Multiple-Answer Multiple Choice', 'True / False'],
+                options: [
+                  'Single-Answer Multiple Choice',
+                  'Multiple-Answer Multiple Choice',
+                  'True / False',
+                ],
                 value: plan.quizQuestionType,
                 onChanged: (val) {
                   if (val != null) notifier.setQuizQuestionType(val);
@@ -1423,7 +2058,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
             ],
           ),
 
-        if (plan.learningModes.contains(LearningMode.flashcards))
+        if (plan.contentType == LearningMode.flashcards)
           _buildConfigSection(
             title: 'Flashcard Settings',
             children: [
@@ -1433,7 +2068,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
             ],
           ),
 
-        if (plan.learningModes.contains(LearningMode.summary))
+        if (plan.contentType == LearningMode.summary)
           _buildConfigSection(
             title: 'Summary Settings',
             children: [
@@ -1450,13 +2085,15 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
             ],
           ),
 
-        if (plan.learningModes.contains(LearningMode.keyPoints))
+        if (plan.contentType == LearningMode.keyPoints)
           _buildConfigSection(
             title: 'Key Point Settings',
             children: [
               _buildDropdown(
-                label: 'Number of Key Points',
-                options: ['5 points', '10 points', '15 points', '20 points'],
+                label: 'Key points per notification',
+                options: keyPointCounts
+                    .map((count) => '$count points')
+                    .toList(),
                 value: '${plan.keyPointCount} points',
                 onChanged: (val) {
                   if (val != null) {
@@ -1479,9 +2116,9 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.02),
@@ -1493,7 +2130,9 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
       child: ExpansionTile(
         title: Text(
           title,
-          style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w700),
+          style: AppTypography.of(
+            context,
+          ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
         ),
         initiallyExpanded: true,
         childrenPadding: const EdgeInsets.all(AppSpacing.lg).copyWith(top: 0),
@@ -1509,43 +2148,51 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
     String? value,
     ValueChanged<String?>? onChanged,
   }) {
-    final selectedValue = (value != null && options.contains(value)) ? value : options.first;
+    final selectedValue = (value != null && options.contains(value))
+        ? value
+        : options.first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: AppTypography.labelMedium.copyWith(
-            color: AppColors.textSecondary,
-          ),
+          style: AppTypography.of(
+            context,
+          ).labelMedium!.copyWith(color: AppColors.of(context).textSecondary),
         ),
         const SizedBox(height: 6),
         Container(
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: AppColors.surface,
-            border: Border.all(color: AppColors.border),
+            color: AppColors.of(context).surface,
+            border: Border.all(color: AppColors.of(context).border),
             borderRadius: BorderRadius.circular(10),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               isExpanded: true,
               value: selectedValue,
-              icon: const Icon(Icons.expand_more_rounded, color: AppColors.textSecondary, size: 20),
-              dropdownColor: AppColors.surface,
+              icon: Icon(
+                Icons.expand_more_rounded,
+                color: AppColors.of(context).textSecondary,
+                size: 20,
+              ),
+              dropdownColor: AppColors.of(context).surface,
               borderRadius: BorderRadius.circular(12),
               items: options
-                  .map((e) => DropdownMenuItem(
-                        value: e,
-                        child: Text(
-                          e,
-                          style: AppTypography.bodyMedium.copyWith(
-                            color: AppColors.textPrimary,
-                            fontWeight: FontWeight.w500,
-                          ),
+                  .map(
+                    (e) => DropdownMenuItem(
+                      value: e,
+                      child: Text(
+                        e,
+                        style: AppTypography.of(context).bodyMedium!.copyWith(
+                          color: AppColors.of(context).textPrimary,
+                          fontWeight: FontWeight.w500,
                         ),
-                      ))
+                      ),
+                    ),
+                  )
                   .toList(),
               onChanged: onChanged ?? (_) {},
             ),
@@ -1555,156 +2202,176 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
     );
   }
 
-  Widget _buildFlashcardCountSelector(StudyPlanModel plan, StudyPlanSetupNotifier notifier) {
+  Widget _buildFlashcardCountSelector(
+    StudyPlanModel plan,
+    StudyPlanSetupNotifier notifier,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Flashcards to Generate',
-          style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w600),
+          style: AppTypography.of(
+            context,
+          ).titleSmall!.copyWith(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 4),
         Text(
           'Creates a reusable notification pool.',
-          style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+          style: AppTypography.of(
+            context,
+          ).bodySmall!.copyWith(color: AppColors.of(context).textSecondary),
         ),
         const SizedBox(height: AppSpacing.md),
         Wrap(
           spacing: AppSpacing.md,
           runSpacing: AppSpacing.md,
-          children: [10, 20, 30, 50].map((count) {
-            final isSelected = plan.flashcardCount == count;
-            return Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => notifier.setFlashcardCount(count),
-                borderRadius: BorderRadius.circular(12),
-                child: Ink(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: isSelected ? AppColors.primary : AppColors.surface,
+          children: ({10, 20, 30, 50, plan.flashcardCount}.toList()..sort())
+              .map((count) {
+                final isSelected = plan.flashcardCount == count;
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => notifier.setFlashcardCount(count),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isSelected ? AppColors.primary : AppColors.border,
-                      width: 1.5,
+                    child: Ink(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AppColors.primary
+                            : AppColors.of(context).surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isSelected
+                              ? AppColors.primary
+                              : AppColors.of(context).border,
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Text(
+                        '$count cards',
+                        style: AppTypography.of(context).titleSmall!.copyWith(
+                          color: isSelected
+                              ? Colors.white
+                              : AppColors.of(context).textPrimary,
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ),
-                  child: Text(
-                    '$count cards',
-                    style: AppTypography.titleSmall.copyWith(
-                      color: isSelected ? Colors.white : AppColors.textPrimary,
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
+                );
+              })
+              .toList(),
         ),
       ],
     );
   }
 
-  Widget _buildTopicsSelector(StudyPlanModel plan, StudyPlanSetupNotifier notifier) {
-    final topics = plan.availableTopics.isNotEmpty
-        ? plan.availableTopics
-        : const [
-            'Foundational Overview',
-            'Core Mechanisms',
-            'Key Applications',
-            'Exam High-Yield Points',
-          ];
-    
+  Widget _buildTopicsSelector(
+    StudyPlanModel plan,
+    StudyPlanSetupNotifier notifier,
+  ) {
+    final topics = plan.availableTopics;
     final selectedCount = plan.selectedTopics.length;
-    
+    final labels = topics.map(_topicLabel).toList();
+    final referenceCounts = <String, int>{};
+    for (final label in labels) {
+      if (label.reference case final reference?) {
+        referenceCounts.update(
+          reference,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+      }
+    }
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Concept Focus',
-                  style: AppTypography.titleSmall.copyWith(fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  '$selectedCount of ${topics.length} selected',
-                  style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
-                ),
-              ],
-            ),
-            TextButton(
-              onPressed: () {
-                if (selectedCount == topics.length) {
-                  notifier.clearAllTopics();
-                } else {
-                  notifier.selectAllTopics(topics);
-                }
-              },
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(
-                selectedCount == topics.length ? 'Clear All' : 'Select All',
-                style: AppTypography.labelMedium.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Concept Focus',
+                    style: AppTypography.of(
+                      context,
+                    ).titleSmall!.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    '$selectedCount of ${topics.length} selected',
+                    style: AppTypography.of(context).bodySmall!.copyWith(
+                      color: AppColors.of(context).textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ),
+            if (topics.isNotEmpty)
+              Flexible(
+                child: Align(
+                  alignment: AlignmentDirectional.topEnd,
+                  child: TextButton(
+                    onPressed: () {
+                      if (selectedCount == topics.length) {
+                        notifier.clearAllTopics();
+                      } else {
+                        notifier.selectAllTopics(topics);
+                      }
+                    },
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: AppSpacing.xs,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      selectedCount == topics.length
+                          ? 'Clear All'
+                          : 'Select All',
+                      textAlign: TextAlign.center,
+                      style: AppTypography.of(context).labelMedium!.copyWith(
+                        color: AppColors.of(context).primaryAccent,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: topics.map((topic) {
-            final isSelected = plan.selectedTopics.contains(topic);
-            return Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => notifier.toggleTopic(topic),
-                borderRadius: BorderRadius.circular(8),
-                child: Ink(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: isSelected ? AppColors.primaryLight.withValues(alpha: 0.3) : AppColors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isSelected ? AppColors.primary : AppColors.border,
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (isSelected) ...[
-                        const Icon(Icons.check_rounded, size: 16, color: AppColors.primaryDark),
-                        const SizedBox(width: 6),
-                      ],
-                      Text(
-                        topic,
-                        style: AppTypography.bodyMedium.copyWith(
-                          color: isSelected ? AppColors.primaryDark : AppColors.textPrimary,
-                          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-        if (selectedCount == 0)
+        for (var index = 0; index < topics.length; index++) ...[
+          if (index > 0) const SizedBox(height: AppSpacing.sm),
+          _buildTopicTile(
+            title: labels[index].title,
+            reference:
+                (referenceCounts[labels[index].reference] ?? 0) > 1 &&
+                    labels[index].section != null
+                ? '${labels[index].reference} · Section ${labels[index].section}'
+                : labels[index].reference,
+            selected: plan.selectedTopics.contains(topics[index]),
+            onPressed: () => notifier.toggleTopic(topics[index]),
+          ),
+        ],
+        if (topics.isEmpty || selectedCount == 0)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Text(
-              'Select at least one topic.',
-              style: AppTypography.bodySmall.copyWith(
-                color: AppColors.error,
+              topics.isEmpty
+                  ? 'No source sections are available.'
+                  : 'Select at least one topic.',
+              style: AppTypography.of(context).bodySmall!.copyWith(
+                color: AppColors.of(context).error,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -1713,68 +2380,139 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
     );
   }
 
-  Widget _buildStep7Review(StudyPlanModel plan) {
+  static final _sectionLabel = RegExp(r'^(.+?) · (\d+) — (.*)$', dotAll: true);
+  static final _pageOrSlide = RegExp(
+    r'^((?:Page|Slide)\s+\d+)\b(?:\s*[:–—-]\s*|\s+)?(.*)$',
+    dotAll: true,
+  );
+
+  ({String title, String? reference, String? section}) _topicLabel(
+    String label,
+  ) {
+    final parts = _sectionLabel.firstMatch(label);
+    final heading = parts?[1] ?? label;
+    final section = parts?[2];
+    final excerpt = parts?[3]?.trim() ?? '';
+    final location = _pageOrSlide.firstMatch(heading);
+    if (location != null) {
+      final reference = location[1]!;
+      final name = location[2]!.trim();
+      final excerptLocation = _pageOrSlide.firstMatch(excerpt);
+      final description = excerptLocation?[1] == reference
+          ? excerptLocation![2]!.trim()
+          : excerpt;
+      return (
+        title: name.isNotEmpty
+            ? name
+            : (description.isNotEmpty ? description : 'Source section'),
+        reference: reference,
+        section: section,
+      );
+    }
+    return (
+      title: heading == 'Section' && excerpt.isNotEmpty ? excerpt : heading,
+      reference: section == null ? null : 'Section $section',
+      section: section,
+    );
+  }
+
+  Widget _buildTopicTile({
+    required String title,
+    required String? reference,
+    required bool selected,
+    required VoidCallback onPressed,
+  }) {
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(8),
+          child: Ink(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: selected
+                  ? AppColors.of(context).primaryLight.withValues(alpha: 0.3)
+                  : AppColors.of(context).surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: selected
+                    ? AppColors.primary
+                    : AppColors.of(context).border,
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 16,
+                  child: selected
+                      ? Icon(
+                          Icons.check_rounded,
+                          size: 16,
+                          color: AppColors.of(context).primaryDarkAccent,
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: AppTypography.of(context).bodyMedium!.copyWith(
+                          color: selected
+                              ? AppColors.of(context).primaryDarkAccent
+                              : AppColors.of(context).textPrimary,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                      if (reference != null)
+                        Text(
+                          reference,
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStep7Review(StudyPlanModel plan, StudySchedulePreview preview) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Step 7 of 7',
-          style: AppTypography.labelMedium.copyWith(color: AppColors.primary),
+          style: AppTypography.of(
+            context,
+          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           'Schedule Preview',
-          style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+          style: AppTypography.of(
+            context,
+          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: AppSpacing.md),
 
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ReviewRow(
-                label: 'Study Material',
-                value: plan.fileName ?? 'Document',
-              ),
-              const Divider(height: 24),
-              _ReviewRow(
-                label: 'Revision Type',
-                value: plan.learningModes.map((e) => e.label).join(' + '),
-              ),
-              const Divider(height: 24),
-              _ReviewRow(
-                label: 'Study Period',
-                value: plan.effectiveStartDate != null
-                    ? (plan.totalDays == 1
-                        ? '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year}'
-                        : '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} – ${plan.effectiveEndDate!.day} ${_getMonth(plan.effectiveEndDate!.month)} ${plan.effectiveEndDate!.year}')
-                    : '',
-              ),
-              const Divider(height: 24),
-              _ReviewRow(
-                label: 'Duration',
-                value: plan.totalDays == 1 ? '1 day' : '${plan.totalDays} days',
-              ),
-              const Divider(height: 24),
-              _ReviewRow(
-                label: 'Time Window',
-                value:
-                    '${_formatTime(plan.activeStartHour, plan.activeStartMinute)} – ${_formatTime(plan.activeEndHour, plan.activeEndMinute)} daily',
-              ),
-              const Divider(height: 24),
-              _ReviewRow(
-                label: 'Frequency',
-                value: 'Every ${plan.intervalMinutes} minutes',
-              ),
-              const Divider(height: 24),
-              _ReviewRow(
-                label: 'Notifications',
-                value: '${plan.maxNotifications} notifications/day (${plan.totalPlanNotifications} total)',
-              ),
-            ],
-          ),
-        ),
+        StudyScheduleReview(plan: plan, preview: preview),
       ],
     );
   }
@@ -1793,17 +2531,20 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
     return buffer.toString().split('').reversed.join('');
   }
 
-  String _formatTime(int hour, int minute) {
-    final period = hour >= 12 ? 'PM' : 'AM';
-    final h = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour);
-    final m = minute.toString().padLeft(2, '0');
-    return '$h:$m $period';
-  }
-
   String _getMonth(int m) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return months[m - 1];
   }
@@ -1819,39 +2560,5 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen> {
       case LearningMode.keyPoints:
         return 'See the most important concepts.';
     }
-  }
-}
-
-class _ReviewRow extends StatelessWidget {
-  final String label;
-  final String value;
-  const _ReviewRow({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          flex: 2,
-          child: Text(
-            label,
-            style: AppTypography.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-            ),
-          ),
-        ),
-        Expanded(
-          flex: 3,
-          child: Text(
-            value,
-            style: AppTypography.titleSmall.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-            textAlign: TextAlign.right,
-          ),
-        ),
-      ],
-    );
   }
 }

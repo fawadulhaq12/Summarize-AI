@@ -3,8 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:summarizeai/app/router/route_names.dart';
-import 'package:summarizeai/features/action_items/presentation/screens/action_items_screen.dart';
-import 'package:summarizeai/features/study_plan/presentation/screens/study_plan_setup_screen.dart';
 import 'package:summarizeai/features/summarizer/domain/models/summary_model.dart';
 import 'package:summarizeai/features/summarizer/domain/models/summary_source.dart';
 import 'package:summarizeai/features/summarizer/presentation/providers/summary_provider.dart';

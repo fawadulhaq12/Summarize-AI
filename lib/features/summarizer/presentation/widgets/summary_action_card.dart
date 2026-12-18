@@ -26,14 +26,23 @@ class SummaryActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surfaceColor = isDark ? AppColors.darkSurface : AppColors.surface;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
-    final textPrimary = isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
-    final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final surfaceColor = isDark
+        ? AppColors.darkSurface
+        : AppColors.of(context).surface;
+    final borderColor = isDark
+        ? AppColors.darkBorder
+        : AppColors.of(context).border;
+    final textPrimary = isDark
+        ? AppColors.darkTextPrimary
+        : AppColors.of(context).textPrimary;
+    final textSecondary = isDark
+        ? AppColors.darkTextSecondary
+        : AppColors.of(context).textSecondary;
     final badgeFg = isDark ? AppColors.darkPrimaryDark : AppColors.primaryDark;
     final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
-    final chevronBg = isDark ? AppColors.darkSurfaceSubtle : AppColors.background;
+    final chevronBg = isDark
+        ? AppColors.darkSurfaceSubtle
+        : AppColors.of(context).background;
 
     return Material(
       color: Colors.transparent,
@@ -78,7 +87,7 @@ class SummaryActionCard extends StatelessWidget {
                         Text(
                           title,
                           textAlign: TextAlign.start,
-                          style: AppTypography.titleSmall.copyWith(
+                          style: AppTypography.of(context).titleSmall!.copyWith(
                             fontWeight: FontWeight.w700,
                             fontSize: 14.5,
                             color: textPrimary,
@@ -87,19 +96,21 @@ class SummaryActionCard extends StatelessWidget {
                         if (badge != null) ...[
                           Text(
                             '·',
-                            style: AppTypography.labelSmall.copyWith(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: textSecondary,
-                            ),
+                            style: AppTypography.of(context).labelSmall!
+                                .copyWith(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: textSecondary,
+                                ),
                           ),
                           Text(
                             badge!,
-                            style: AppTypography.labelSmall.copyWith(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: badgeFg,
-                            ),
+                            style: AppTypography.of(context).labelSmall!
+                                .copyWith(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: badgeFg,
+                                ),
                           ),
                         ],
                       ],
@@ -108,7 +119,7 @@ class SummaryActionCard extends StatelessWidget {
                     Text(
                       subtitle,
                       textAlign: TextAlign.start,
-                      style: AppTypography.bodySmall.copyWith(
+                      style: AppTypography.of(context).bodySmall!.copyWith(
                         color: textSecondary,
                         fontSize: 12.5,
                         height: 1.4,

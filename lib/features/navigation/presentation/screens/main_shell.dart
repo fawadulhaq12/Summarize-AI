@@ -17,7 +17,7 @@ class MainShell extends StatelessWidget {
 
     if (isMobile) {
       return Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: AppColors.of(context).background,
         body: navigationShell,
         bottomNavigationBar: AppBottomNav(
           currentIndex: navigationShell.currentIndex,
@@ -27,7 +27,7 @@ class MainShell extends StatelessWidget {
     }
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.of(context).background,
       body: Row(
         children: [
           AppNavigationRail(
@@ -35,10 +35,10 @@ class MainShell extends StatelessWidget {
             onDestinationSelected: _onTap,
             isExtended: isDesktop,
           ),
-          const VerticalDivider(
+          VerticalDivider(
             width: 1,
             thickness: 1,
-            color: AppColors.border,
+            color: AppColors.of(context).border,
           ),
           Expanded(child: navigationShell),
         ],

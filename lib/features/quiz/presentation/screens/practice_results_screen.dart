@@ -51,9 +51,11 @@ class PracticeResultsScreen extends ConsumerWidget {
           ),
           bottomNavigationBar: Container(
             padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
-              border: Border(top: BorderSide(color: AppColors.border)),
+            decoration: BoxDecoration(
+              color: AppColors.of(context).surface,
+              border: Border(
+                top: BorderSide(color: AppColors.of(context).border),
+              ),
             ),
             child: Row(
               children: [
@@ -103,8 +105,12 @@ class PracticeResultsScreen extends ConsumerWidget {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: isPassed
-                                  ? AppColors.success.withValues(alpha: 0.12)
-                                  : AppColors.warning.withValues(alpha: 0.12),
+                                  ? AppColors.of(
+                                      context,
+                                    ).success.withValues(alpha: 0.12)
+                                  : AppColors.of(
+                                      context,
+                                    ).warning.withValues(alpha: 0.12),
                             ),
                             child: Icon(
                               isPassed
@@ -112,37 +118,40 @@ class PracticeResultsScreen extends ConsumerWidget {
                                   : Icons.trending_up_rounded,
                               size: 44,
                               color: isPassed
-                                  ? AppColors.success
-                                  : AppColors.warning,
+                                  ? AppColors.of(context).success
+                                  : AppColors.of(context).warning,
                             ),
                           ),
                           const SizedBox(height: AppSpacing.md),
                           Text(
                             '${accuracy.toStringAsFixed(1)}% Accuracy',
-                            style: AppTypography.headlineMedium.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: isPassed
-                                  ? AppColors.success
-                                  : AppColors.warning,
-                            ),
+                            style: AppTypography.of(context).headlineMedium!
+                                .copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: isPassed
+                                      ? AppColors.of(context).success
+                                      : AppColors.of(context).warning,
+                                ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             isPassed
                                 ? 'Outstanding mastery on this topic!'
                                 : 'Good practice! Review incorrect concepts to reinforce retention.',
-                            style: AppTypography.bodySmall.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
+                            style: AppTypography.of(context).bodySmall!
+                                .copyWith(
+                                  color: AppColors.of(context).textSecondary,
+                                ),
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: AppSpacing.lg),
                           Text(
                             session.documentTitle,
-                            style: AppTypography.titleSmall.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: AppTypography.of(context).titleSmall!
+                                .copyWith(
+                                  color: AppColors.of(context).primaryAccent,
+                                  fontWeight: FontWeight.w600,
+                                ),
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -154,9 +163,9 @@ class PracticeResultsScreen extends ConsumerWidget {
                     // Metrics Grid (Total, Correct, Incorrect, Skipped, Time Spent)
                     Text(
                       'Session Performance Metrics',
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     GridView.count(
@@ -177,19 +186,19 @@ class PracticeResultsScreen extends ConsumerWidget {
                           label: 'Correct Answers',
                           value: '$correct',
                           icon: Icons.check_circle_outline_rounded,
-                          color: AppColors.success,
+                          color: AppColors.of(context).success,
                         ),
                         _StatTile(
                           label: 'Incorrect Answers',
                           value: '$incorrect',
                           icon: Icons.highlight_off_rounded,
-                          color: AppColors.error,
+                          color: AppColors.of(context).error,
                         ),
                         _StatTile(
                           label: 'Skipped Questions',
                           value: '$skipped',
                           icon: Icons.redo_rounded,
-                          color: AppColors.textTertiary,
+                          color: AppColors.of(context).textTertiary,
                         ),
                       ],
                     ),
@@ -201,31 +210,32 @@ class PracticeResultsScreen extends ConsumerWidget {
                         vertical: AppSpacing.sm,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: AppColors.of(context).surface,
                         borderRadius: AppSpacing.roundedSm,
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: AppColors.of(context).border),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.timer_outlined,
-                            color: AppColors.primary,
+                            color: AppColors.of(context).primaryAccent,
                             size: 20,
                           ),
                           const SizedBox(width: AppSpacing.sm),
                           Text(
                             'Total Time Spent:',
-                            style: AppTypography.bodyMedium.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: AppTypography.of(
+                              context,
+                            ).bodyMedium!.copyWith(fontWeight: FontWeight.w600),
                           ),
                           const Spacer(),
                           Text(
                             session.formattedTimeSpent,
-                            style: AppTypography.titleSmall.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
-                            ),
+                            style: AppTypography.of(context).titleSmall!
+                                .copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.of(context).primaryAccent,
+                                ),
                           ),
                         ],
                       ),
@@ -236,9 +246,9 @@ class PracticeResultsScreen extends ConsumerWidget {
                     // Performance by Concept Breakdown
                     Text(
                       'Performance by Concept',
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     ...conceptScores.values.map((cs) {
@@ -247,9 +257,11 @@ class PracticeResultsScreen extends ConsumerWidget {
                         margin: const EdgeInsets.only(bottom: AppSpacing.sm),
                         padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(
-                          color: AppColors.surface,
+                          color: AppColors.of(context).surface,
                           borderRadius: AppSpacing.roundedMd,
-                          border: Border.all(color: AppColors.border),
+                          border: Border.all(
+                            color: AppColors.of(context).border,
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -260,21 +272,22 @@ class PracticeResultsScreen extends ConsumerWidget {
                                 Expanded(
                                   child: Text(
                                     cs.conceptTitle,
-                                    style: AppTypography.titleSmall.copyWith(
-                                      fontSize: 14,
-                                    ),
+                                    style: AppTypography.of(
+                                      context,
+                                    ).titleSmall!.copyWith(fontSize: 14),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                                 Text(
                                   '${cs.correct}/${cs.total} (${pct.toStringAsFixed(0)}%)',
-                                  style: AppTypography.labelLarge.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: pct >= 70
-                                        ? AppColors.success
-                                        : AppColors.warning,
-                                  ),
+                                  style: AppTypography.of(context).labelLarge!
+                                      .copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: pct >= 70
+                                            ? AppColors.of(context).success
+                                            : AppColors.of(context).warning,
+                                      ),
                                 ),
                               ],
                             ),
@@ -286,11 +299,11 @@ class PracticeResultsScreen extends ConsumerWidget {
                                     ? cs.correct / cs.total
                                     : 0.0,
                                 minHeight: 6,
-                                backgroundColor: AppColors.border,
+                                backgroundColor: AppColors.of(context).border,
                                 valueColor: AlwaysStoppedAnimation<Color>(
                                   pct >= 70
-                                      ? AppColors.success
-                                      : AppColors.warning,
+                                      ? AppColors.of(context).success
+                                      : AppColors.of(context).warning,
                                 ),
                               ),
                             ),
@@ -306,10 +319,14 @@ class PracticeResultsScreen extends ConsumerWidget {
                       Container(
                         padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(
-                          color: AppColors.warningLight.withValues(alpha: 0.3),
+                          color: AppColors.of(
+                            context,
+                          ).warningLight.withValues(alpha: 0.3),
                           borderRadius: AppSpacing.roundedMd,
                           border: Border.all(
-                            color: AppColors.warning.withValues(alpha: 0.4),
+                            color: AppColors.of(
+                              context,
+                            ).warning.withValues(alpha: 0.4),
                           ),
                         ),
                         child: Column(
@@ -317,19 +334,22 @@ class PracticeResultsScreen extends ConsumerWidget {
                           children: [
                             Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.psychology_rounded,
-                                  color: AppColors.primary,
+                                  color: AppColors.of(context).primaryAccent,
                                   size: 22,
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     'Weak Concepts Flagged for Review',
-                                    style: AppTypography.titleSmall.copyWith(
-                                      color: AppColors.textPrimary,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                                    style: AppTypography.of(context).titleSmall!
+                                        .copyWith(
+                                          color: AppColors.of(
+                                            context,
+                                          ).textPrimary,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                   ),
                                 ),
                               ],
@@ -337,9 +357,10 @@ class PracticeResultsScreen extends ConsumerWidget {
                             const SizedBox(height: 6),
                             Text(
                               'Reinforce these concepts with automated SM-2 spaced repetition reminders.',
-                              style: AppTypography.bodySmall.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
+                              style: AppTypography.of(context).bodySmall!
+                                  .copyWith(
+                                    color: AppColors.of(context).textSecondary,
+                                  ),
                             ),
                             const SizedBox(height: 12),
                             ElevatedButton.icon(
@@ -360,9 +381,8 @@ class PracticeResultsScreen extends ConsumerWidget {
                                   horizontal: 14,
                                   vertical: 8,
                                 ),
-                                textStyle: AppTypography.labelSmall.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                textStyle: AppTypography.of(context).labelSmall!
+                                    .copyWith(fontWeight: FontWeight.w600),
                               ),
                             ),
                           ],
@@ -427,9 +447,9 @@ class _StatTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedMd,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Row(
         children: [
@@ -450,14 +470,14 @@ class _StatTile extends StatelessWidget {
               children: [
                 Text(
                   value,
-                  style: AppTypography.titleMedium.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: AppTypography.of(
+                    context,
+                  ).titleMedium!.copyWith(fontWeight: FontWeight.w800),
                 ),
                 Text(
                   label,
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: AppTypography.of(context).bodySmall!.copyWith(
+                    color: AppColors.of(context).textSecondary,
                     fontSize: 11,
                   ),
                   maxLines: 1,

@@ -30,13 +30,17 @@ class NotificationFilters extends StatelessWidget {
               selected: isSelected,
               onSelected: (_) => onFilterChanged(filter),
               selectedColor: AppColors.primary,
-              backgroundColor: AppColors.surface,
-              labelStyle: AppTypography.labelMedium.copyWith(
-                color: isSelected ? Colors.white : AppColors.textSecondary,
+              backgroundColor: AppColors.of(context).surface,
+              labelStyle: AppTypography.of(context).labelMedium!.copyWith(
+                color: isSelected
+                    ? Colors.white
+                    : AppColors.of(context).textSecondary,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
               ),
               side: BorderSide(
-                color: isSelected ? AppColors.primary : AppColors.border,
+                color: isSelected
+                    ? AppColors.of(context).primaryAccent
+                    : AppColors.of(context).border,
                 width: 1,
               ),
               shape: RoundedRectangleBorder(

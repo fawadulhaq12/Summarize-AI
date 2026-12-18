@@ -9,6 +9,7 @@ class AppEmptyState extends StatelessWidget {
   final String title;
   final String message;
   final String? actionLabel;
+  final double actionWidth;
   final VoidCallback? onAction;
 
   const AppEmptyState({
@@ -17,6 +18,7 @@ class AppEmptyState extends StatelessWidget {
     required this.title,
     required this.message,
     this.actionLabel,
+    this.actionWidth = 180,
     this.onAction,
   });
 
@@ -32,25 +34,29 @@ class AppEmptyState extends StatelessWidget {
             Container(
               width: 72,
               height: 72,
-              decoration: const BoxDecoration(
-                color: AppColors.primaryLight,
+              decoration: BoxDecoration(
+                color: AppColors.of(context).primaryLight,
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, color: AppColors.primary, size: 36),
+              child: Icon(
+                icon,
+                color: AppColors.of(context).primaryAccent,
+                size: 36,
+              ),
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
               title,
-              style: AppTypography.titleLarge.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+              style: AppTypography.of(
+                context,
+              ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
               message,
-              style: AppTypography.bodyMedium.copyWith(
-                color: AppColors.textSecondary,
+              style: AppTypography.of(context).bodyMedium!.copyWith(
+                color: AppColors.of(context).textSecondary,
               ),
               textAlign: TextAlign.center,
             ),
@@ -59,7 +65,7 @@ class AppEmptyState extends StatelessWidget {
               AppButton(
                 label: actionLabel!,
                 onPressed: onAction,
-                width: 180,
+                width: actionWidth,
                 height: 44,
               ),
             ],

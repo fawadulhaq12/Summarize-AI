@@ -7,6 +7,7 @@ import '../../../../app/router/route_names.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loading.dart';
+import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../../documents/presentation/providers/documents_provider.dart';
@@ -24,6 +25,11 @@ class FlashcardsScreen extends ConsumerWidget {
     final sessionState = ref.watch(flashcardsSessionProvider(documentId));
     final notifier = ref.read(flashcardsSessionProvider(documentId).notifier);
     final docAsync = ref.watch(documentDetailsProvider(documentId));
+    ref.listen(flashcardsSessionProvider(documentId), (previous, next) {
+      if (next.operationError != null && next.operationError != previous?.operationError) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(next.operationError!)));
+      }
+    });
 
     final docTitle = docAsync.valueOrNull?.title ?? 'Flashcards Review';
 
@@ -39,7 +45,7 @@ class FlashcardsScreen extends ConsumerWidget {
           title: docTitle,
           fallbackRouteName: RouteNames.home,
         ),
-        body: Center(child: Text(sessionState.error!)),
+        body: AppErrorView(message: sessionState.error!, onRetry: notifier.loadCards),
       );
     }
 
@@ -66,7 +72,10 @@ class FlashcardsScreen extends ConsumerWidget {
         fallbackRouteName: RouteNames.home,
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: AppColors.textPrimary),
+            icon: Icon(
+              Icons.refresh_rounded,
+              color: AppColors.of(context).textPrimary,
+            ),
             tooltip: 'Restart Deck',
             onPressed: () => notifier.resetSession(),
           ),
@@ -74,9 +83,9 @@ class FlashcardsScreen extends ConsumerWidget {
       ),
       bottomNavigationBar: Container(
         padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: const BoxDecoration(
-          color: AppColors.surface,
-          border: Border(top: BorderSide(color: AppColors.border)),
+        decoration: BoxDecoration(
+          color: AppColors.of(context).surface,
+          border: Border(top: BorderSide(color: AppColors.of(context).border)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -87,12 +96,12 @@ class FlashcardsScreen extends ConsumerWidget {
               children: [
                 _FeedbackButton(
                   feedback: FlashcardReviewFeedback.again,
-                  color: AppColors.error,
+                  color: AppColors.of(context).error,
                   onTap: () => notifier.rateCard(FlashcardReviewFeedback.again),
                 ),
                 _FeedbackButton(
                   feedback: FlashcardReviewFeedback.hard,
-                  color: AppColors.warning,
+                  color: AppColors.of(context).warning,
                   onTap: () => notifier.rateCard(FlashcardReviewFeedback.hard),
                 ),
                 _FeedbackButton(
@@ -102,7 +111,7 @@ class FlashcardsScreen extends ConsumerWidget {
                 ),
                 _FeedbackButton(
                   feedback: FlashcardReviewFeedback.easy,
-                  color: AppColors.success,
+                  color: AppColors.of(context).success,
                   onTap: () => notifier.rateCard(FlashcardReviewFeedback.easy),
                 ),
               ],
@@ -159,15 +168,15 @@ class FlashcardsScreen extends ConsumerWidget {
                   children: [
                     Text(
                       'Card $currentNum of $total',
-                      style: AppTypography.titleSmall.copyWith(
-                        color: AppColors.primary,
+                      style: AppTypography.of(context).titleSmall!.copyWith(
+                        color: AppColors.of(context).primaryAccent,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
                       '${sessionState.reviewedCount}/$total Reviewed',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -181,7 +190,7 @@ class FlashcardsScreen extends ConsumerWidget {
                         ? (sessionState.reviewedCount / total)
                         : 0.0,
                     minHeight: 6,
-                    backgroundColor: AppColors.border,
+                    backgroundColor: AppColors.of(context).border,
                     valueColor: const AlwaysStoppedAnimation<Color>(
                       AppColors.primary,
                     ),
@@ -206,17 +215,17 @@ class FlashcardsScreen extends ConsumerWidget {
                   padding: const EdgeInsets.all(AppSpacing.md),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.schedule_rounded,
-                        color: AppColors.primary,
+                        color: AppColors.of(context).primaryAccent,
                         size: 20,
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
                           'Current repetition: ${currentCard.repetitionCount} • Interval: ${currentCard.intervalDays} day${currentCard.intervalDays == 1 ? '' : 's'}',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textSecondary,
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).textSecondary,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -230,26 +239,31 @@ class FlashcardsScreen extends ConsumerWidget {
                   Container(
                     padding: const EdgeInsets.all(AppSpacing.md),
                     decoration: BoxDecoration(
-                      color: AppColors.success.withValues(alpha: 0.1),
+                      color: AppColors.of(
+                        context,
+                      ).success.withValues(alpha: 0.1),
                       borderRadius: AppSpacing.roundedMd,
                       border: Border.all(
-                        color: AppColors.success.withValues(alpha: 0.3),
+                        color: AppColors.of(
+                          context,
+                        ).success.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.celebration_rounded,
-                          color: AppColors.success,
+                          color: AppColors.of(context).success,
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: Text(
                             'All cards in this deck have been reviewed for today!',
-                            style: AppTypography.bodyMedium.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.success,
-                            ),
+                            style: AppTypography.of(context).bodyMedium!
+                                .copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.of(context).success,
+                                ),
                           ),
                         ),
                       ],

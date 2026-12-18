@@ -1,12 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../tasks/domain/models/task_model.dart';
 import '../../../tasks/presentation/providers/tasks_provider.dart';
-import '../../data/repositories/mock_action_items_repository.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
+import '../../data/repositories/source_action_items_repository.dart';
 import '../../domain/models/action_item_model.dart';
 import '../../domain/repositories/action_items_repository.dart';
 
 final actionItemsRepositoryProvider = Provider<ActionItemsRepository>((ref) {
-  return MockActionItemsRepository();
+  final owner = ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id));
+  return SourceActionItemsRepository(ref.watch(storageServiceProvider), owner);
 });
 
 class ActionItemsState {
@@ -51,42 +54,10 @@ class ActionItemsNotifier extends StateNotifier<ActionItemsState> {
   }) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      if (keyPoints != null && keyPoints.isNotEmpty) {
-        final items = keyPoints.asMap().entries.map((e) {
-          final idx = e.key + 1;
-          final point =
-              e.value.replaceAll(RegExp(r'^[•\-\*\#\d\.\s]+'), '').trim();
-          final priority = idx == 1
-              ? ActionItemPriority.high
-              : (idx <= 3
-                  ? ActionItemPriority.medium
-                  : ActionItemPriority.low);
-          return ActionItem(
-            id: 'act-${DateTime.now().millisecondsSinceEpoch}-$idx',
-            summaryId: summaryId,
-            title: point.length > 60 ? '${point.substring(0, 57)}...' : point,
-            description: 'Actionable takeaway: "$point"',
-            priority: priority,
-            deadline: null,
-            status: ActionItemStatus.proposed,
-            isSelected: true,
-            sourceReference: ActionItemSourceReference(
-              section: documentTitle != null
-                  ? 'From $documentTitle'
-                  : 'Key Point #$idx',
-              excerpt:
-                  point.length > 80 ? '${point.substring(0, 77)}...' : point,
-            ),
-          );
-        }).toList();
-        state = state.copyWith(isLoading: false, items: items);
-        return;
-      }
-
       final repo = _ref.read(actionItemsRepositoryProvider);
       final items = await repo.extractActionItems(
         summaryId: summaryId,
-        content: content,
+        content: [content, ...?keyPoints].join('\n'),
         documentTitle: documentTitle,
       );
       state = state.copyWith(isLoading: false, items: items);
@@ -112,18 +83,23 @@ class ActionItemsNotifier extends StateNotifier<ActionItemsState> {
     state = state.copyWith(items: updated);
   }
 
-  void updateItem(ActionItem updatedItem) {
+  Future<void> updateItem(ActionItem updatedItem) async {
+    final previous = state.items;
     final updated = state.items.map((item) {
       return item.id == updatedItem.id ? updatedItem : item;
     }).toList();
     state = state.copyWith(items: updated);
 
     final repo = _ref.read(actionItemsRepositoryProvider);
-    repo.updateActionItem(updatedItem);
+    try {
+      await repo.updateActionItem(updatedItem);
+    } catch (_) {
+      if (mounted) state = state.copyWith(items: previous, error: 'Could not save the action item. Please try again.');
+    }
   }
 
   Future<int> convertApprovedToTasks() async {
-    final selected = state.selectedItems;
+    final selected = state.selectedItems.where((item) => !item.isConverted && !item.isDismissed).toList();
     if (selected.isEmpty) return 0;
 
     final tasksNotifier = _ref.read(tasksNotifierProvider.notifier);
@@ -143,33 +119,24 @@ class ActionItemsNotifier extends StateNotifier<ActionItemsState> {
           break;
       }
 
-      final dueDate =
-          item.deadline ?? DateTime.now().add(const Duration(days: 3));
-
-      await tasksNotifier.createTask(
+      final saved = await tasksNotifier.saveTask(TaskModel(
+        id: item.id,
         title: item.title,
         description: item.description,
         category: 'Action Item',
         priority: taskPriority,
-        dueDate: dueDate,
-      );
-    }
-
-    final convertedIds = selected.map((i) => i.id).toList();
-    await repo.markConverted(convertedIds);
-
-    final updated = state.items.map((item) {
-      if (convertedIds.contains(item.id)) {
-        return item.copyWith(
-          status: ActionItemStatus.converted,
-          isSelected: false,
-        );
+        dueDate: item.deadline,
+      ), editing: false);
+      if (saved == null) {
+        throw StateError('Could not save an action item as a task. Please retry.');
       }
-      return item;
-    }).toList();
-
-    state = state.copyWith(items: updated);
-    _ref.invalidate(pendingActionItemsProvider);
+      await repo.markConverted([item.id]);
+      if (mounted) {
+        state = state.copyWith(items: state.items.map((old) => old.id == item.id
+          ? old.copyWith(status: ActionItemStatus.converted, isSelected: false) : old).toList());
+      }
+      _ref.invalidate(pendingActionItemsProvider);
+    }
     return selected.length;
   }
 }
@@ -177,6 +144,7 @@ class ActionItemsNotifier extends StateNotifier<ActionItemsState> {
 final actionItemsNotifierProvider =
     StateNotifierProvider.family<ActionItemsNotifier, ActionItemsState, String>(
       (ref, summaryId) {
+        ref.watch(actionItemsRepositoryProvider);
         return ActionItemsNotifier(ref);
       },
     );

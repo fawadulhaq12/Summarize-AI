@@ -14,13 +14,13 @@ class BookStudyPlannerCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tasksState = ref.watch(tasksNotifierProvider);
-    final tasks = tasksState.tasks.take(3).toList();
+    final tasks = tasksState.pendingToday.take(3);
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedLg,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
         boxShadow: AppSpacing.subtleShadow,
       ),
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -50,16 +50,16 @@ class BookStudyPlannerCard extends ConsumerWidget {
                   children: [
                     Text(
                       'Book Study Planner',
-                      style: AppTypography.titleMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
                       'Paced study',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                         fontSize: 11,
                       ),
                       maxLines: 1,
@@ -72,7 +72,9 @@ class BookStudyPlannerCard extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
+                  color: AppColors.of(
+                    context,
+                  ).tintedSurface(const Color(0xFFEFF6FF)),
                   borderRadius: AppSpacing.roundedFull,
                   border: Border.all(color: const Color(0xFFBFDBFE)),
                 ),
@@ -93,9 +95,11 @@ class BookStudyPlannerCard extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(AppSpacing.sm),
             decoration: BoxDecoration(
-              color: AppColors.background,
+              color: AppColors.of(context).background,
               borderRadius: AppSpacing.roundedMd,
-              border: Border.all(color: AppColors.border.withValues(alpha: 0.6)),
+              border: Border.all(
+                color: AppColors.of(context).border.withValues(alpha: 0.6),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -106,7 +110,7 @@ class BookStudyPlannerCard extends ConsumerWidget {
                     Expanded(
                       child: Text(
                         '📘 Pharmacology & Therapeutics (480 pgs)',
-                        style: AppTypography.titleSmall.copyWith(
+                        style: AppTypography.of(context).titleSmall!.copyWith(
                           fontWeight: FontWeight.w700,
                           fontSize: 13,
                         ),
@@ -114,12 +118,12 @@ class BookStudyPlannerCard extends ConsumerWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    const Text(
+                    Text(
                       'Day 4 of 14',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
+                        color: AppColors.of(context).primaryAccent,
                       ),
                     ),
                   ],
@@ -130,15 +134,17 @@ class BookStudyPlannerCard extends ConsumerWidget {
                   child: const LinearProgressIndicator(
                     value: 0.45,
                     backgroundColor: Color(0xFFE2E8F0),
-                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      AppColors.primary,
+                    ),
                     minHeight: 6,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'Today: Chapter 3 • Drug Receptors & First-Pass Clearance (~35 mins)',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: AppTypography.of(context).bodySmall!.copyWith(
+                    color: AppColors.of(context).textSecondary,
                     fontSize: 11,
                   ),
                 ),
@@ -150,10 +156,9 @@ class BookStudyPlannerCard extends ConsumerWidget {
           // Today's Book Study Tasks
           Text(
             "Today's Book Tasks",
-            style: AppTypography.titleSmall.copyWith(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-            ),
+            style: AppTypography.of(
+              context,
+            ).titleSmall!.copyWith(fontWeight: FontWeight.w700, fontSize: 13),
           ),
           const SizedBox(height: AppSpacing.xs),
 
@@ -161,9 +166,13 @@ class BookStudyPlannerCard extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8.0),
               child: Text(
-                'No pending tasks for today. Create a plan or summarize a new chapter!',
-                style: AppTypography.bodySmall.copyWith(
-                  color: AppColors.textSecondary,
+                tasksState.isLoading
+                    ? 'Loading tasks…'
+                    : tasksState.error != null
+                    ? 'Couldn’t refresh today’s tasks.'
+                    : 'No pending tasks for today. Create a plan or summarize a new chapter!',
+                style: AppTypography.of(context).bodySmall!.copyWith(
+                  color: AppColors.of(context).textSecondary,
                   fontStyle: FontStyle.italic,
                 ),
               ),
@@ -171,11 +180,21 @@ class BookStudyPlannerCard extends ConsumerWidget {
           else
             ...tasks.map((task) {
               return InkWell(
-                onTap: () {
-                  ref
-                      .read(tasksNotifierProvider.notifier)
-                      .toggleTaskCompleted(task.id);
-                },
+                onTap: tasksState.busy.contains(task.id) || tasksState.isLoading
+                    ? null
+                    : () async {
+                        try {
+                          await ref
+                              .read(tasksNotifierProvider.notifier)
+                              .setTaskCompleted(task.id, true);
+                        } catch (error) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(taskErrorMessage(error))),
+                            );
+                          }
+                        }
+                      },
                 borderRadius: AppSpacing.roundedSm,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4.0),
@@ -186,19 +205,19 @@ class BookStudyPlannerCard extends ConsumerWidget {
                             ? Icons.check_circle_rounded
                             : Icons.radio_button_unchecked_rounded,
                         color: task.isCompleted
-                            ? AppColors.success
-                            : AppColors.textTertiary,
+                            ? AppColors.of(context).success
+                            : AppColors.of(context).textTertiary,
                         size: 20,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           task.title,
-                          style: AppTypography.bodyMedium.copyWith(
+                          style: AppTypography.of(context).bodyMedium!.copyWith(
                             fontSize: 13,
                             color: task.isCompleted
-                                ? AppColors.textTertiary
-                                : AppColors.textPrimary,
+                                ? AppColors.of(context).textTertiary
+                                : AppColors.of(context).textPrimary,
                             decoration: task.isCompleted
                                 ? TextDecoration.lineThrough
                                 : null,
@@ -207,28 +226,40 @@ class BookStudyPlannerCard extends ConsumerWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: task.priority == TaskPriority.high
-                              ? const Color(0xFFFEE2E2)
-                              : const Color(0xFFFEF3C7),
-                          borderRadius: AppSpacing.roundedSm,
-                        ),
-                        child: Text(
-                          task.category,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: task.priority == TaskPriority.high
-                                ? const Color(0xFF991B1B)
-                                : const Color(0xFF92400E),
+                      if (task.assignedCategory case final category?)
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: task.priority == TaskPriority.high
+                                  ? AppColors.of(
+                                      context,
+                                    ).tintedSurface(const Color(0xFFFEE2E2))
+                                  : AppColors.of(
+                                      context,
+                                    ).tintedSurface(const Color(0xFFFEF3C7)),
+                              borderRadius: AppSpacing.roundedSm,
+                            ),
+                            child: Text(
+                              category,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: task.priority == TaskPriority.high
+                                    ? AppColors.of(
+                                        context,
+                                      ).foreground(const Color(0xFF991B1B))
+                                    : AppColors.of(
+                                        context,
+                                      ).foreground(const Color(0xFF92400E)),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -253,7 +284,7 @@ class BookStudyPlannerCard extends ConsumerWidget {
                 icon: const Icon(Icons.checklist_rounded, size: 16),
                 label: const Text('View All Tasks'),
                 style: TextButton.styleFrom(
-                  foregroundColor: AppColors.textSecondary,
+                  foregroundColor: AppColors.of(context).textSecondary,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
               ),

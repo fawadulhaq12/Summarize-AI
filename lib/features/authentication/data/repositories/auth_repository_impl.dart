@@ -290,6 +290,9 @@ class AuthRepositoryImpl implements AuthRepository {
             email: cleanEmail,
             password: password,
             data: {'full_name': cleanName},
+            emailRedirectTo: kIsWeb && Uri.base.scheme == 'https'
+                ? Uri.base.origin
+                : null,
           );
 
           final user = authResp.user;

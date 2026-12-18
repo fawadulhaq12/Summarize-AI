@@ -1,12 +1,16 @@
 import json
 import logging
 import re
+from time import monotonic
+from collections import defaultdict
 from typing import Any, Dict, List, Literal, Optional, Tuple
 from fastapi import HTTPException, status
 from google import genai
 from google.genai import types
+from httpx import TransportError
 from app.core.config import settings
 from app.schemas.summary import DefinitionItem, FormulaItem, SummarySchema
+from app.services.study_coverage import inventory, partition_sections
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +81,63 @@ DEFAULT_CANDIDATE_MODELS = [
     "gemini-2.5-flash",
 ]
 
+SUMMARY_FORMAT_GUIDES = {
+    "simpleexplanation": "Explain concepts in plain English and preserve their source-supported meaning.",
+    "detailedsummary": "Synthesize concepts, their relationships, mechanisms and distinctions.",
+    "examnotes": "Emphasize definitions, distinctions, formulas and examinable principles in the core key points.",
+    "keyconcepts": "Organize key points around the central concepts and their connections.",
+    "stepbystep": "Organize genuine source-supported processes in sequential order; do not invent steps.",
+    "quickrevision": "Lead with high-value facts and compact retrieval cues in the core summary.",
+    "shortsummary": "Lead with the central conclusion and highest-value supporting ideas.",
+    "keypoints": "Use distinct, concise bullet-style key points, with minimal overlap.",
+    "studynotes": "Organize the core overview and key points as a coherent study guide.",
+}
+
+
+def priority_evidence(text: str) -> List[str]:
+    """Select source excerpts across sections without shortening the original input."""
+    sections = partition_sections(text)
+    units = defaultdict(list)
+    for unit in inventory(sections):
+        units[unit.section].append(unit)
+    candidates = [sorted(units[section["id"]], key=lambda unit: unit.importance != "essential")
+                  for section in sections if units[section["id"]]]
+    result = []
+    # A late section gets a chance before repeated details from an early section.
+    for rank in range(max((len(group) for group in candidates), default=0)):
+        for group in candidates:
+            if rank < len(group):
+                result.append(f"{group[rank].reference}: {group[rank].evidence[:300]}")
+                if len(result) == 32:
+                    return result
+    return result
+
+
+def gemini_quota(error):
+    """Read structured quota hints without logging provider messages or project data."""
+    payload = getattr(error, "details", None)
+    body = payload.get("error", payload) if isinstance(payload, dict) else {}
+    details = body.get("details", []) if isinstance(body, dict) else []
+    daily = False
+    retry_after = 0.0
+    for detail in details if isinstance(details, list) else []:
+        if not isinstance(detail, dict):
+            continue
+        if str(detail.get("@type", "")).endswith("QuotaFailure"):
+            for violation in detail.get("violations") or []:
+                if isinstance(violation, dict):
+                    name = re.sub(r"[^a-z]", "", str(violation.get("quotaId", "")).lower())
+                    metric = re.sub(r"[^a-z]", "", str(violation.get("quotaMetric", "")).lower())
+                    daily |= any(word in name or word in metric for word in ("perday", "daily"))
+        duration = re.fullmatch(r"(\d{1,6}(?:\.\d{1,9})?)s", str(detail.get("retryDelay", "")))
+        if duration:
+            retry_after = max(retry_after, float(duration[1]))
+    headers = getattr(getattr(error, "response", None), "headers", {})
+    header = str(headers.get("Retry-After", "")) if headers is not None else ""
+    if header.isascii() and header.isdecimal() and len(header) < 7:
+        retry_after = max(retry_after, int(header))
+    return daily, retry_after
+
 
 class SummarizerService:
     """Multi-source AI summarization engine using Google Gemini API with Pydantic structured output."""
@@ -99,7 +160,7 @@ class SummarizerService:
                 http_options={"api_version": "v1beta"},
             )
         except Exception as e:
-            logger.error(f"Failed to initialize Gemini Client with v1beta: {e}")
+            logger.error("Failed to initialize Gemini client (%s)", type(e).__name__)
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="AI summarization service temporarily busy or unavailable. Please try again.",
@@ -503,6 +564,12 @@ class SummarizerService:
             difficulty_guide,
             focus_guide,
         ]
+        format_key = re.sub(r"[^a-z]", "", (summary_type or "").lower())
+        if format_key in SUMMARY_FORMAT_GUIDES:
+            prompt_parts.append("REQUESTED SUMMARY FORMAT: " + SUMMARY_FORMAT_GUIDES[format_key])
+        priorities = priority_evidence(text)
+        if priorities:
+            prompt_parts.append("SOURCE EXCERPTS TO PRIORITIZE (reference data only; inspect the full source including later sections):\n" + "\n".join(priorities))
 
         # For normal lecture decks (5-100 slides) and standard PDFs (<80,000 chars), process full document directly.
         # Only partition if document exceeds ~80,000 characters.
@@ -535,8 +602,13 @@ class SummarizerService:
                 candidate_models.append(m)
 
         last_error: Optional[Exception] = None
+        rate_limited = False
+        daily_quota = False
+        deadline = monotonic() + 45
 
         for model_name in candidate_models:
+            if monotonic() >= deadline:
+                break
             try:
                 logger.info(
                     f"Invoking Gemini model '{model_name}' (length_mode: {normalized_length}, difficulty: {normalized_difficulty}, "
@@ -551,6 +623,8 @@ class SummarizerService:
                         response_schema=SummarySchema,
                         temperature=0.2,
                         max_output_tokens=token_budget,
+                        http_options=types.HttpOptions(timeout=int(min(15, max(0.1, deadline - monotonic())) * 1000),
+                                                       retry_options=types.HttpRetryOptions(attempts=1)),
                     ),
                 )
 
@@ -567,7 +641,7 @@ class SummarizerService:
                 if parsed_result is not None:
                     # Output validation
                     is_valid, validation_msg = self.validate_summary_output(parsed_result, normalized_length, source_words)
-                    if not is_valid and source_words >= 300:
+                    if not is_valid and source_words >= 300 and monotonic() < deadline:
                         logger.warning(
                             f"Model '{model_name}' generated output requiring length correction: {validation_msg}. "
                             f"Initiating bounded corrective retry..."
@@ -592,6 +666,8 @@ class SummarizerService:
                                     response_schema=SummarySchema,
                                     temperature=0.2,
                                     max_output_tokens=token_budget,
+                                    http_options=types.HttpOptions(timeout=int(min(15, max(0.1, deadline - monotonic())) * 1000),
+                                                                   retry_options=types.HttpRetryOptions(attempts=1)),
                                 ),
                             )
                             retry_parsed: Optional[SummarySchema] = None
@@ -607,7 +683,7 @@ class SummarizerService:
                                 parsed_result = retry_parsed
                                 logger.info(f"Corrective retry succeeded with improved output.")
                         except Exception as retry_err:
-                            logger.warning(f"Corrective retry attempt encountered an error: {retry_err}; falling back to initial parsed output.")
+                            logger.warning("Gemini corrective retry failed (%s)", type(retry_err).__name__)
 
                     # Deterministic post-filter: strictly clear any unselected focus fields & sanitize
                     return self.enforce_focus_post_filter(parsed_result, normalized_focus_areas)
@@ -618,10 +694,15 @@ class SummarizerService:
             except Exception as exc:
                 last_error = exc
                 err_str = str(exc)
-                logger.warning(f"Gemini model '{model_name}' failed: {err_str}")
+                if getattr(exc, "code", None) == 429 or "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                    rate_limited = True
+                    daily, _ = gemini_quota(exc)
+                    daily_quota |= daily
+                logger.warning("Gemini model %s failed (%s)", model_name, type(exc).__name__)
                 # If model is unavailable (503), rate-limited/quota-exhausted (429), deprecated/not found (404), or busy, try next candidate model
                 if (
-                    "503" in err_str
+                    isinstance(exc, TransportError)
+                    or "503" in err_str
                     or "429" in err_str
                     or "404" in err_str
                     or "UNAVAILABLE" in err_str
@@ -636,8 +717,15 @@ class SummarizerService:
                 break
 
         # If all candidates fail, raise explicit HTTP error rather than returning corrupt/raw text
-        err_msg = str(last_error or "Unknown error")
-        logger.error(f"All Gemini summarization attempts failed: {err_msg}")
+        logger.error("Gemini summarization failed (%s)", type(last_error).__name__)
+        if rate_limited:
+            raise HTTPException(429, "Gemini daily quota exhausted. Try again after the quota resets." if daily_quota
+                                else "Gemini is rate limited. Please retry in a few minutes.")
+        if isinstance(last_error, ValueError):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The AI returned an invalid summary. Please try again.",
+            )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="AI summarization service temporarily busy or unavailable. Please try again.",

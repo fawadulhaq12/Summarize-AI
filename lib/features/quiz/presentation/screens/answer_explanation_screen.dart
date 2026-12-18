@@ -58,9 +58,11 @@ class AnswerExplanationScreen extends ConsumerWidget {
           ),
           bottomNavigationBar: Container(
             padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
-              border: Border(top: BorderSide(color: AppColors.border)),
+            decoration: BoxDecoration(
+              color: AppColors.of(context).surface,
+              border: Border(
+                top: BorderSide(color: AppColors.of(context).border),
+              ),
             ),
             child: Row(
               children: [
@@ -100,17 +102,27 @@ class AnswerExplanationScreen extends ConsumerWidget {
                       padding: const EdgeInsets.all(AppSpacing.md),
                       decoration: BoxDecoration(
                         color: !isAnswered
-                            ? AppColors.textTertiary.withValues(alpha: 0.1)
+                            ? AppColors.of(
+                                context,
+                              ).textTertiary.withValues(alpha: 0.1)
                             : (isCorrect
-                                  ? AppColors.success.withValues(alpha: 0.1)
-                                  : AppColors.error.withValues(alpha: 0.1)),
+                                  ? AppColors.of(
+                                      context,
+                                    ).success.withValues(alpha: 0.1)
+                                  : AppColors.of(
+                                      context,
+                                    ).error.withValues(alpha: 0.1)),
                         borderRadius: AppSpacing.roundedMd,
                         border: Border.all(
                           color: !isAnswered
-                              ? AppColors.border
+                              ? AppColors.of(context).border
                               : (isCorrect
-                                    ? AppColors.success.withValues(alpha: 0.3)
-                                    : AppColors.error.withValues(alpha: 0.3)),
+                                    ? AppColors.of(
+                                        context,
+                                      ).success.withValues(alpha: 0.3)
+                                    : AppColors.of(
+                                        context,
+                                      ).error.withValues(alpha: 0.3)),
                         ),
                       ),
                       child: Row(
@@ -122,10 +134,10 @@ class AnswerExplanationScreen extends ConsumerWidget {
                                       ? Icons.check_circle_rounded
                                       : Icons.cancel_rounded),
                             color: !isAnswered
-                                ? AppColors.textSecondary
+                                ? AppColors.of(context).textSecondary
                                 : (isCorrect
-                                      ? AppColors.success
-                                      : AppColors.error),
+                                      ? AppColors.of(context).success
+                                      : AppColors.of(context).error),
                             size: 28,
                           ),
                           const SizedBox(width: AppSpacing.md),
@@ -139,14 +151,21 @@ class AnswerExplanationScreen extends ConsumerWidget {
                                       : (isCorrect
                                             ? 'Correct Answer!'
                                             : 'Incorrect Answer'),
-                                  style: AppTypography.titleSmall.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: !isAnswered
-                                        ? AppColors.textSecondary
-                                        : (isCorrect
-                                              ? AppColors.success
-                                              : AppColors.error),
-                                  ),
+                                  style: AppTypography.of(context).titleSmall!
+                                      .copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: !isAnswered
+                                            ? AppColors.of(
+                                                context,
+                                              ).textSecondary
+                                            : (isCorrect
+                                                  ? AppColors.of(
+                                                      context,
+                                                    ).success
+                                                  : AppColors.of(
+                                                      context,
+                                                    ).error),
+                                      ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
@@ -155,9 +174,12 @@ class AnswerExplanationScreen extends ConsumerWidget {
                                       : (isCorrect
                                             ? 'Great job! Your selected option is verified.'
                                             : 'Review the breakdown below to understand the correct concept.'),
-                                  style: AppTypography.bodySmall.copyWith(
-                                    color: AppColors.textSecondary,
-                                  ),
+                                  style: AppTypography.of(context).bodySmall!
+                                      .copyWith(
+                                        color: AppColors.of(
+                                          context,
+                                        ).textSecondary,
+                                      ),
                                 ),
                               ],
                             ),
@@ -182,32 +204,35 @@ class AnswerExplanationScreen extends ConsumerWidget {
                                   vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.primaryLight,
+                                  color: AppColors.of(context).primaryLight,
                                   borderRadius: AppSpacing.roundedSm,
                                 ),
                                 child: Text(
                                   question.conceptTitle,
-                                  style: AppTypography.labelSmall.copyWith(
-                                    color: AppColors.primaryDark,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                  style: AppTypography.of(context).labelSmall!
+                                      .copyWith(
+                                        color: AppColors.of(
+                                          context,
+                                        ).primaryDarkAccent,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                 ),
                               ),
                               const Spacer(),
                               Text(
                                 'Difficulty: ${question.difficulty.label}',
-                                style: AppTypography.labelSmall.copyWith(
-                                  color: AppColors.textTertiary,
-                                ),
+                                style: AppTypography.of(context).labelSmall!
+                                    .copyWith(
+                                      color: AppColors.of(context).textTertiary,
+                                    ),
                               ),
                             ],
                           ),
                           const SizedBox(height: AppSpacing.md),
                           Text(
                             question.text,
-                            style: AppTypography.titleMedium.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: AppTypography.of(context).titleMedium!
+                                .copyWith(fontWeight: FontWeight.w600),
                           ),
                         ],
                       ),
@@ -218,9 +243,9 @@ class AnswerExplanationScreen extends ConsumerWidget {
                     // Answer Options Breakdown
                     Text(
                       'Options Breakdown',
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     ...List.generate(question.options.length, (optIdx) {
@@ -229,21 +254,23 @@ class AnswerExplanationScreen extends ConsumerWidget {
                       final isOptionCorrect =
                           question.correctAnswerIndex == optIdx;
 
-                      Color bg = AppColors.surface;
-                      Color border = AppColors.border;
-                      Color textColor = AppColors.textPrimary;
+                      Color bg = AppColors.of(context).surface;
+                      Color border = AppColors.of(context).border;
+                      Color textColor = AppColors.of(context).textPrimary;
                       Widget? badge;
 
                       if (isOptionCorrect) {
-                        bg = AppColors.success.withValues(alpha: 0.08);
-                        border = AppColors.success;
+                        bg = AppColors.of(
+                          context,
+                        ).success.withValues(alpha: 0.08);
+                        border = AppColors.of(context).success;
                         badge = Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.success,
+                            color: AppColors.of(context).success,
                             borderRadius: AppSpacing.roundedSm,
                           ),
                           child: const Text(
@@ -256,15 +283,17 @@ class AnswerExplanationScreen extends ConsumerWidget {
                           ),
                         );
                       } else if (isUserSelection && !isOptionCorrect) {
-                        bg = AppColors.error.withValues(alpha: 0.08);
-                        border = AppColors.error;
+                        bg = AppColors.of(
+                          context,
+                        ).error.withValues(alpha: 0.08);
+                        border = AppColors.of(context).error;
                         badge = Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.error,
+                            color: AppColors.of(context).error,
                             borderRadius: AppSpacing.roundedSm,
                           ),
                           child: const Text(
@@ -299,10 +328,10 @@ class AnswerExplanationScreen extends ConsumerWidget {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: isOptionCorrect
-                                    ? AppColors.success
+                                    ? AppColors.of(context).success
                                     : (isUserSelection
-                                          ? AppColors.error
-                                          : AppColors.border),
+                                          ? AppColors.of(context).error
+                                          : AppColors.of(context).border),
                               ),
                               child: Center(
                                 child: Text(
@@ -319,13 +348,14 @@ class AnswerExplanationScreen extends ConsumerWidget {
                             Expanded(
                               child: Text(
                                 optionText,
-                                style: AppTypography.bodyMedium.copyWith(
-                                  fontWeight:
-                                      (isOptionCorrect || isUserSelection)
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                  color: textColor,
-                                ),
+                                style: AppTypography.of(context).bodyMedium!
+                                    .copyWith(
+                                      fontWeight:
+                                          (isOptionCorrect || isUserSelection)
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                      color: textColor,
+                                    ),
                               ),
                             ),
                             if (badge != null) badge,
@@ -343,10 +373,10 @@ class AnswerExplanationScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
-                            children: const [
+                            children: [
                               Icon(
                                 Icons.menu_book_rounded,
-                                color: AppColors.primary,
+                                color: AppColors.of(context).primaryAccent,
                                 size: 20,
                               ),
                               SizedBox(width: AppSpacing.sm),
@@ -355,7 +385,7 @@ class AnswerExplanationScreen extends ConsumerWidget {
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 15,
-                                  color: AppColors.textPrimary,
+                                  color: AppColors.of(context).textPrimary,
                                 ),
                               ),
                             ],
@@ -363,9 +393,9 @@ class AnswerExplanationScreen extends ConsumerWidget {
                           const SizedBox(height: AppSpacing.sm),
                           Text(
                             question.explanation,
-                            style: AppTypography.bodyMedium.copyWith(
-                              height: 1.5,
-                            ),
+                            style: AppTypography.of(
+                              context,
+                            ).bodyMedium!.copyWith(height: 1.5),
                           ),
                           if (question.sourcePageReference != null) ...[
                             const SizedBox(height: AppSpacing.md),
@@ -375,25 +405,30 @@ class AnswerExplanationScreen extends ConsumerWidget {
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.background,
+                                color: AppColors.of(context).background,
                                 borderRadius: AppSpacing.roundedSm,
-                                border: Border.all(color: AppColors.border),
+                                border: Border.all(
+                                  color: AppColors.of(context).border,
+                                ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.bookmark_added_rounded,
                                     size: 16,
-                                    color: AppColors.primary,
+                                    color: AppColors.of(context).primaryAccent,
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
                                     'Source Reference: ${question.sourcePageReference}',
-                                    style: AppTypography.bodySmall.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.textSecondary,
-                                    ),
+                                    style: AppTypography.of(context).bodySmall!
+                                        .copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.of(
+                                            context,
+                                          ).textSecondary,
+                                        ),
                                   ),
                                 ],
                               ),

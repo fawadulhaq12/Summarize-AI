@@ -13,12 +13,13 @@ void main() {
       expect(DocumentPickerService.summarizerExtensions.length, 4);
     });
 
-    test('Study Planner allowed extensions include pdf, ppt, pptx, docx, txt', () {
+    test('Study Planner supports readable modern formats and rejects legacy PPT', () {
       expect(
         DocumentPickerService.studyPlannerExtensions,
-        containsAll(['pdf', 'ppt', 'pptx', 'docx', 'txt']),
+        unorderedEquals(['pdf', 'pptx', 'docx', 'txt']),
       );
-      expect(DocumentPickerService.studyPlannerExtensions.length, 5);
+      expect(UploadFileInfo.fromSelection(name: 'legacy.ppt', sizeBytes: 100,
+        allowedExtensions: DocumentPickerService.studyPlannerExtensions).isValid, isFalse);
     });
 
     test('UploadFileInfo.fromSelection validates allowed extensions correctly', () {

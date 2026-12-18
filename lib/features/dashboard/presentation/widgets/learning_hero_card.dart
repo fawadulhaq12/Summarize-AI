@@ -11,21 +11,19 @@ import '../../../../app/theme/app_typography.dart';
 class LearningHeroCard extends StatelessWidget {
   final VoidCallback? onCtaPressed;
 
-  const LearningHeroCard({
-    super.key,
-    this.onCtaPressed,
-  });
+  const LearningHeroCard({super.key, this.onCtaPressed});
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final isDark = colors.brightness == Brightness.dark;
+    final accent = AppColors.strongAccent(colors);
+    final buttonColor = isDark ? colors.primary : accent;
     return Container(
       decoration: BoxDecoration(
-        gradient: AppColors.heroGradient,
+        gradient: isDark ? AppColors.darkHeroGradient : AppColors.heroGradient,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: AppColors.border,
-          width: 1.0,
-        ),
+        border: Border.all(color: colors.outlineVariant, width: 1.0),
         boxShadow: AppSpacing.cardShadow,
       ),
       child: ClipRRect(
@@ -41,7 +39,7 @@ class LearningHeroCard extends StatelessWidget {
                 height: 160,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: AppColors.primaryLight.withValues(alpha: 0.28),
+                  color: colors.primaryContainer.withValues(alpha: 0.28),
                 ),
               ),
             ),
@@ -53,17 +51,16 @@ class LearningHeroCard extends StatelessWidget {
                 height: 85,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.40),
+                  color:
+                      (isDark ? colors.primary : AppColors.of(context).surface)
+                          .withValues(alpha: isDark ? 0.08 : 0.40),
                 ),
               ),
             ),
 
             // Main Content Area
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 18,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final isCompact = constraints.maxWidth < 360;
@@ -85,31 +82,35 @@ class LearningHeroCard extends StatelessWidget {
                                 vertical: 4.5,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.95),
+                                color: colors.surface.withValues(alpha: 0.95),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: AppColors.primary.withValues(alpha: 0.35),
+                                  color: colors.primary.withValues(alpha: 0.35),
                                   width: 1.0,
                                 ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.auto_awesome_rounded,
                                     size: 11,
-                                    color: AppColors.primaryDark,
+                                    color: AppColors.strongAccent(colors),
                                   ),
                                   const SizedBox(width: 4),
                                   Flexible(
                                     child: Text(
                                       'SMART LEARNING',
-                                      style: AppTypography.labelSmall.copyWith(
-                                        color: AppColors.primaryDark,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.6,
-                                        fontSize: 10,
-                                      ),
+                                      style: AppTypography.of(context)
+                                          .labelSmall!
+                                          .copyWith(
+                                            color: AppColors.strongAccent(
+                                              colors,
+                                            ),
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.6,
+                                            fontSize: 10,
+                                          ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -122,25 +123,27 @@ class LearningHeroCard extends StatelessWidget {
                             // Large Headline with high contrast and readable line wrapping
                             Text(
                               'Learn Smarter.\nAchieve More.',
-                              style: AppTypography.headlineMedium.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textPrimary,
-                                fontSize: isCompact ? 19 : 22,
-                                height: 1.22,
-                                letterSpacing: -0.4,
-                              ),
+                              style: AppTypography.of(context).headlineMedium!
+                                  .copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: colors.onSurface,
+                                    fontSize: isCompact ? 19 : 22,
+                                    height: 1.22,
+                                    letterSpacing: -0.4,
+                                  ),
                             ),
                             const SizedBox(height: 6),
 
                             // Supporting description with rich readable contrast
                             Text(
                               'Summarize, plan and stay focused — all in one place.',
-                              style: AppTypography.bodySmall.copyWith(
-                                color: AppColors.textSecondary,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w500,
-                                height: 1.35,
-                              ),
+                              style: AppTypography.of(context).bodySmall!
+                                  .copyWith(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.35,
+                                  ),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -148,11 +151,12 @@ class LearningHeroCard extends StatelessWidget {
 
                             // Pill CTA Button with strong contrast
                             ElevatedButton(
-                              onPressed: onCtaPressed ??
+                              onPressed:
+                                  onCtaPressed ??
                                   () => context.pushNamed(RouteNames.summarize),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primaryDark,
-                                foregroundColor: Colors.white,
+                                backgroundColor: buttonColor,
+                                foregroundColor: colors.onPrimary,
                                 elevation: 0,
                                 shadowColor: Colors.transparent,
                                 minimumSize: const Size(120, 42),
@@ -164,7 +168,7 @@ class LearningHeroCard extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(22),
                                 ),
                               ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
@@ -172,7 +176,7 @@ class LearningHeroCard extends StatelessWidget {
                                     style: TextStyle(
                                       fontWeight: FontWeight.w700,
                                       fontSize: 13.5,
-                                      color: Colors.white,
+                                      color: colors.onPrimary,
                                       letterSpacing: -0.1,
                                     ),
                                   ),
@@ -180,7 +184,7 @@ class LearningHeroCard extends StatelessWidget {
                                   Icon(
                                     Icons.arrow_forward_rounded,
                                     size: 15,
-                                    color: Colors.white,
+                                    color: colors.onPrimary,
                                   ),
                                 ],
                               ),
@@ -192,7 +196,10 @@ class LearningHeroCard extends StatelessWidget {
                       if (showGraphic) ...[
                         const SizedBox(width: AppSpacing.sm),
                         // Right Side: App-Related AI Learning Illustration
-                        _buildHeroIllustration(isCompact: isCompact),
+                        _buildHeroIllustration(
+                          isCompact: isCompact,
+                          colors: colors,
+                        ),
                       ],
                     ],
                   );
@@ -206,7 +213,11 @@ class LearningHeroCard extends StatelessWidget {
   }
 
   /// Builds the app-related image / illustration inside the hero card
-  Widget _buildHeroIllustration({required bool isCompact}) {
+  Widget _buildHeroIllustration({
+    required bool isCompact,
+    required ColorScheme colors,
+  }) {
+    final isDark = colors.brightness == Brightness.dark;
     final size = isCompact ? 88.0 : 120.0;
 
     return Container(
@@ -225,8 +236,10 @@ class LearningHeroCard extends StatelessWidget {
               shape: BoxShape.circle,
               gradient: RadialGradient(
                 colors: [
-                  Colors.white.withValues(alpha: 0.90),
-                  AppColors.primaryLight.withValues(alpha: 0.45),
+                  (isDark ? colors.primary : Colors.white).withValues(
+                    alpha: isDark ? 0.18 : 0.90,
+                  ),
+                  colors.primaryContainer.withValues(alpha: 0.45),
                   Colors.transparent,
                 ],
                 stops: const [0.0, 0.65, 1.0],
@@ -248,9 +261,10 @@ class LearningHeroCard extends StatelessWidget {
               fit: BoxFit.contain,
               errorBuilder: (context, error, stackTrace) =>
                   _buildFallbackVectorIllustration(
-                size: size,
-                isCompact: isCompact,
-              ),
+                    size: size,
+                    isCompact: isCompact,
+                    colors: colors,
+                  ),
             ),
           ),
         ],
@@ -262,20 +276,21 @@ class LearningHeroCard extends StatelessWidget {
   Widget _buildFallbackVectorIllustration({
     required double size,
     required bool isCompact,
+    required ColorScheme colors,
   }) {
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.92),
+        color: colors.surface.withValues(alpha: 0.92),
         shape: BoxShape.circle,
         border: Border.all(
-          color: AppColors.primary.withValues(alpha: 0.25),
+          color: colors.primary.withValues(alpha: 0.25),
           width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryDark.withValues(alpha: 0.08),
+            color: AppColors.strongAccent(colors).withValues(alpha: 0.08),
             blurRadius: 16,
             offset: const Offset(0, 4),
           ),
@@ -288,17 +303,17 @@ class LearningHeroCard extends StatelessWidget {
             width: size * 0.68,
             height: size * 0.68,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight,
+              color: colors.primaryContainer,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: AppColors.primary.withValues(alpha: 0.35),
+                color: colors.primary.withValues(alpha: 0.35),
                 width: 1,
               ),
             ),
             child: Icon(
               Icons.auto_stories_rounded,
               size: isCompact ? 30 : 40,
-              color: AppColors.primaryDark,
+              color: AppColors.strongAccent(colors),
             ),
           ),
           Positioned(
@@ -307,7 +322,7 @@ class LearningHeroCard extends StatelessWidget {
             child: Icon(
               Icons.auto_awesome_rounded,
               size: isCompact ? 14 : 18,
-              color: AppColors.primary,
+              color: colors.primary,
             ),
           ),
         ],

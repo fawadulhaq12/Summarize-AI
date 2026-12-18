@@ -1,11 +1,33 @@
 import logging
+from contextlib import asynccontextmanager
+from threading import Event, Thread
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.api.v1.router import api_router
 from app.core.config import settings
+from app.services import study_web_push
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    stop = Event()
+
+    def run():
+        while not stop.wait(5):
+            try:
+                study_web_push.sweep()
+            except Exception as error:
+                logger.warning("Study notification dispatch unavailable (%s)", type(error).__name__)
+
+    if study_web_push.enabled():
+        Thread(target=run, name="study-web-push", daemon=True).start()
+    try:
+        yield
+    finally:
+        stop.set()
 
 # Initialize FastAPI application
 app = FastAPI(
@@ -15,6 +37,7 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
+    lifespan=lifespan,
 )
 
 # CORS Middleware setup

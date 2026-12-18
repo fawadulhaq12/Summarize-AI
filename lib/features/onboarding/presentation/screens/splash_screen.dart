@@ -36,14 +36,18 @@ class SplashScreen extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          SizedBox(height: isNarrow ? AppSpacing.sm : AppSpacing.md),
+                          SizedBox(
+                            height: isNarrow ? AppSpacing.sm : AppSpacing.md,
+                          ),
 
                           // Refined Brand Logo Badge
                           Container(
                             width: isNarrow ? 56 : 64,
                             height: isNarrow ? 56 : 64,
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.16),
+                              color: AppColors.of(
+                                context,
+                              ).surface.withValues(alpha: 0.16),
                               shape: BoxShape.circle,
                               border: Border.all(
                                 color: Colors.white.withValues(alpha: 0.32),
@@ -70,29 +74,35 @@ class SplashScreen extends ConsumerWidget {
                             fit: BoxFit.scaleDown,
                             child: Text(
                               'RecallAI',
-                              style: AppTypography.displayLarge.copyWith(
-                                color: Colors.white,
-                                fontSize: isNarrow ? 26 : 30,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.5,
-                              ),
+                              style: AppTypography.of(context).displayLarge!
+                                  .copyWith(
+                                    color: Colors.white,
+                                    fontSize: isNarrow ? 26 : 30,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5,
+                                  ),
                             ),
                           ),
                           const SizedBox(height: 6),
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.xs,
+                            ),
                             child: Text(
                               'Study Smarter,\nBe More Productive',
-                              style: AppTypography.titleMedium.copyWith(
-                                color: const Color(0xFFE4EFD7),
-                                fontSize: isNarrow ? 13.5 : 15,
-                                height: 1.35,
-                                fontWeight: FontWeight.w500,
-                              ),
+                              style: AppTypography.of(context).titleMedium!
+                                  .copyWith(
+                                    color: const Color(0xFFE4EFD7),
+                                    fontSize: isNarrow ? 13.5 : 15,
+                                    height: 1.35,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                               textAlign: TextAlign.center,
                             ),
                           ),
-                          SizedBox(height: isNarrow ? AppSpacing.sm : AppSpacing.md),
+                          SizedBox(
+                            height: isNarrow ? AppSpacing.sm : AppSpacing.md,
+                          ),
 
                           // Central Hero Graphic with Balanced Floating Feature Cards
                           Expanded(
@@ -103,7 +113,9 @@ class SplashScreen extends ConsumerWidget {
                               ),
                             ),
                           ),
-                          SizedBox(height: isNarrow ? AppSpacing.sm : AppSpacing.md),
+                          SizedBox(
+                            height: isNarrow ? AppSpacing.sm : AppSpacing.md,
+                          ),
 
                           // Feature Badges Row
                           Wrap(
@@ -125,7 +137,9 @@ class SplashScreen extends ConsumerWidget {
                               ),
                             ],
                           ),
-                          SizedBox(height: isNarrow ? AppSpacing.md : AppSpacing.lg),
+                          SizedBox(
+                            height: isNarrow ? AppSpacing.md : AppSpacing.lg,
+                          ),
 
                           // Get Started Button
                           ConstrainedBox(
@@ -136,8 +150,9 @@ class SplashScreen extends ConsumerWidget {
                                 borderRadius: BorderRadius.circular(16),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: const Color(0xFF16250B)
-                                        .withValues(alpha: 0.28),
+                                    color: const Color(
+                                      0xFF16250B,
+                                    ).withValues(alpha: 0.28),
                                     blurRadius: 18,
                                     offset: const Offset(0, 6),
                                   ),
@@ -145,8 +160,10 @@ class SplashScreen extends ConsumerWidget {
                               ),
                               child: AppButton(
                                 label: 'Get Started',
-                                backgroundColor: Colors.white,
-                                textColor: AppColors.primaryDark,
+                                backgroundColor: AppColors.of(context).surface,
+                                textColor: AppColors.of(
+                                  context,
+                                ).primaryDarkAccent,
                                 height: isNarrow ? 50 : 54,
                                 onPressed: () {
                                   context.goNamed(RouteNames.onboarding);
@@ -183,7 +200,7 @@ class _HeroGraphic extends StatelessWidget {
             height: 220,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.white.withValues(alpha: 0.06),
+              color: AppColors.of(context).surface.withValues(alpha: 0.06),
               border: Border.all(
                 color: Colors.white.withValues(alpha: 0.10),
                 width: 1,
@@ -197,7 +214,7 @@ class _HeroGraphic extends StatelessWidget {
             height: 160,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.white.withValues(alpha: 0.09),
+              color: AppColors.of(context).surface.withValues(alpha: 0.09),
             ),
           ),
 
@@ -211,7 +228,7 @@ class _HeroGraphic extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.95),
+                  color: AppColors.of(context).surface.withValues(alpha: 0.95),
                   borderRadius: AppSpacing.roundedFull,
                   boxShadow: [
                     BoxShadow(
@@ -224,16 +241,16 @@ class _HeroGraphic extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.school_rounded,
                       size: 14,
-                      color: AppColors.primary,
+                      color: AppColors.of(context).primaryAccent,
                     ),
                     const SizedBox(width: 4),
                     Text(
                       'AI Study Partner',
-                      style: AppTypography.labelSmall.copyWith(
-                        color: AppColors.primaryDark,
+                      style: AppTypography.of(context).labelSmall!.copyWith(
+                        color: AppColors.of(context).primaryDarkAccent,
                         fontWeight: FontWeight.w700,
                         fontSize: 10.5,
                       ),
@@ -246,7 +263,7 @@ class _HeroGraphic extends StatelessWidget {
                 width: 82,
                 height: 82,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.of(context).surface,
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
@@ -260,14 +277,14 @@ class _HeroGraphic extends StatelessWidget {
                   child: Container(
                     width: 68,
                     height: 68,
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: AppColors.primaryLight,
+                      color: AppColors.of(context).primaryLight,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.person_rounded,
                       size: 42,
-                      color: AppColors.primaryDark,
+                      color: AppColors.of(context).primaryDarkAccent,
                     ),
                   ),
                 ),
@@ -292,10 +309,10 @@ class _HeroGraphic extends StatelessWidget {
           Positioned(
             bottom: 6,
             left: 6,
-            child: const _FloatingCard(
+            child: _FloatingCard(
               icon: Icons.quiz_rounded,
-              iconColor: AppColors.primaryDark,
-              iconBgColor: AppColors.primaryLight,
+              iconColor: AppColors.of(context).primaryDarkAccent,
+              iconBgColor: AppColors.of(context).primaryLight,
               title: 'Practice MCQs',
               subtitle: 'Instant Feedback',
             ),
@@ -326,7 +343,7 @@ class _FloatingCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.of(context).surface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: Colors.white.withValues(alpha: 0.9),
@@ -359,18 +376,18 @@ class _FloatingCard extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: AppTypography.labelSmall.copyWith(
+                style: AppTypography.of(context).labelSmall!.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                   fontSize: 11.5,
                 ),
               ),
               Text(
                 subtitle,
-                style: AppTypography.labelSmall.copyWith(
+                style: AppTypography.of(context).labelSmall!.copyWith(
                   fontSize: 10,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary,
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
             ],
@@ -392,7 +409,7 @@ class _FeatureBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.15),
+        color: AppColors.of(context).surface.withValues(alpha: 0.15),
         borderRadius: AppSpacing.roundedFull,
         border: Border.all(
           color: Colors.white.withValues(alpha: 0.28),
@@ -418,4 +435,3 @@ class _FeatureBadge extends StatelessWidget {
     );
   }
 }
-

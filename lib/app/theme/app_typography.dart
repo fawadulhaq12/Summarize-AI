@@ -6,6 +6,12 @@ import 'app_colors.dart';
 class AppTypography {
   AppTypography._();
 
+  static TextTheme of(BuildContext context) =>
+      forBrightness(Theme.of(context).brightness);
+
+  static TextTheme forBrightness(Brightness brightness) =>
+      brightness == Brightness.dark ? _darkTextTheme : textTheme;
+
   static TextStyle get displayLarge => GoogleFonts.inter(
     fontSize: 32,
     fontWeight: FontWeight.w800,
@@ -102,7 +108,7 @@ class AppTypography {
     color: AppColors.textTertiary,
   );
 
-  static TextTheme get textTheme => TextTheme(
+  static final TextTheme textTheme = TextTheme(
     displayLarge: displayLarge,
     displayMedium: displayMedium,
     headlineLarge: headlineLarge,
@@ -117,4 +123,16 @@ class AppTypography {
     labelMedium: labelMedium,
     labelSmall: labelSmall,
   );
+
+  static final TextTheme _darkTextTheme = textTheme
+      .apply(
+        bodyColor: AppColors.darkTextPrimary,
+        displayColor: AppColors.darkTextPrimary,
+      )
+      .copyWith(
+        bodyMedium: bodyMedium.copyWith(color: AppColors.darkTextSecondary),
+        bodySmall: bodySmall.copyWith(color: AppColors.darkTextSecondary),
+        labelMedium: labelMedium.copyWith(color: AppColors.darkTextSecondary),
+        labelSmall: labelSmall.copyWith(color: AppColors.darkTextSecondary),
+      );
 }

@@ -5,11 +5,48 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:summarizeai/app/app.dart';
 import 'package:summarizeai/core/constants/app_constants.dart';
 import 'package:summarizeai/core/storage/storage_service.dart';
+import 'package:summarizeai/core/storage/secure_storage_service.dart';
+import 'package:summarizeai/features/authentication/data/datasources/auth_local_datasource.dart';
+import 'package:summarizeai/features/authentication/data/models/user_model.dart';
+import 'package:summarizeai/features/authentication/domain/entities/user_entity.dart';
+import 'package:summarizeai/features/authentication/domain/repositories/auth_repository.dart';
 import 'package:summarizeai/features/dashboard/domain/entities/dashboard_entities.dart';
 import 'package:summarizeai/features/dashboard/domain/repositories/dashboard_repository.dart';
 import 'package:summarizeai/features/notifications/domain/entities/notification_entity.dart';
 import 'package:summarizeai/features/notifications/domain/repositories/notifications_repository.dart';
 import 'package:summarizeai/shared/providers/core_providers.dart';
+
+class _NavigationAuth extends Fake implements AuthRepository {
+  _NavigationAuth(StorageService storage) : local = AuthLocalDataSourceImpl(storage);
+  final AuthLocalDataSourceImpl local;
+  String? registeredName, registeredEmail, registeredPassword;
+
+  @override
+  bool get isRegistering => false;
+  @override
+  bool get isPasswordRecovery => false;
+  @override
+  Future<UserEntity?> getCurrentUser() => local.getUser();
+  @override
+  Future<bool> isOnboardingCompleted() => local.isOnboardingCompleted();
+  @override
+  Future<void> setOnboardingCompleted(bool value) => local.setOnboardingCompleted(value);
+  @override
+  Future<void> signUp({required String fullName, required String email, required String password}) async {
+    registeredName = fullName;
+    registeredEmail = email;
+    registeredPassword = password;
+  }
+  @override
+  Future<UserEntity> login({required String email, required String password}) async {
+    if (email != registeredEmail || password != registeredPassword) throw StateError('The submitted credentials do not match the registration');
+    final user = UserModel(id: 'u1', email: email, fullName: registeredName!, profileType: ProfileType.student, createdAt: DateTime(2025));
+    await local.saveUser(user);
+    return user;
+  }
+  @override
+  Future<Map<String, bool>> getAvailableOAuthProviders() async => {};
+}
 
 class MockTestNotificationsRepo implements NotificationsRepository {
   List<NotificationEntity> _items = [
@@ -125,6 +162,8 @@ void main() {
     return ProviderScope(
       overrides: [
         storageServiceProvider.overrideWithValue(storage),
+        secureStorageServiceProvider.overrideWithValue(SecureStorageService(useFallback: true)),
+        authRepositoryProvider.overrideWithValue(_NavigationAuth(storage)),
         dashboardRepositoryProvider.overrideWithValue(MockTestDashboardRepo()),
         notificationsRepositoryProvider.overrideWithValue(
           MockTestNotificationsRepo(),
@@ -201,6 +240,12 @@ void main() {
       await tester.tap(submitSignUp);
       await tester.pumpAndSettle();
 
+      // Registration returns to sign-in, and valid credentials establish the session.
+      expect(find.text('Welcome Back'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Enter your email'), 'jordan@example.com');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Enter your password'), 'secret123');
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+      await tester.pumpAndSettle();
       // 5. Home Dashboard (Direct routing for students, profile type screen removed)
       expect(find.text('Summary'), findsOneWidget);
       expect(find.text('Study Planner'), findsOneWidget);

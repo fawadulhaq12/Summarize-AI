@@ -33,7 +33,9 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
     final recentAsync = ref.watch(recentSummariesProvider);
 
     return AppScaffold(
-      backgroundColor: const Color(0xFFF3F5EE),
+      backgroundColor: AppColors.of(
+        context,
+      ).tintedSurface(const Color(0xFFF3F5EE)),
       appBar: const AppTransparentAppBar(
         title: 'Summary History',
         fallbackRouteName: RouteNames.home,
@@ -42,12 +44,14 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
           child: recentAsync.when(
-            loading: () => const Center(
+            loading: () => Center(
               child: Padding(
                 padding: EdgeInsets.symmetric(vertical: 48),
                 child: CircularProgressIndicator(
                   strokeWidth: 2.5,
-                  color: Color(0xFF344C18),
+                  color: AppColors.of(
+                    context,
+                  ).foreground(const Color(0xFF344C18)),
                 ),
               ),
             ),
@@ -57,25 +61,25 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.error_outline_rounded,
                       size: 40,
-                      color: AppColors.error,
+                      color: AppColors.of(context).error,
                     ),
                     const SizedBox(height: 12),
                     Text(
                       'Failed to load summary history',
-                      style: AppTypography.titleMedium.copyWith(
+                      style: AppTypography.of(context).titleMedium!.copyWith(
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+                        color: AppColors.of(context).textPrimary,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       '$err',
                       textAlign: TextAlign.center,
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -101,7 +105,9 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
               }).toList();
 
               return RefreshIndicator(
-                color: const Color(0xFF344C18),
+                color: AppColors.of(
+                  context,
+                ).foreground(const Color(0xFF344C18)),
                 onRefresh: () async {
                   ref.invalidate(recentSummariesProvider);
                 },
@@ -121,19 +127,23 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
                           children: [
                             Text(
                               'All Synthesized Summaries',
-                              style: AppTypography.titleMedium.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                                fontSize: 16,
-                              ),
+                              style: AppTypography.of(context).titleMedium!
+                                  .copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.of(context).textPrimary,
+                                    fontSize: 16,
+                                  ),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               '${summaries.length} total ${summaries.length == 1 ? "summary" : "summaries"} generated',
-                              style: AppTypography.bodySmall.copyWith(
-                                color: const Color(0xFF4A5542),
-                                fontSize: 12.5,
-                              ),
+                              style: AppTypography.of(context).bodySmall!
+                                  .copyWith(
+                                    color: AppColors.of(
+                                      context,
+                                    ).foreground(const Color(0xFF4A5542)),
+                                    fontSize: 12.5,
+                                  ),
                             ),
                           ],
                         ),
@@ -147,23 +157,33 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
                                   ? FontWeight.w700
                                   : FontWeight.w500,
                               color: _filterSavedOnly
-                                  ? const Color(0xFF344C18)
-                                  : const Color(0xFF4A5542),
+                                  ? AppColors.of(
+                                      context,
+                                    ).foreground(const Color(0xFF344C18))
+                                  : AppColors.of(
+                                      context,
+                                    ).foreground(const Color(0xFF4A5542)),
                             ),
                           ),
                           selected: _filterSavedOnly,
                           onSelected: (val) {
                             setState(() => _filterSavedOnly = val);
                           },
-                          backgroundColor: Colors.white,
-                          selectedColor: const Color(0xFFEBF1E3),
-                          checkmarkColor: const Color(0xFF344C18),
+                          backgroundColor: AppColors.of(context).surface,
+                          selectedColor: AppColors.of(
+                            context,
+                          ).tintedSurface(const Color(0xFFEBF1E3)),
+                          checkmarkColor: AppColors.of(
+                            context,
+                          ).foreground(const Color(0xFF344C18)),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(20),
                             side: BorderSide(
                               color: _filterSavedOnly
                                   ? const Color(0xFF344C18)
-                                  : const Color(0xFFDCE3D3),
+                                  : AppColors.of(
+                                      context,
+                                    ).outline(const Color(0xFFDCE3D3)),
                             ),
                           ),
                         ),
@@ -174,9 +194,13 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
                     // Search Field
                     Container(
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: AppColors.of(context).surface,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFDCE3D3)),
+                        border: Border.all(
+                          color: AppColors.of(
+                            context,
+                          ).outline(const Color(0xFFDCE3D3)),
+                        ),
                       ),
                       child: TextField(
                         controller: _searchController,
@@ -186,12 +210,14 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
                           hintText: 'Search summaries by title or content...',
                           hintStyle: TextStyle(
                             fontSize: 13,
-                            color: AppColors.textTertiary,
+                            color: AppColors.of(context).textTertiary,
                           ),
-                          prefixIcon: const Icon(
+                          prefixIcon: Icon(
                             Icons.search_rounded,
                             size: 19,
-                            color: Color(0xFF4A5542),
+                            color: AppColors.of(
+                              context,
+                            ).foreground(const Color(0xFF4A5542)),
                           ),
                           suffixIcon: _searchController.text.isNotEmpty
                               ? IconButton(
@@ -220,27 +246,32 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
                       Container(
                         padding: const EdgeInsets.all(AppSpacing.xl),
                         decoration: BoxDecoration(
-                          color: AppColors.surface,
+                          color: AppColors.of(context).surface,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFDCE3D3)),
+                          border: Border.all(
+                            color: AppColors.of(
+                              context,
+                            ).outline(const Color(0xFFDCE3D3)),
+                          ),
                         ),
                         child: Center(
                           child: Column(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.auto_awesome_outlined,
                                 size: 40,
-                                color: AppColors.textTertiary,
+                                color: AppColors.of(context).textTertiary,
                               ),
                               const SizedBox(height: 12),
                               Text(
                                 query.isNotEmpty
                                     ? 'No matching summaries found'
                                     : 'No summaries in history yet',
-                                style: AppTypography.titleSmall.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
+                                style: AppTypography.of(context).titleSmall!
+                                    .copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.of(context).textPrimary,
+                                    ),
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -248,9 +279,12 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
                                     ? 'Try adjusting your search terms.'
                                     : 'Summaries you generate from text or documents will appear here.',
                                 textAlign: TextAlign.center,
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: AppColors.textSecondary,
-                                ),
+                                style: AppTypography.of(context).bodySmall!
+                                    .copyWith(
+                                      color: AppColors.of(
+                                        context,
+                                      ).textSecondary,
+                                    ),
                               ),
                             ],
                           ),

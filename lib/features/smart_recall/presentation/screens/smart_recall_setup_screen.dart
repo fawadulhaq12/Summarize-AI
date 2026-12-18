@@ -42,7 +42,7 @@ class _SmartRecallSetupScreenState
     final prefsAsync = ref.watch(smartRecallPreferencesProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.of(context).background,
       appBar: const AppTransparentAppBar(
         title: 'Smart Recall Setup',
         fallbackRouteName: RouteNames.recall,
@@ -81,7 +81,10 @@ class _SmartRecallSetupScreenState
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
               // 1. Learning Mode Selection
-              Text('Learning Mode', style: AppTypography.titleSmall),
+              Text(
+                'Learning Mode',
+                style: AppTypography.of(context).titleSmall!,
+              ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -90,11 +93,11 @@ class _SmartRecallSetupScreenState
                   return ChoiceChip(
                     label: Text(mode.label),
                     selected: isSelected,
-                    selectedColor: AppColors.primaryLight,
+                    selectedColor: AppColors.of(context).primaryLight,
                     labelStyle: TextStyle(
                       color: isSelected
-                          ? AppColors.primary
-                          : AppColors.textSecondary,
+                          ? AppColors.of(context).primaryAccent
+                          : AppColors.of(context).textSecondary,
                       fontWeight: isSelected
                           ? FontWeight.bold
                           : FontWeight.normal,
@@ -112,11 +115,14 @@ class _SmartRecallSetupScreenState
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Daily Reminders', style: AppTypography.titleSmall),
+                  Text(
+                    'Daily Reminders',
+                    style: AppTypography.of(context).titleSmall!,
+                  ),
                   Text(
                     '$_dailyCount / day',
-                    style: AppTypography.titleMedium.copyWith(
-                      color: AppColors.primary,
+                    style: AppTypography.of(context).titleMedium!.copyWith(
+                      color: AppColors.of(context).primaryAccent,
                     ),
                   ),
                 ],
@@ -127,7 +133,7 @@ class _SmartRecallSetupScreenState
                 max: 10,
                 divisions: 9,
                 label: '$_dailyCount',
-                activeColor: AppColors.primary,
+                activeColor: AppColors.of(context).primaryAccent,
                 onChanged: (val) {
                   setState(() => _dailyCount = val.toInt());
                 },
@@ -139,11 +145,14 @@ class _SmartRecallSetupScreenState
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Minimum Interval', style: AppTypography.titleSmall),
+                  Text(
+                    'Minimum Interval',
+                    style: AppTypography.of(context).titleSmall!,
+                  ),
                   Text(
                     '$_minIntervalMinutes min',
-                    style: AppTypography.titleMedium.copyWith(
-                      color: AppColors.primary,
+                    style: AppTypography.of(context).titleMedium!.copyWith(
+                      color: AppColors.of(context).primaryAccent,
                     ),
                   ),
                 ],
@@ -154,7 +163,7 @@ class _SmartRecallSetupScreenState
                 max: 180,
                 divisions: 5,
                 label: '$_minIntervalMinutes min',
-                activeColor: AppColors.primary,
+                activeColor: AppColors.of(context).primaryAccent,
                 onChanged: (val) {
                   setState(() => _minIntervalMinutes = val.toInt());
                 },
@@ -163,12 +172,15 @@ class _SmartRecallSetupScreenState
               const SizedBox(height: AppSpacing.md),
 
               // 4. Active Hours Window
-              Text('Active Study Hours', style: AppTypography.titleSmall),
+              Text(
+                'Active Study Hours',
+                style: AppTypography.of(context).titleSmall!,
+              ),
               const SizedBox(height: 4),
               Text(
                 'Reminders are only delivered between $_startHour:00 and $_endHour:00',
-                style: AppTypography.bodySmall.copyWith(
-                  color: AppColors.textSecondary,
+                style: AppTypography.of(context).bodySmall!.copyWith(
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
               const SizedBox(height: 8),
@@ -178,7 +190,7 @@ class _SmartRecallSetupScreenState
                 max: 24,
                 divisions: 18,
                 labels: RangeLabels('$_startHour:00', '$_endHour:00'),
-                activeColor: AppColors.primary,
+                activeColor: AppColors.of(context).primaryAccent,
                 onChanged: (values) {
                   setState(() {
                     _startHour = values.start.toInt();
@@ -193,22 +205,22 @@ class _SmartRecallSetupScreenState
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.sm),
                   decoration: BoxDecoration(
-                    color: AppColors.error.withValues(alpha: 0.1),
+                    color: AppColors.of(context).error.withValues(alpha: 0.1),
                     borderRadius: AppSpacing.roundedSm,
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.error_outline_rounded,
-                        color: AppColors.error,
+                        color: AppColors.of(context).error,
                         size: 16,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Schedule exceeds active hours. Reduce daily count or minimum interval.',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.error,
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).error,
                           ),
                         ),
                       ),
@@ -238,7 +250,7 @@ class _SmartRecallSetupScreenState
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Quiet Hours Protection'),
                 subtitle: const Text(
-                  'Blocks notifications outside active study hours.',
+                  'Save your preferred hours. Configure actual notification windows in Study Planner.',
                 ),
                 value: _quietHours,
                 activeThumbColor: AppColors.primary,
@@ -257,10 +269,14 @@ class _SmartRecallSetupScreenState
                             .read(smartRecallPreferencesProvider.notifier)
                             .updatePreferences(currentDraft);
                         if (context.mounted) {
+                          if (ref.read(smartRecallPreferencesProvider).hasError) {
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not save Smart Recall preferences. Please try again.')));
+                            return;
+                          }
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Smart Recall preferences saved!'),
-                              backgroundColor: AppColors.success,
+                            SnackBar(
+                              content: Text('Recall preferences saved on this device. Schedule reminders in Study Planner.'),
+                              backgroundColor: AppColors.of(context).success,
                             ),
                           );
                           context.pop();

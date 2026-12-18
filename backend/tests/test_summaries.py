@@ -1,4 +1,5 @@
 import io
+from zipfile import ZipFile
 import pytest
 from fastapi.testclient import TestClient
 from pptx import Presentation
@@ -9,6 +10,66 @@ from app.services.extractor_service import extractor_service
 from app.services.summarizer_service import summarizer_service
 
 client = TestClient(app)
+
+
+def test_docx_multipart_and_regeneration_from_original(monkeypatch):
+    source = " ".join(f"Review item {index} explains cellular respiration." for index in range(8))
+    document = io.BytesIO()
+    with ZipFile(document, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            f"<w:body><w:p><w:r><w:t>{source}</w:t></w:r></w:p></w:body></w:document>",
+        )
+
+    from app.schemas.summary import DefinitionItem, SummarySchema
+
+    def generate(**kwargs):
+        assert kwargs["text"] == source
+        assert kwargs["length"] == "short"
+        assert kwargs["focus_areas"] == ["key_definitions"]
+        return SummarySchema(
+            title="Cellular respiration",
+            overview="Cells release energy from nutrients.",
+            key_points=["Respiration releases energy."],
+            definitions=[DefinitionItem(term="Respiration", definition="Energy release in cells.")],
+            focus_areas=["key_definitions"],
+        )
+
+    monkeypatch.setattr(summarizer_service, "generate_summary", generate)
+    options = {"length": "short", "focus_areas": '["key_definitions"]'}
+    response = client.post(
+        "/api/v1/summaries/generate",
+        data=options,
+        files={"file": ("notes.docx", document.getvalue())},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["id"] != result["document_id"]
+    assert client.get(f'/api/v1/summaries/{result["id"]}').json() == result
+    regenerated = client.post(
+        "/api/v1/summaries/generate",
+        data={**options, "source_summary_id": result["id"]},
+    )
+    assert regenerated.status_code == 200
+    assert regenerated.json()["id"] != result["id"]
+
+
+@pytest.mark.parametrize(
+    ("name", "detail"),
+    [
+        ("invalid.docx", "Unable to read this Word document"),
+        ("legacy.doc", "Legacy .doc and .ppt files are unsupported"),
+        ("legacy.ppt", "Legacy .doc and .ppt files are unsupported"),
+    ],
+)
+def test_word_and_powerpoint_upload_errors(name, detail):
+    response = client.post(
+        "/api/v1/summaries/generate",
+        files={"file": (name, b"not a valid document")},
+    )
+    assert response.status_code == 400
+    assert detail in response.json()["detail"]
 
 MOCK_USER = {
     "id": "test-user-123",
@@ -134,13 +195,28 @@ def test_generate_summary_rejects_empty_inputs():
     assert "Please provide an uploaded document" in resp.json()["detail"]
 
 
-def test_generate_summary_short_mode():
+def _fixture_generation(monkeypatch, *, title, overview, points, definitions=()):
+    """Exercise generation and API persistence with a deterministic, source-checked provider response."""
+    from unittest.mock import MagicMock
+    from app.schemas.summary import DefinitionItem, SummarySchema
+    provider = MagicMock()
+    provider.models.generate_content.return_value.parsed = SummarySchema(
+        title=title, overview=overview, key_points=points,
+        definitions=[DefinitionItem(term=term, definition=definition) for term, definition in definitions],
+    )
+    monkeypatch.setattr(summarizer_service, "_client", provider)
+
+
+def test_generate_summary_short_mode(monkeypatch):
     sample_text = (
         "The mitochondria is an organelle found in large numbers in most cells, in which the biochemical "
         "processes of respiration and energy production occur. It has a double membrane, the inner layer being "
         "folded inward to form layers known as cristae. Mitochondria are often called the powerhouses of the cell "
         "because they generate most of the chemical energy needed to power the cell's biochemical reactions, stored as ATP."
     )
+    _fixture_generation(monkeypatch, title="Mitochondria", overview="Mitochondria are organelles that produce cellular energy stored as ATP.",
+                        points=["The inner mitochondrial membrane folds into cristae."],
+                        definitions=[("Cristae", "Folds of the inner mitochondrial membrane.")])
 
     resp = client.post(
         "/api/v1/summaries/generate",
@@ -160,7 +236,7 @@ def test_generate_summary_short_mode():
     assert len(data["definitions"]) >= 1
 
 
-def test_generate_summary_medium_and_lengthy_modes():
+def test_generate_summary_medium_and_lengthy_modes(monkeypatch):
     sample_text = (
         "Machine learning is a field of study in artificial intelligence concerned with the development and study "
         "of statistical algorithms that can learn from data and generalize to unseen data, and thus perform tasks "
@@ -168,6 +244,8 @@ def test_generate_summary_medium_and_lengthy_modes():
         "that contains both the inputs and the desired outputs. Unsupervised learning algorithms take a set of data "
         "that contains only inputs, and find structure in the data, like grouping or clustering of data points."
     )
+    _fixture_generation(monkeypatch, title="Machine learning", overview="Statistical algorithms learn from data and generalize to unseen data.",
+                        points=["Supervised learning has inputs and desired outputs.", "Unsupervised learning finds patterns in inputs."])
 
     # Medium mode
     resp_med = client.post(
@@ -186,13 +264,15 @@ def test_generate_summary_medium_and_lengthy_modes():
     assert resp_long.json()["length_mode"] == "lengthy"
 
 
-def test_generate_summary_from_uploaded_txt_file():
+def test_generate_summary_from_uploaded_txt_file(monkeypatch):
     file_content = (
         "Operating systems manage computer hardware and software resources, and provide common services for computer programs. "
         "Time-sharing operating systems schedule tasks for efficient use of the system and may also include accounting software "
         "for cost allocation of processor time, mass storage, printing, and other resources. The kernel is the core of an "
         "operating system, controlling all program execution and hardware access interfaces."
     ).encode("utf-8")
+    _fixture_generation(monkeypatch, title="Operating systems", overview="Operating systems manage hardware and software resources.",
+                        points=["The kernel controls program execution and hardware access."])
 
     resp = client.post(
         "/api/v1/summaries/generate",

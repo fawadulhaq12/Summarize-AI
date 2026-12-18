@@ -56,3 +56,16 @@ backend/.env
 backend/.venv/
 backend/__pycache__/
 backend/.pytest_cache/
+/backend/.study_creation.sqlite3*
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+key.properties
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal

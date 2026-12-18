@@ -45,7 +45,9 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
       }
 
       if (pickerResult.file != null) {
-        ref.read(uploadNotifierProvider.notifier).selectFile(pickerResult.file!);
+        ref
+            .read(uploadNotifierProvider.notifier)
+            .selectFile(pickerResult.file!);
       }
     } finally {
       if (mounted) {
@@ -90,7 +92,9 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: AppColors.primaryLight.withValues(alpha: 0.6),
+                    color: AppColors.of(
+                      context,
+                    ).primaryLight.withValues(alpha: 0.6),
                     borderRadius: AppSpacing.roundedMd,
                     border: Border.all(
                       color: AppColors.primary.withValues(alpha: 0.3),
@@ -98,16 +102,16 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.info_outline_rounded,
-                        color: AppColors.primary,
+                        color: AppColors.of(context).primaryAccent,
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
-                          'Demo Mode: Document upload and processing are simulated locally without external server transmission.',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.primaryDark,
+                          'Your document is uploaded securely and prepared for study.',
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).primaryDarkAccent,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -126,14 +130,14 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                   child: Container(
                     height: 220,
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: AppColors.of(context).surface,
                       borderRadius: AppSpacing.roundedLg,
                       border: Border.all(
                         color: uploadState.error != null
-                            ? AppColors.error
+                            ? AppColors.of(context).error
                             : (selectedFile != null
                                   ? AppColors.primary
-                                  : AppColors.border),
+                                  : AppColors.of(context).border),
                         width: 2,
                         strokeAlign: BorderSide.strokeAlignInside,
                       ),
@@ -147,8 +151,8 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                           height: 64,
                           decoration: BoxDecoration(
                             color: selectedFile != null
-                                ? AppColors.primaryLight
-                                : AppColors.background,
+                                ? AppColors.of(context).primaryLight
+                                : AppColors.of(context).background,
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
@@ -159,8 +163,8 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                                       : Icons.cloud_upload_outlined),
                             size: 32,
                             color: selectedFile != null
-                                ? AppColors.primary
-                                : AppColors.textSecondary,
+                                ? AppColors.of(context).primaryAccent
+                                : AppColors.of(context).textSecondary,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.md),
@@ -170,17 +174,18 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                               : (selectedFile != null
                                     ? 'File Selected: ${selectedFile.name}'
                                     : 'Tap to Browse or Drop File'),
-                          style: AppTypography.titleMedium.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
+                          style: AppTypography.of(context).titleMedium!
+                              .copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.of(context).textPrimary,
+                              ),
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           'Supported formats: PDF, DOCX, TXT • Maximum size: 50 MB',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textSecondary,
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).textSecondary,
                           ),
                           textAlign: TextAlign.center,
                         ),
@@ -196,26 +201,29 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                   Container(
                     padding: const EdgeInsets.all(AppSpacing.md),
                     decoration: BoxDecoration(
-                      color: AppColors.error.withValues(alpha: 0.1),
+                      color: AppColors.of(context).error.withValues(alpha: 0.1),
                       borderRadius: AppSpacing.roundedMd,
                       border: Border.all(
-                        color: AppColors.error.withValues(alpha: 0.4),
+                        color: AppColors.of(
+                          context,
+                        ).error.withValues(alpha: 0.4),
                       ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.error_outline_rounded,
-                          color: AppColors.error,
+                          color: AppColors.of(context).error,
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: Text(
                             uploadState.error!,
-                            style: AppTypography.bodySmall.copyWith(
-                              color: AppColors.error,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: AppTypography.of(context).bodySmall!
+                                .copyWith(
+                                  color: AppColors.of(context).error,
+                                  fontWeight: FontWeight.w600,
+                                ),
                           ),
                         ),
                       ],
@@ -235,8 +243,10 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                           height: 44,
                           decoration: BoxDecoration(
                             color: selectedFile.isValid
-                                ? AppColors.primaryLight
-                                : AppColors.error.withValues(alpha: 0.1),
+                                ? AppColors.of(context).primaryLight
+                                : AppColors.of(
+                                    context,
+                                  ).error.withValues(alpha: 0.1),
                             borderRadius: AppSpacing.roundedSm,
                           ),
                           child: Icon(
@@ -244,8 +254,8 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                                 ? Icons.insert_drive_file_rounded
                                 : Icons.warning_rounded,
                             color: selectedFile.isValid
-                                ? AppColors.primary
-                                : AppColors.error,
+                                ? AppColors.of(context).primaryAccent
+                                : AppColors.of(context).error,
                           ),
                         ),
                         const SizedBox(width: AppSpacing.md),
@@ -255,27 +265,29 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                             children: [
                               Text(
                                 selectedFile.name,
-                                style: AppTypography.titleSmall.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
+                                style: AppTypography.of(context).titleSmall!
+                                    .copyWith(fontWeight: FontWeight.w700),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 '${selectedFile.extension.toUpperCase()} • ${selectedFile.formattedSize}',
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: AppColors.textSecondary,
-                                ),
+                                style: AppTypography.of(context).bodySmall!
+                                    .copyWith(
+                                      color: AppColors.of(
+                                        context,
+                                      ).textSecondary,
+                                    ),
                               ),
                             ],
                           ),
                         ),
                         if (!uploadState.isUploading)
                           IconButton(
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.close_rounded,
-                              color: AppColors.textTertiary,
+                              color: AppColors.of(context).textTertiary,
                             ),
                             onPressed: () {
                               ref
@@ -294,9 +306,9 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                   Container(
                     padding: const EdgeInsets.all(AppSpacing.md),
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: AppColors.of(context).surface,
                       borderRadius: AppSpacing.roundedMd,
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: AppColors.of(context).border),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,16 +318,16 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                           children: [
                             Text(
                               'Uploading to local storage...',
-                              style: AppTypography.titleSmall.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: AppTypography.of(context).titleSmall!
+                                  .copyWith(fontWeight: FontWeight.w600),
                             ),
                             Text(
                               '${(uploadState.progress * 100).toInt()}%',
-                              style: AppTypography.titleSmall.copyWith(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
+                              style: AppTypography.of(context).titleSmall!
+                                  .copyWith(
+                                    color: AppColors.of(context).primaryAccent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                             ),
                           ],
                         ),
@@ -325,7 +337,7 @@ class _UploadDocumentScreenState extends ConsumerState<UploadDocumentScreen> {
                           child: LinearProgressIndicator(
                             value: uploadState.progress,
                             minHeight: 8,
-                            backgroundColor: AppColors.border,
+                            backgroundColor: AppColors.of(context).border,
                             valueColor: const AlwaysStoppedAnimation<Color>(
                               AppColors.primary,
                             ),

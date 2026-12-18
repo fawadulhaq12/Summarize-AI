@@ -21,13 +21,13 @@ class ActionItemCard extends StatelessWidget {
     Color priorityColor;
     switch (item.priority) {
       case ActionItemPriority.high:
-        priorityColor = AppColors.error;
+        priorityColor = AppColors.of(context).error;
         break;
       case ActionItemPriority.medium:
-        priorityColor = AppColors.warning;
+        priorityColor = AppColors.of(context).warning;
         break;
       case ActionItemPriority.low:
-        priorityColor = AppColors.success;
+        priorityColor = AppColors.of(context).success;
         break;
     }
 
@@ -36,13 +36,13 @@ class ActionItemCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: isConverted
-            ? AppColors.background.withValues(alpha: 0.6)
-            : AppColors.surface,
+            ? AppColors.of(context).background.withValues(alpha: 0.6)
+            : AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedMd,
         border: Border.all(
           color: item.isSelected && !isConverted
               ? AppColors.primary
-              : AppColors.border,
+              : AppColors.of(context).border,
           width: item.isSelected && !isConverted ? 1.5 : 1,
         ),
         boxShadow: isConverted ? null : AppSpacing.subtleShadow,
@@ -59,14 +59,14 @@ class ActionItemCard extends StatelessWidget {
                 Checkbox(
                   value: item.isSelected,
                   onChanged: onSelected,
-                  activeColor: AppColors.primary,
+                  activeColor: AppColors.of(context).primaryAccent,
                 )
               else
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(8.0),
                   child: Icon(
                     Icons.check_circle_rounded,
-                    color: AppColors.success,
+                    color: AppColors.of(context).success,
                     size: 20,
                   ),
                 ),
@@ -79,22 +79,22 @@ class ActionItemCard extends StatelessWidget {
                   children: [
                     Text(
                       item.title,
-                      style: AppTypography.titleSmall.copyWith(
+                      style: AppTypography.of(context).titleSmall!.copyWith(
                         fontWeight: FontWeight.w700,
                         decoration: isConverted
                             ? TextDecoration.lineThrough
                             : null,
                         color: isConverted
-                            ? AppColors.textSecondary
-                            : AppColors.textPrimary,
+                            ? AppColors.of(context).textSecondary
+                            : AppColors.of(context).textPrimary,
                       ),
                     ),
                     if (item.description != null) ...[
                       const SizedBox(height: 3),
                       Text(
                         item.description!,
-                        style: AppTypography.bodySmall.copyWith(
-                          color: AppColors.textSecondary,
+                        style: AppTypography.of(context).bodySmall!.copyWith(
+                          color: AppColors.of(context).textSecondary,
                           fontSize: 12,
                         ),
                       ),
@@ -171,13 +171,13 @@ class ActionItemCard extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: item.deadline != null
-                          ? AppColors.primaryLight
-                          : AppColors.background,
+                          ? AppColors.of(context).primaryLight
+                          : AppColors.of(context).background,
                       borderRadius: AppSpacing.roundedFull,
                       border: Border.all(
                         color: item.deadline != null
                             ? AppColors.primary
-                            : AppColors.border,
+                            : AppColors.of(context).border,
                       ),
                     ),
                     child: Row(
@@ -187,8 +187,8 @@ class ActionItemCard extends StatelessWidget {
                           Icons.calendar_today_rounded,
                           size: 11,
                           color: item.deadline != null
-                              ? AppColors.primary
-                              : AppColors.textSecondary,
+                              ? AppColors.of(context).primaryAccent
+                              : AppColors.of(context).textSecondary,
                         ),
                         const SizedBox(width: 4),
                         Text(
@@ -201,8 +201,8 @@ class ActionItemCard extends StatelessWidget {
                                 ? FontWeight.w700
                                 : FontWeight.w500,
                             color: item.deadline != null
-                                ? AppColors.primary
-                                : AppColors.textSecondary,
+                                ? AppColors.of(context).primaryAccent
+                                : AppColors.of(context).textSecondary,
                           ),
                         ),
                       ],
@@ -234,9 +234,9 @@ class ActionItemCard extends StatelessWidget {
                 if (item.sourceReference != null)
                   Text(
                     item.sourceReference!.label,
-                    style: AppTypography.bodySmall.copyWith(
+                    style: AppTypography.of(context).bodySmall!.copyWith(
                       fontSize: 10,
-                      color: AppColors.textTertiary,
+                      color: AppColors.of(context).textTertiary,
                     ),
                   ),
               ],

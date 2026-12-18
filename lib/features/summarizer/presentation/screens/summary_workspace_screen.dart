@@ -73,9 +73,7 @@ class _SummaryWorkspaceScreenState
           name: name,
           sizeBytes: sizeBytes,
           bytes: rawBytes,
-        ).copyWith(
-          extractedText: widget.initialSource!.rawText,
-        );
+        ).copyWith(extractedText: widget.initialSource!.rawText);
       } else {
         _textController.text =
             widget.initialSource!.rawText ?? widget.initialSource!.title;
@@ -98,8 +96,9 @@ class _SummaryWorkspaceScreenState
 
         // If an initial document ID was passed, resolve from registry or document details
         if (_selectedFile == null && widget.initialDocumentId != null) {
-          final registered =
-              ref.read(summarySourceRegistryProvider)[widget.initialDocumentId];
+          final registered = ref.read(
+            summarySourceRegistryProvider,
+          )[widget.initialDocumentId];
           if (registered != null && registered.isDocument) {
             final name = registered.fileName ?? registered.title;
             final rawBytes = registered.fileBytes;
@@ -111,21 +110,18 @@ class _SummaryWorkspaceScreenState
                 name: name,
                 sizeBytes: sizeBytes,
                 bytes: rawBytes,
-              ).copyWith(
-                extractedText: registered.rawText,
-              );
+              ).copyWith(extractedText: registered.rawText);
             });
           } else {
-            final doc =
-                ref.read(documentDetailsProvider(widget.initialDocumentId!)).valueOrNull;
+            final doc = ref
+                .read(documentDetailsProvider(widget.initialDocumentId!))
+                .valueOrNull;
             if (doc != null) {
               setState(() {
                 _selectedFile = UploadFileInfo.fromSelection(
                   name: doc.title,
                   sizeBytes: doc.sizeBytes > 0 ? doc.sizeBytes : 1024,
-                ).copyWith(
-                  extractedText: doc.extractedText,
-                );
+                ).copyWith(extractedText: doc.extractedText);
               });
             }
           }
@@ -151,6 +147,10 @@ class _SummaryWorkspaceScreenState
   }
 
   Future<void> _handleSummarizeText() async {
+    if (_isProcessing ||
+        ref.read(summaryGenerationNotifierProvider).isLoading) {
+      return;
+    }
     final text = _textController.text.trim();
     if (text.isEmpty && _selectedFile == null) {
       setState(() {
@@ -160,13 +160,26 @@ class _SummaryWorkspaceScreenState
       return;
     }
 
-    final isUrl = (text.startsWith('http://') || text.startsWith('https://')) &&
+    final isUrl =
+        (text.startsWith('http://') || text.startsWith('https://')) &&
         !text.contains('\n') &&
         !text.contains(' ');
 
+    final file = _selectedFile;
+    if (file != null &&
+        (file.bytes?.isEmpty ?? true) &&
+        (file.extractedText?.trim().isEmpty ?? true)) {
+      setState(() {
+        _validationError = 'This document is empty or could not be read.';
+      });
+      return;
+    }
+
     if (_selectedFile == null && !isUrl) {
-      final words =
-          text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+      final words = text
+          .split(RegExp(r'\s+'))
+          .where((w) => w.isNotEmpty)
+          .length;
       if (words < 30) {
         setState(() {
           _validationError =
@@ -242,15 +255,15 @@ class _SummaryWorkspaceScreenState
     final SummaryType effectiveType = selectedLength == SummaryLength.short
         ? SummaryType.shortSummary
         : selectedLength == SummaryLength.long
-            ? SummaryType.detailedSummary
-            : SummaryType.studyNotes;
+        ? SummaryType.detailedSummary
+        : SummaryType.studyNotes;
     final extractConcepts = ref.read(extractKeyConceptsProvider);
     final extractFormulas = ref.read(extractFormulasProvider);
     final extractExamPoints = ref.read(extractExamPointsProvider);
-    final extractSimpleExplanation =
-        ref.read(extractSimpleExplanationProvider);
-    final extractStepByStepExplanation =
-        ref.read(extractStepByStepExplanationProvider);
+    final extractSimpleExplanation = ref.read(extractSimpleExplanationProvider);
+    final extractStepByStepExplanation = ref.read(
+      extractStepByStepExplanationProvider,
+    );
 
     final List<String> focusList = [];
     if (extractConcepts) focusList.add('key_definitions');
@@ -283,9 +296,12 @@ class _SummaryWorkspaceScreenState
       setState(() => _isProcessing = false);
 
       if (summary != null) {
+        ref
+            .read(summarySourceRegistryProvider.notifier)
+            .register(source, summaryId: summary.id);
         context.pushNamed(
           RouteNames.generatedSummary,
-          pathParameters: {'id': source.id},
+          pathParameters: {'id': summary.id},
           extra: source,
         );
       } else {
@@ -296,7 +312,7 @@ class _SummaryWorkspaceScreenState
               err ??
                   'Failed to generate summary. Please check input text or file.',
             ),
-            backgroundColor: AppColors.error,
+            backgroundColor: AppColors.of(context).error,
           ),
         );
       }
@@ -320,7 +336,7 @@ class _SummaryWorkspaceScreenState
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(pickerResult.userErrorMessage!),
-              backgroundColor: AppColors.error,
+              backgroundColor: AppColors.of(context).error,
             ),
           );
         }
@@ -353,13 +369,13 @@ class _SummaryWorkspaceScreenState
           width: 40,
           height: 40,
           decoration: BoxDecoration(
-            color: const Color(0xFFEBF1E3),
+            color: AppColors.of(context).tintedSurface(const Color(0xFFEBF1E3)),
             borderRadius: BorderRadius.circular(10),
           ),
-          child: const Icon(
+          child: Icon(
             Icons.description_outlined,
             size: 20,
-            color: Color(0xFF344C18),
+            color: AppColors.of(context).foreground(const Color(0xFF344C18)),
           ),
         ),
         const SizedBox(width: 12),
@@ -369,9 +385,11 @@ class _SummaryWorkspaceScreenState
             children: [
               Text(
                 _selectedFile!.name,
-                style: AppTypography.titleSmall.copyWith(
+                style: AppTypography.of(context).titleSmall!.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: const Color(0xFF182012),
+                  color: AppColors.of(
+                    context,
+                  ).foreground(const Color(0xFF182012)),
                   fontSize: 14,
                 ),
                 maxLines: 1,
@@ -380,8 +398,10 @@ class _SummaryWorkspaceScreenState
               const SizedBox(height: 2),
               Text(
                 'Document ready • ${_formatSize(_selectedFile!.sizeBytes)}',
-                style: AppTypography.bodySmall.copyWith(
-                  color: const Color(0xFF4A5542),
+                style: AppTypography.of(context).bodySmall!.copyWith(
+                  color: AppColors.of(
+                    context,
+                  ).foreground(const Color(0xFF4A5542)),
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                 ),
@@ -393,12 +413,14 @@ class _SummaryWorkspaceScreenState
         InkWell(
           onTap: _handlePickAndUploadFile,
           borderRadius: BorderRadius.circular(8),
-          child: const Padding(
+          child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Text(
               'Replace',
               style: TextStyle(
-                color: Color(0xFF344C18),
+                color: AppColors.of(
+                  context,
+                ).foreground(const Color(0xFF344C18)),
                 fontWeight: FontWeight.w700,
                 fontSize: 12,
               ),
@@ -408,14 +430,16 @@ class _SummaryWorkspaceScreenState
         const SizedBox(width: 6),
         Container(
           decoration: BoxDecoration(
-            color: const Color(0xFFF3F5EE),
+            color: AppColors.of(context).tintedSurface(const Color(0xFFF3F5EE)),
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFDCE3D3)),
+            border: Border.all(
+              color: AppColors.of(context).outline(const Color(0xFFDCE3D3)),
+            ),
           ),
           child: InkWell(
             onTap: () => setState(() => _selectedFile = null),
             borderRadius: BorderRadius.circular(8),
-            child: const Padding(
+            child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -423,13 +447,17 @@ class _SummaryWorkspaceScreenState
                   Icon(
                     Icons.close_rounded,
                     size: 13,
-                    color: Color(0xFF4A5542),
+                    color: AppColors.of(
+                      context,
+                    ).foreground(const Color(0xFF4A5542)),
                   ),
                   SizedBox(width: 3),
                   Text(
                     'Remove',
                     style: TextStyle(
-                      color: Color(0xFF4A5542),
+                      color: AppColors.of(
+                        context,
+                      ).foreground(const Color(0xFF4A5542)),
                       fontWeight: FontWeight.w600,
                       fontSize: 11.5,
                     ),
@@ -450,10 +478,12 @@ class _SummaryWorkspaceScreenState
     final extractConcepts = ref.watch(extractKeyConceptsProvider);
     final extractFormulas = ref.watch(extractFormulasProvider);
     final extractExamPoints = ref.watch(extractExamPointsProvider);
-    final extractSimpleExplanation =
-        ref.watch(extractSimpleExplanationProvider);
-    final extractStepByStepExplanation =
-        ref.watch(extractStepByStepExplanationProvider);
+    final extractSimpleExplanation = ref.watch(
+      extractSimpleExplanationProvider,
+    );
+    final extractStepByStepExplanation = ref.watch(
+      extractStepByStepExplanationProvider,
+    );
 
     final text = _textController.text;
     final words = text.trim().isEmpty
@@ -461,15 +491,22 @@ class _SummaryWorkspaceScreenState
         : text.trim().split(RegExp(r'\s+')).length;
 
     return AppScaffold(
-      backgroundColor: const Color(0xFFF3F5EE),
+      backgroundColor: AppColors.of(
+        context,
+      ).tintedSurface(const Color(0xFFF3F5EE)),
       appBar: const AppTransparentAppBar(
         title: 'Text Summarizer',
         fallbackRouteName: RouteNames.home,
       ),
       bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFFFFFFFF),
-          border: Border(top: BorderSide(color: Color(0xFFDCE3D3), width: 1)),
+        decoration: BoxDecoration(
+          color: AppColors.of(context).surface,
+          border: Border(
+            top: BorderSide(
+              color: AppColors.of(context).outline(const Color(0xFFDCE3D3)),
+              width: 1,
+            ),
+          ),
           boxShadow: [
             BoxShadow(
               color: Color(0x0D17213C),
@@ -523,8 +560,10 @@ class _SummaryWorkspaceScreenState
                   padding: const EdgeInsets.only(bottom: 16),
                   child: Text(
                     'Add text or upload a document to generate a focused summary.',
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: const Color(0xFF4A5542),
+                    style: AppTypography.of(context).bodyMedium!.copyWith(
+                      color: AppColors.of(
+                        context,
+                      ).foreground(const Color(0xFF4A5542)),
                       fontSize: 13.5,
                       fontWeight: FontWeight.w500,
                       height: 1.4,
@@ -542,23 +581,30 @@ class _SummaryWorkspaceScreenState
                           Container(
                             padding: const EdgeInsets.all(5),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFEBF1E3),
+                              color: AppColors.of(
+                                context,
+                              ).tintedSurface(const Color(0xFFEBF1E3)),
                               borderRadius: BorderRadius.circular(7),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.edit_note_rounded,
                               size: 16,
-                              color: Color(0xFF344C18),
+                              color: AppColors.of(
+                                context,
+                              ).foreground(const Color(0xFF344C18)),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Text(
                             'Paste or Type Content',
-                            style: AppTypography.titleSmall.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF182012),
-                              fontSize: 14.5,
-                            ),
+                            style: AppTypography.of(context).titleSmall!
+                                .copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.of(
+                                    context,
+                                  ).foreground(const Color(0xFF182012)),
+                                  fontSize: 14.5,
+                                ),
                           ),
                         ],
                       ),
@@ -568,19 +614,24 @@ class _SummaryWorkspaceScreenState
                         focusNode: _focusNode,
                         minLines: 5,
                         maxLines: 9,
-                        style: AppTypography.bodyMedium.copyWith(
-                          color: const Color(0xFF182012),
+                        style: AppTypography.of(context).bodyMedium!.copyWith(
+                          color: AppColors.of(
+                            context,
+                          ).foreground(const Color(0xFF182012)),
                           height: 1.55,
                           fontSize: 14,
                         ),
                         decoration: InputDecoration(
                           hintText:
                               'Enter or paste lecture notes, textbook excerpts, study guides, or research...',
-                          hintStyle: AppTypography.bodyMedium.copyWith(
-                            color: const Color(0xFF4A5542).withValues(alpha: 0.65),
-                            height: 1.5,
-                            fontSize: 14,
-                          ),
+                          hintStyle: AppTypography.of(context).bodyMedium!
+                              .copyWith(
+                                color: AppColors.of(context)
+                                    .foreground(const Color(0xFF4A5542))
+                                    .withValues(alpha: 0.65),
+                                height: 1.5,
+                                fontSize: 14,
+                              ),
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,
@@ -591,32 +642,46 @@ class _SummaryWorkspaceScreenState
                         ),
                       ),
                       const SizedBox(height: 12),
-                      const Divider(height: 1, color: Color(0xFFDCE3D3)),
+                      Divider(
+                        height: 1,
+                        color: AppColors.of(
+                          context,
+                        ).outline(const Color(0xFFDCE3D3)),
+                      ),
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.bar_chart_rounded,
                                 size: 14,
-                                color: Color(0xFF4A5542),
+                                color: AppColors.of(
+                                  context,
+                                ).foreground(const Color(0xFF4A5542)),
                               ),
                               const SizedBox(width: 4),
                               Text(
                                 text.isEmpty
                                     ? 'Start typing or upload a document'
                                     : 'Text ready • ~$words words',
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: text.isEmpty
-                                      ? const Color(0xFF4A5542).withValues(alpha: 0.75)
-                                      : const Color(0xFF182012),
-                                  fontSize: 12,
-                                  fontWeight: text.isEmpty
-                                      ? FontWeight.w500
-                                      : FontWeight.w600,
-                                ),
+                                style: AppTypography.of(context).bodySmall!
+                                    .copyWith(
+                                      color: text.isEmpty
+                                          ? AppColors.of(context)
+                                                .foreground(
+                                                  const Color(0xFF4A5542),
+                                                )
+                                                .withValues(alpha: 0.75)
+                                          : AppColors.of(context).foreground(
+                                              const Color(0xFF182012),
+                                            ),
+                                      fontSize: 12,
+                                      fontWeight: text.isEmpty
+                                          ? FontWeight.w500
+                                          : FontWeight.w600,
+                                    ),
                               ),
                             ],
                           ),
@@ -627,7 +692,7 @@ class _SummaryWorkspaceScreenState
                                 setState(() => _validationError = null);
                               },
                               borderRadius: BorderRadius.circular(6),
-                              child: const Padding(
+                              child: Padding(
                                 padding: EdgeInsets.symmetric(
                                   horizontal: 6,
                                   vertical: 3,
@@ -637,13 +702,17 @@ class _SummaryWorkspaceScreenState
                                     Icon(
                                       Icons.clear_rounded,
                                       size: 13,
-                                      color: Color(0xFF4A5542),
+                                      color: AppColors.of(
+                                        context,
+                                      ).foreground(const Color(0xFF4A5542)),
                                     ),
                                     SizedBox(width: 3),
                                     Text(
                                       'Clear',
                                       style: TextStyle(
-                                        color: Color(0xFF4A5542),
+                                        color: AppColors.of(
+                                          context,
+                                        ).foreground(const Color(0xFF4A5542)),
                                         fontWeight: FontWeight.w600,
                                         fontSize: 11.5,
                                       ),
@@ -663,17 +732,17 @@ class _SummaryWorkspaceScreenState
                     padding: const EdgeInsets.only(top: 8, left: 4),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.error_outline_rounded,
                           size: 14,
-                          color: AppColors.error,
+                          color: AppColors.of(context).error,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             _validationError!,
-                            style: const TextStyle(
-                              color: AppColors.error,
+                            style: TextStyle(
+                              color: AppColors.of(context).error,
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),
@@ -702,24 +771,31 @@ class _SummaryWorkspaceScreenState
                                   width: 40,
                                   height: 40,
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFEBF1E3),
+                                    color: AppColors.of(
+                                      context,
+                                    ).tintedSurface(const Color(0xFFEBF1E3)),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: _isUploadingFile
-                                      ? const Center(
+                                      ? Center(
                                           child: SizedBox(
                                             width: 18,
                                             height: 18,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2.0,
-                                              color: Color(0xFF344C18),
+                                              color: AppColors.of(context)
+                                                  .foreground(
+                                                    const Color(0xFF344C18),
+                                                  ),
                                             ),
                                           ),
                                         )
-                                      : const Icon(
+                                      : Icon(
                                           Icons.cloud_upload_outlined,
                                           size: 20,
-                                          color: Color(0xFF344C18),
+                                          color: AppColors.of(
+                                            context,
+                                          ).foreground(const Color(0xFF344C18)),
                                         ),
                                 ),
                                 const SizedBox(width: 12),
@@ -730,18 +806,24 @@ class _SummaryWorkspaceScreenState
                                     children: [
                                       Text(
                                         'Upload Document',
-                                        style: AppTypography.titleSmall
+                                        style: AppTypography.of(context)
+                                            .titleSmall!
                                             .copyWith(
                                               fontWeight: FontWeight.w700,
-                                              color: const Color(0xFF182012),
+                                              color: AppColors.of(context)
+                                                  .foreground(
+                                                    const Color(0xFF182012),
+                                                  ),
                                               fontSize: 14,
                                             ),
                                       ),
                                       const SizedBox(height: 2),
-                                      const Text(
+                                      Text(
                                         'PDF, PPTX, DOCX, TXT • Max 50MB',
                                         style: TextStyle(
-                                          color: Color(0xFF4A5542),
+                                          color: AppColors.of(
+                                            context,
+                                          ).foreground(const Color(0xFF4A5542)),
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w500,
                                         ),
@@ -756,16 +838,22 @@ class _SummaryWorkspaceScreenState
                                     vertical: 8,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFF3F5EE),
+                                    color: AppColors.of(
+                                      context,
+                                    ).tintedSurface(const Color(0xFFF3F5EE)),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: const Color(0xFFDCE3D3),
+                                      color: AppColors.of(
+                                        context,
+                                      ).outline(const Color(0xFFDCE3D3)),
                                     ),
                                   ),
-                                  child: const Text(
+                                  child: Text(
                                     'Browse Files',
                                     style: TextStyle(
-                                      color: Color(0xFF344C18),
+                                      color: AppColors.of(
+                                        context,
+                                      ).foreground(const Color(0xFF344C18)),
                                       fontWeight: FontWeight.w700,
                                       fontSize: 12,
                                     ),
@@ -789,31 +877,40 @@ class _SummaryWorkspaceScreenState
                           Container(
                             padding: const EdgeInsets.all(5),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFEBF1E3),
+                              color: AppColors.of(
+                                context,
+                              ).tintedSurface(const Color(0xFFEBF1E3)),
                               borderRadius: BorderRadius.circular(7),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.tune_rounded,
                               size: 15,
-                              color: Color(0xFF344C18),
+                              color: AppColors.of(
+                                context,
+                              ).foreground(const Color(0xFF344C18)),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Text(
                             'Summary Length',
-                            style: AppTypography.titleSmall.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF182012),
-                              fontSize: 15,
-                            ),
+                            style: AppTypography.of(context).titleSmall!
+                                .copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.of(
+                                    context,
+                                  ).foreground(const Color(0xFF182012)),
+                                  fontSize: 15,
+                                ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         "Scales automatically with your document's length",
                         style: TextStyle(
-                          color: Color(0xFF4A5542),
+                          color: AppColors.of(
+                            context,
+                          ).foreground(const Color(0xFF4A5542)),
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
@@ -823,9 +920,15 @@ class _SummaryWorkspaceScreenState
                         height: 46,
                         padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF3F5EE),
+                          color: AppColors.of(
+                            context,
+                          ).tintedSurface(const Color(0xFFF3F5EE)),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFDCE3D3)),
+                          border: Border.all(
+                            color: AppColors.of(
+                              context,
+                            ).outline(const Color(0xFFDCE3D3)),
+                          ),
                         ),
                         child: Row(
                           children: [
@@ -864,20 +967,26 @@ class _SummaryWorkspaceScreenState
                           Container(
                             padding: const EdgeInsets.all(5),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFEBF1E3),
+                              color: AppColors.of(
+                                context,
+                              ).tintedSurface(const Color(0xFFEBF1E3)),
                               borderRadius: BorderRadius.circular(7),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.school_rounded,
                               size: 15,
-                              color: Color(0xFF344C18),
+                              color: AppColors.of(
+                                context,
+                              ).foreground(const Color(0xFF344C18)),
                             ),
                           ),
                           const SizedBox(width: 8),
-                          const Text(
+                          Text(
                             'Difficulty Level',
                             style: TextStyle(
-                              color: Color(0xFF182012),
+                              color: AppColors.of(
+                                context,
+                              ).foreground(const Color(0xFF182012)),
                               fontWeight: FontWeight.w700,
                               fontSize: 15,
                             ),
@@ -889,10 +998,12 @@ class _SummaryWorkspaceScreenState
                         selectedDifficulty == StudyDifficulty.beginner
                             ? 'Simple, everyday language and accessible analogies'
                             : selectedDifficulty == StudyDifficulty.advanced
-                                ? 'Rigorous academic terminology and technical depth'
-                                : 'Balanced academic clarity and standard exam definitions',
-                        style: const TextStyle(
-                          color: Color(0xFF4A5542),
+                            ? 'Rigorous academic terminology and technical depth'
+                            : 'Balanced academic clarity and standard exam definitions',
+                        style: TextStyle(
+                          color: AppColors.of(
+                            context,
+                          ).foreground(const Color(0xFF4A5542)),
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
@@ -902,9 +1013,15 @@ class _SummaryWorkspaceScreenState
                         height: 46,
                         padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF3F5EE),
+                          color: AppColors.of(
+                            context,
+                          ).tintedSurface(const Color(0xFFF3F5EE)),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFDCE3D3)),
+                          border: Border.all(
+                            color: AppColors.of(
+                              context,
+                            ).outline(const Color(0xFFDCE3D3)),
+                          ),
                         ),
                         child: Row(
                           children: [
@@ -912,19 +1029,22 @@ class _SummaryWorkspaceScreenState
                               label: 'Beginner',
                               value: StudyDifficulty.beginner,
                               isSelected:
-                                  selectedDifficulty == StudyDifficulty.beginner,
+                                  selectedDifficulty ==
+                                  StudyDifficulty.beginner,
                             ),
                             _buildDifficultyPill(
                               label: 'Intermediate',
                               value: StudyDifficulty.intermediate,
-                              isSelected: selectedDifficulty ==
+                              isSelected:
+                                  selectedDifficulty ==
                                   StudyDifficulty.intermediate,
                             ),
                             _buildDifficultyPill(
                               label: 'Advanced',
                               value: StudyDifficulty.advanced,
                               isSelected:
-                                  selectedDifficulty == StudyDifficulty.advanced,
+                                  selectedDifficulty ==
+                                  StudyDifficulty.advanced,
                             ),
                           ],
                         ),
@@ -945,31 +1065,40 @@ class _SummaryWorkspaceScreenState
                           Container(
                             padding: const EdgeInsets.all(5),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFEBF1E3),
+                              color: AppColors.of(
+                                context,
+                              ).tintedSurface(const Color(0xFFEBF1E3)),
                               borderRadius: BorderRadius.circular(7),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.auto_awesome_rounded,
                               size: 15,
-                              color: Color(0xFF344C18),
+                              color: AppColors.of(
+                                context,
+                              ).foreground(const Color(0xFF344C18)),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Text(
                             'Focus & Concepts Extraction',
-                            style: AppTypography.titleSmall.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF182012),
-                              fontSize: 15,
-                            ),
+                            style: AppTypography.of(context).titleSmall!
+                                .copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.of(
+                                    context,
+                                  ).foreground(const Color(0xFF182012)),
+                                  fontSize: 15,
+                                ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         'Select key areas for the AI to emphasize:',
                         style: TextStyle(
-                          color: Color(0xFF4A5542),
+                          color: AppColors.of(
+                            context,
+                          ).foreground(const Color(0xFF4A5542)),
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
@@ -981,47 +1110,65 @@ class _SummaryWorkspaceScreenState
                             title: 'Key Definitions',
                             icon: Icons.menu_book_rounded,
                             isSelected: extractConcepts,
-                            onTap: () => ref
-                                .read(extractKeyConceptsProvider.notifier)
-                                .state = !extractConcepts,
+                            onTap: () =>
+                                ref
+                                        .read(
+                                          extractKeyConceptsProvider.notifier,
+                                        )
+                                        .state =
+                                    !extractConcepts,
                           ),
                           const SizedBox(height: 8),
                           _buildConceptCard(
                             title: 'Formulas & Math',
                             icon: Icons.calculate_outlined,
                             isSelected: extractFormulas,
-                            onTap: () => ref
-                                .read(extractFormulasProvider.notifier)
-                                .state = !extractFormulas,
+                            onTap: () =>
+                                ref
+                                        .read(extractFormulasProvider.notifier)
+                                        .state =
+                                    !extractFormulas,
                           ),
                           const SizedBox(height: 8),
                           _buildConceptCard(
                             title: 'Exam High-Yield Points',
                             icon: Icons.crisis_alert_rounded,
                             isSelected: extractExamPoints,
-                            onTap: () => ref
-                                .read(extractExamPointsProvider.notifier)
-                                .state = !extractExamPoints,
+                            onTap: () =>
+                                ref
+                                        .read(
+                                          extractExamPointsProvider.notifier,
+                                        )
+                                        .state =
+                                    !extractExamPoints,
                           ),
                           const SizedBox(height: 8),
                           _buildConceptCard(
                             title: 'Simple Explanation (Plain English)',
                             icon: Icons.lightbulb_outline_rounded,
                             isSelected: extractSimpleExplanation,
-                            onTap: () => ref
-                                .read(extractSimpleExplanationProvider.notifier)
-                                .state = !extractSimpleExplanation,
+                            onTap: () =>
+                                ref
+                                        .read(
+                                          extractSimpleExplanationProvider
+                                              .notifier,
+                                        )
+                                        .state =
+                                    !extractSimpleExplanation,
                           ),
                           const SizedBox(height: 8),
                           _buildConceptCard(
                             title: 'Step-by-Step Explanation',
                             icon: Icons.format_list_numbered_rounded,
                             isSelected: extractStepByStepExplanation,
-                            onTap: () => ref
-                                .read(
-                                  extractStepByStepExplanationProvider.notifier,
-                                )
-                                .state = !extractStepByStepExplanation,
+                            onTap: () =>
+                                ref
+                                        .read(
+                                          extractStepByStepExplanationProvider
+                                              .notifier,
+                                        )
+                                        .state =
+                                    !extractStepByStepExplanation,
                           ),
                         ],
                       ),
@@ -1047,9 +1194,12 @@ class _SummaryWorkspaceScreenState
       width: double.infinity,
       padding: const EdgeInsets.all(16.0),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFFFF),
+        color: AppColors.of(context).tintedSurface(const Color(0xFFFFFFFF)),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFDCE3D3), width: 1),
+        border: Border.all(
+          color: AppColors.of(context).outline(const Color(0xFFDCE3D3)),
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFF17213C).withValues(alpha: 0.02),
@@ -1076,8 +1226,7 @@ class _SummaryWorkspaceScreenState
           duration: const Duration(milliseconds: 150),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color:
-                isSelected ? const Color(0xFF344C18) : Colors.transparent,
+            color: isSelected ? const Color(0xFF344C18) : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             boxShadow: isSelected
                 ? [
@@ -1094,7 +1243,9 @@ class _SummaryWorkspaceScreenState
             style: TextStyle(
               fontSize: 13,
               fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-              color: isSelected ? Colors.white : const Color(0xFF4A5542),
+              color: isSelected
+                  ? Colors.white
+                  : AppColors.of(context).foreground(const Color(0xFF4A5542)),
             ),
           ),
         ),
@@ -1116,8 +1267,7 @@ class _SummaryWorkspaceScreenState
           duration: const Duration(milliseconds: 150),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color:
-                isSelected ? const Color(0xFF344C18) : Colors.transparent,
+            color: isSelected ? const Color(0xFF344C18) : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             boxShadow: isSelected
                 ? [
@@ -1134,7 +1284,9 @@ class _SummaryWorkspaceScreenState
             style: TextStyle(
               fontSize: 13,
               fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-              color: isSelected ? Colors.white : const Color(0xFF4A5542),
+              color: isSelected
+                  ? Colors.white
+                  : AppColors.of(context).foreground(const Color(0xFF4A5542)),
             ),
           ),
         ),
@@ -1159,8 +1311,8 @@ class _SummaryWorkspaceScreenState
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
             color: isSelected
-                ? const Color(0xFFEBF1E3)
-                : const Color(0xFFFFFFFF),
+                ? AppColors.of(context).tintedSurface(const Color(0xFFEBF1E3))
+                : AppColors.of(context).tintedSurface(const Color(0xFFFFFFFF)),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isSelected
@@ -1175,8 +1327,8 @@ class _SummaryWorkspaceScreenState
                 icon,
                 size: 18,
                 color: isSelected
-                    ? const Color(0xFF344C18)
-                    : const Color(0xFF4A5542),
+                    ? AppColors.of(context).foreground(const Color(0xFF344C18))
+                    : AppColors.of(context).foreground(const Color(0xFF4A5542)),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1186,22 +1338,30 @@ class _SummaryWorkspaceScreenState
                     fontSize: 13,
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                     color: isSelected
-                        ? const Color(0xFF344C18)
-                        : const Color(0xFF182012),
+                        ? AppColors.of(
+                            context,
+                          ).foreground(const Color(0xFF344C18))
+                        : AppColors.of(
+                            context,
+                          ).foreground(const Color(0xFF182012)),
                   ),
                 ),
               ),
               if (isSelected)
-                const Icon(
+                Icon(
                   Icons.check_circle_rounded,
                   size: 20,
-                  color: Color(0xFF344C18),
+                  color: AppColors.of(
+                    context,
+                  ).foreground(const Color(0xFF344C18)),
                 )
               else
-                const Icon(
+                Icon(
                   Icons.add_circle_outline_rounded,
                   size: 20,
-                  color: Color(0xFF4A5542),
+                  color: AppColors.of(
+                    context,
+                  ).foreground(const Color(0xFF4A5542)),
                 ),
             ],
           ),

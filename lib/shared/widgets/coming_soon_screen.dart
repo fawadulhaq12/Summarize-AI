@@ -48,7 +48,7 @@ class ComingSoonScreen extends StatelessWidget {
               const SizedBox(height: AppSpacing.lg),
               Text(
                 title,
-                style: AppTypography.headlineMedium.copyWith(
+                style: AppTypography.of(context).headlineMedium!.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
                 textAlign: TextAlign.center,
@@ -56,16 +56,16 @@ class ComingSoonScreen extends StatelessWidget {
               const SizedBox(height: AppSpacing.xs),
               Text(
                 'Coming Soon in RecallAI',
-                style: AppTypography.titleSmall.copyWith(
-                  color: AppColors.primary,
+                style: AppTypography.of(context).titleSmall!.copyWith(
+                  color: AppColors.of(context).primaryAccent,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
               Text(
                 description,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: AppColors.textSecondary,
+                style: AppTypography.of(context).bodyMedium!.copyWith(
+                  color: AppColors.of(context).textSecondary,
                 ),
                 textAlign: TextAlign.center,
               ),

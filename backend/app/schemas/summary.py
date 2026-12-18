@@ -33,6 +33,7 @@ class SummaryResponse(BaseModel):
     source_type: str  # "document", "pasted_text", "url"
     length_mode: str  # "short", "medium", "lengthy"
     difficulty: str = "intermediate"  # "beginner", "intermediate", "advanced"
+    summary_type: str = "detailedSummary"
     overview: str
     key_points: List[str]
     definitions: List[DefinitionItem] = []

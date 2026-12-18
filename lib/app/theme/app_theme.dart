@@ -28,7 +28,12 @@ class AppTheme {
         onSecondaryContainer: AppColors.primaryDark,
         surface: AppColors.surface,
         onSurface: AppColors.textPrimary,
+        onSurfaceVariant: AppColors.textSecondary,
+        surfaceContainerLow: AppColors.surfaceSubtle,
+        outlineVariant: AppColors.border,
         error: AppColors.error,
+        errorContainer: AppColors.errorLight,
+        onErrorContainer: AppColors.error,
         onError: AppColors.textLight,
       ),
       appBarTheme: AppBarTheme(
@@ -65,7 +70,9 @@ class AppTheme {
             horizontal: AppSpacing.lg,
             vertical: AppSpacing.md,
           ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
           textStyle: AppTypography.titleMedium.copyWith(
             color: AppColors.textLight,
             fontWeight: FontWeight.w600,
@@ -83,7 +90,9 @@ class AppTheme {
             vertical: AppSpacing.md,
           ),
           side: const BorderSide(color: AppColors.border, width: 1.2),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
           textStyle: AppTypography.titleMedium.copyWith(
             fontWeight: FontWeight.w600,
           ),
@@ -196,10 +205,7 @@ class AppTheme {
       primaryColor: AppColors.darkPrimary,
       scaffoldBackgroundColor: AppColors.darkBackground,
       fontFamily: AppTypography.bodyMedium.fontFamily,
-      textTheme: AppTypography.textTheme.apply(
-        bodyColor: AppColors.darkTextPrimary,
-        displayColor: AppColors.darkTextPrimary,
-      ),
+      textTheme: AppTypography.forBrightness(Brightness.dark),
       colorScheme: const ColorScheme(
         brightness: Brightness.dark,
         primary: AppColors.darkPrimary,
@@ -212,7 +218,12 @@ class AppTheme {
         onSecondaryContainer: AppColors.darkTextPrimary,
         surface: AppColors.darkSurface,
         onSurface: AppColors.darkTextPrimary,
+        onSurfaceVariant: AppColors.darkTextSecondary,
+        surfaceContainerLow: AppColors.darkSurfaceSubtle,
+        outlineVariant: AppColors.darkBorder,
         error: AppColors.darkError,
+        errorContainer: AppColors.darkErrorLight,
+        onErrorContainer: AppColors.darkError,
         onError: Colors.black,
       ),
       appBarTheme: AppBarTheme(
@@ -249,7 +260,9 @@ class AppTheme {
             horizontal: AppSpacing.lg,
             vertical: AppSpacing.md,
           ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
           textStyle: AppTypography.titleMedium.copyWith(
             fontWeight: FontWeight.w700,
           ),
@@ -266,7 +279,9 @@ class AppTheme {
             vertical: AppSpacing.md,
           ),
           side: const BorderSide(color: AppColors.darkBorder, width: 1.2),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
           textStyle: AppTypography.titleMedium.copyWith(
             fontWeight: FontWeight.w600,
           ),
@@ -307,7 +322,10 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: AppSpacing.roundedMd,
-          borderSide: const BorderSide(color: AppColors.darkPrimary, width: 1.5),
+          borderSide: const BorderSide(
+            color: AppColors.darkPrimary,
+            width: 1.5,
+          ),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: AppSpacing.roundedMd,
@@ -333,7 +351,10 @@ class AppTheme {
           if (states.contains(WidgetState.selected)) {
             return const IconThemeData(color: AppColors.darkPrimary, size: 24);
           }
-          return const IconThemeData(color: AppColors.darkTextSecondary, size: 24);
+          return const IconThemeData(
+            color: AppColors.darkTextSecondary,
+            size: 24,
+          );
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {

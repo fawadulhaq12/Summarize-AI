@@ -1,5 +1,6 @@
 import '../../domain/models/review_event_model.dart';
 import '../../domain/models/study_plan_model.dart';
+import '../../domain/services/study_schedule_rules.dart';
 import '../../domain/repositories/study_plan_repository.dart';
 
 class MockStudyPlanRepository implements StudyPlanRepository {
@@ -18,7 +19,7 @@ class MockStudyPlanRepository implements StudyPlanRepository {
       id: 'plan-doc-1',
       documentId: 'doc-1',
       documentTitle: 'Machine Learning Foundations.pdf',
-      learningModes: {LearningMode.quiz, LearningMode.flashcards},
+      contentType: LearningMode.quiz,
       intervalMinutes: 60,
       maxNotifications: 5,
       activeStartHour: 9,
@@ -136,60 +137,33 @@ class MockStudyPlanRepository implements StudyPlanRepository {
       _plans[plan.documentId!] = plan;
     }
 
-    final start = plan.effectiveStartDate ?? DateTime.now();
-    final totalDays = plan.totalDays;
+    final now = DateTime.now();
+    final rules = StudyScheduleRules(now, Duration.zero);
     final topics = plan.selectedTopics.isNotEmpty
         ? plan.selectedTopics.toList()
         : (plan.availableTopics.isNotEmpty
             ? plan.availableTopics
             : ['Core Concepts']);
-    final modes = plan.learningModes.isNotEmpty
-        ? plan.learningModes.toList()
-        : [LearningMode.quiz];
+    final mode = plan.contentType ?? LearningMode.quiz;
 
     // Remove any previously scheduled future events for this document to avoid duplicates
-    final today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
     _events.removeWhere((e) =>
         e.documentId == plan.documentId &&
-        !e.scheduledDateTime.isBefore(today));
-
-    // Distribute study material across each day of the study period
-    for (int dayIndex = 0; dayIndex < totalDays; dayIndex++) {
-      final date = DateTime(start.year, start.month, start.day).add(Duration(days: dayIndex));
-      final topicIndex = dayIndex % topics.length;
-      final topic = topics[topicIndex];
-
-      // Schedule sessions across daily active window
-      final dailyEventsCount = plan.maxNotifications.clamp(1, 3);
-      final windowMins = plan.activeWindowMinutes > 0 ? plan.activeWindowMinutes : 300;
-      final stepMins = (windowMins / (dailyEventsCount + 1)).round();
-
-      for (int slot = 0; slot < dailyEventsCount; slot++) {
-        final slotOffsetMins = stepMins * (slot + 1);
-        final startTotalMins = plan.activeStartHour * 60 + plan.activeStartMinute + slotOffsetMins;
-        final hour = (startTotalMins ~/ 60).clamp(0, 23);
-        final minute = startTotalMins % 60;
-
-        final mode = modes[(dayIndex + slot) % modes.length];
-
-        _events.add(
-          ReviewEventModel(
-            id: 'rev-${plan.id}-d$dayIndex-s$slot-${DateTime.now().millisecondsSinceEpoch}',
-            planId: plan.id,
-            documentId: plan.documentId ?? '',
-            documentTitle: '${plan.documentTitle ?? "Document"} • $topic',
-            mode: mode,
-            scheduledDateTime: DateTime(
-              date.year,
-              date.month,
-              date.day,
-              hour,
-              minute,
-            ),
-            status: ReviewSessionStatus.scheduled,
-          ),
-        );
-      }
+        e.scheduledDateTime.isAfter(now));
+    final slots = rules.futureSlots(plan);
+    for (final (index, instant) in slots.indexed) {
+      final topic = topics[index % topics.length];
+      _events.add(
+        ReviewEventModel(
+          id: 'rev-${plan.id}-${instant.millisecondsSinceEpoch}',
+          planId: plan.id,
+          documentId: plan.documentId ?? '',
+          documentTitle: '${plan.documentTitle ?? "Document"} • $topic',
+          mode: mode,
+          scheduledDateTime: instant,
+          status: ReviewSessionStatus.scheduled,
+        ),
+      );
     }
   }
 

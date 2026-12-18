@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../domain/models/summary_source.dart';
+import '../../../../app/theme/app_colors.dart';
 
 class SummarySourceHeader extends StatelessWidget {
   final SummarySource source;
@@ -71,7 +72,7 @@ class SummarySourceHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16.0),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFFFF),
+        color: AppColors.of(context).tintedSurface(const Color(0xFFFFFFFF)),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFDCE3D3), width: 1),
         boxShadow: [
@@ -100,10 +101,12 @@ class SummarySourceHeader extends StatelessWidget {
               children: [
                 Text(
                   source.title,
-                  style: AppTypography.titleSmall.copyWith(
+                  style: AppTypography.of(context).titleSmall!.copyWith(
                     fontWeight: FontWeight.w700,
                     fontSize: 14.5,
-                    color: const Color(0xFF182012),
+                    color: AppColors.of(
+                      context,
+                    ).foreground(const Color(0xFF182012)),
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -111,8 +114,10 @@ class SummarySourceHeader extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   metaString,
-                  style: AppTypography.bodySmall.copyWith(
-                    color: const Color(0xFF4A5542),
+                  style: AppTypography.of(context).bodySmall!.copyWith(
+                    color: AppColors.of(
+                      context,
+                    ).foreground(const Color(0xFF4A5542)),
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),

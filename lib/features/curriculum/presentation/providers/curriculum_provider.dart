@@ -1,12 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../data/repositories/mock_curriculum_repository.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
+import '../../../concepts/presentation/providers/concepts_provider.dart';
+import '../../../smart_recall/presentation/providers/smart_recall_provider.dart';
+import '../../data/repositories/source_curriculum_repository.dart';
 import '../../domain/models/chapter_model.dart';
 import '../../domain/models/subject_model.dart';
 import '../../domain/models/topic_model.dart';
 import '../../domain/repositories/curriculum_repository.dart';
 
 final curriculumRepositoryProvider = Provider<CurriculumRepository>((ref) {
-  return MockCurriculumRepository();
+  final owner = ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id));
+  return SourceCurriculumRepository(ref.watch(conceptsRepositoryProvider), ref.watch(storageServiceProvider), owner);
 });
 
 class SubjectsNotifier extends StateNotifier<AsyncValue<List<SubjectModel>>> {
@@ -101,18 +106,23 @@ final currentChapterProvider = FutureProvider.family<ChapterModel?, String>((
 
 class TopicSmartRecallNotifier extends StateNotifier<Map<String, bool>> {
   final CurriculumRepository _repository;
+  final Ref _ref;
 
-  TopicSmartRecallNotifier(this._repository) : super({});
+  TopicSmartRecallNotifier(this._repository, this._ref) : super({});
 
   Future<void> toggleRecall(String topicId, bool currentStatus) async {
     final newStatus = !currentStatus;
-    state = {...state, topicId: newStatus};
     await _repository.toggleTopicSmartRecall(topicId, newStatus);
+    state = {...state, topicId: newStatus};
+    _ref.invalidate(smartRecallAllItemsProvider);
+    _ref.invalidate(smartRecallDueItemsProvider);
+    _ref.invalidate(smartRecallWeakConceptsProvider);
+    _ref.invalidate(smartRecallItemsNotifierProvider);
   }
 }
 
 final topicSmartRecallNotifierProvider =
     StateNotifierProvider<TopicSmartRecallNotifier, Map<String, bool>>((ref) {
       final repo = ref.watch(curriculumRepositoryProvider);
-      return TopicSmartRecallNotifier(repo);
+      return TopicSmartRecallNotifier(repo, ref);
     });

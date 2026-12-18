@@ -1,10 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../data/repositories/mock_concepts_repository.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
+import '../../../study/data/api_learning_practice_repository.dart';
 import '../../domain/models/concept_model.dart';
 import '../../domain/repositories/concepts_repository.dart';
 
 final conceptsRepositoryProvider = Provider<ConceptsRepository>((ref) {
-  return MockConceptsRepository();
+  ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id));
+  return ApiLearningPracticeRepository(ref.watch(dioClientProvider));
 });
 
 final conceptsForDocumentProvider =

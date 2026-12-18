@@ -14,28 +14,28 @@ class AppBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: const Border(
-          top: BorderSide(color: AppColors.border, width: 1),
-        ),
+        color: colors.surface,
+        border: Border(top: BorderSide(color: colors.outlineVariant, width: 1)),
         boxShadow: AppSpacing.subtleShadow,
       ),
       child: SafeArea(
         top: false,
         child: NavigationBarTheme(
-          data: NavigationBarThemeData(
+          data: theme.navigationBarTheme.copyWith(
             labelTextStyle: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.selected)) {
-                return const TextStyle(
-                  color: AppColors.primaryDark,
+                return TextStyle(
+                  color: AppColors.strongAccent(colors),
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 );
               }
-              return const TextStyle(
-                color: AppColors.textSecondary,
+              return TextStyle(
+                color: colors.onSurfaceVariant,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
               );
@@ -44,30 +44,28 @@ class AppBottomNav extends StatelessWidget {
           child: NavigationBar(
             selectedIndex: currentIndex,
             onDestinationSelected: onTap,
-            backgroundColor: AppColors.surface,
-            indicatorColor: AppColors.primaryLight,
             elevation: 0,
             height: 68,
             labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
             destinations: const [
               NavigationDestination(
-                icon: Icon(Icons.home_outlined, color: AppColors.textSecondary),
-                selectedIcon: Icon(Icons.home_rounded, color: AppColors.primaryDark),
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded),
                 label: 'Home',
               ),
               NavigationDestination(
-                icon: Icon(Icons.school_outlined, color: AppColors.textSecondary),
-                selectedIcon: Icon(Icons.school_rounded, color: AppColors.primaryDark),
+                icon: Icon(Icons.school_outlined),
+                selectedIcon: Icon(Icons.school_rounded),
                 label: 'Study',
               ),
               NavigationDestination(
-                icon: Icon(Icons.check_box_outlined, color: AppColors.textSecondary),
-                selectedIcon: Icon(Icons.check_box_rounded, color: AppColors.primaryDark),
+                icon: Icon(Icons.check_box_outlined),
+                selectedIcon: Icon(Icons.check_box_rounded),
                 label: 'Tasks',
               ),
               NavigationDestination(
-                icon: Icon(Icons.folder_outlined, color: AppColors.textSecondary),
-                selectedIcon: Icon(Icons.folder_rounded, color: AppColors.primaryDark),
+                icon: Icon(Icons.folder_outlined),
+                selectedIcon: Icon(Icons.folder_rounded),
                 label: 'Library',
               ),
             ],

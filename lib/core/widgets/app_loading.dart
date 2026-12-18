@@ -21,17 +21,17 @@ class AppLoading extends StatelessWidget {
             SizedBox(
               width: size,
               height: size,
-              child: const CircularProgressIndicator(
+              child: CircularProgressIndicator(
                 strokeWidth: 3,
-                color: AppColors.primary,
+                color: AppColors.of(context).primaryAccent,
               ),
             ),
             if (message != null) ...[
               const SizedBox(height: AppSpacing.md),
               Text(
                 message!,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: AppColors.textSecondary,
+                style: AppTypography.of(context).bodyMedium!.copyWith(
+                  color: AppColors.of(context).textSecondary,
                 ),
                 textAlign: TextAlign.center,
               ),

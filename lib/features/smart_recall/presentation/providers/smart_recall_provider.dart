@@ -1,11 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../data/repositories/mock_smart_recall_repository.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
+import '../../data/repositories/api_smart_recall_repository.dart';
 import '../../domain/models/notification_preference_model.dart';
 import '../../domain/models/recall_item_model.dart';
 import '../../domain/repositories/smart_recall_repository.dart';
 
 final smartRecallRepositoryProvider = Provider<SmartRecallRepository>((ref) {
-  return MockSmartRecallRepository();
+  final owner = ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id));
+  return ApiSmartRecallRepository(ref.watch(dioClientProvider), ref.watch(storageServiceProvider), owner);
 });
 
 final smartRecallPreferencesProvider =

@@ -31,8 +31,8 @@ class AppNavigationRail extends ConsumerWidget {
       return NavigationRail(
         selectedIndex: currentIndex,
         onDestinationSelected: onDestinationSelected,
-        backgroundColor: AppColors.surface,
-        indicatorColor: AppColors.primaryLight,
+        backgroundColor: AppColors.of(context).surface,
+        indicatorColor: AppColors.of(context).primaryLight,
         labelType: NavigationRailLabelType.all,
         leading: Padding(
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
@@ -50,28 +50,37 @@ class AppNavigationRail extends ConsumerWidget {
             ),
           ),
         ),
-        destinations: const [
+        destinations: [
           NavigationRailDestination(
             icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded, color: AppColors.primary),
+            selectedIcon: Icon(
+              Icons.home_rounded,
+              color: AppColors.of(context).primaryAccent,
+            ),
             label: Text('Home'),
           ),
           NavigationRailDestination(
             icon: Icon(Icons.school_outlined),
-            selectedIcon: Icon(Icons.school_rounded, color: AppColors.primary),
+            selectedIcon: Icon(
+              Icons.school_rounded,
+              color: AppColors.of(context).primaryAccent,
+            ),
             label: Text('Study'),
           ),
           NavigationRailDestination(
             icon: Icon(Icons.check_box_outlined),
             selectedIcon: Icon(
               Icons.check_box_rounded,
-              color: AppColors.primary,
+              color: AppColors.of(context).primaryAccent,
             ),
             label: Text('Tasks'),
           ),
           NavigationRailDestination(
             icon: Icon(Icons.folder_outlined),
-            selectedIcon: Icon(Icons.folder_rounded, color: AppColors.primary),
+            selectedIcon: Icon(
+              Icons.folder_rounded,
+              color: AppColors.of(context).primaryAccent,
+            ),
             label: Text('Library'),
           ),
         ],
@@ -81,9 +90,11 @@ class AppNavigationRail extends ConsumerWidget {
     // Desktop Full Sidebar (Matches Screen 22)
     return Container(
       width: 240,
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(right: BorderSide(color: AppColors.border, width: 1)),
+      decoration: BoxDecoration(
+        color: AppColors.of(context).surface,
+        border: Border(
+          right: BorderSide(color: AppColors.of(context).border, width: 1),
+        ),
       ),
       child: Column(
         children: [
@@ -108,8 +119,8 @@ class AppNavigationRail extends ConsumerWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Text(
                   'RecallAI',
-                  style: AppTypography.headlineMedium.copyWith(
-                    color: AppColors.primary,
+                  style: AppTypography.of(context).headlineMedium!.copyWith(
+                    color: AppColors.of(context).primaryAccent,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -177,23 +188,23 @@ class AppNavigationRail extends ConsumerWidget {
           // User Footer
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(
-                top: BorderSide(color: AppColors.border, width: 1),
+                top: BorderSide(color: AppColors.of(context).border, width: 1),
               ),
             ),
             child: Row(
               children: [
                 CircleAvatar(
                   radius: 18,
-                  backgroundColor: AppColors.primaryLight,
+                  backgroundColor: AppColors.of(context).primaryLight,
                   backgroundImage: user?.avatarUrl != null
                       ? CachedNetworkImageProvider(user!.avatarUrl!)
                       : null,
                   child: user?.avatarUrl == null
-                      ? const Icon(
+                      ? Icon(
                           Icons.person,
-                          color: AppColors.primary,
+                          color: AppColors.of(context).primaryAccent,
                           size: 20,
                         )
                       : null,
@@ -206,7 +217,7 @@ class AppNavigationRail extends ConsumerWidget {
                     children: [
                       Text(
                         user?.fullName ?? 'Alex Johnson',
-                        style: AppTypography.titleSmall.copyWith(
+                        style: AppTypography.of(context).titleSmall!.copyWith(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
@@ -215,19 +226,19 @@ class AppNavigationRail extends ConsumerWidget {
                       ),
                       Text(
                         (user?.profileType?.name ?? 'student').toUpperCase(),
-                        style: AppTypography.labelSmall.copyWith(
+                        style: AppTypography.of(context).labelSmall!.copyWith(
                           fontSize: 10,
-                          color: AppColors.primary,
+                          color: AppColors.of(context).primaryAccent,
                         ),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.logout_rounded,
                     size: 18,
-                    color: AppColors.textSecondary,
+                    color: AppColors.of(context).textSecondary,
                   ),
                   onPressed: () async {
                     await ref.read(authNotifierProvider.notifier).signOut();
@@ -263,7 +274,9 @@ class _SidebarItem extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 4),
       decoration: BoxDecoration(
-        color: isSelected ? AppColors.primaryLight : Colors.transparent,
+        color: isSelected
+            ? AppColors.of(context).primaryLight
+            : Colors.transparent,
         borderRadius: AppSpacing.roundedMd,
       ),
       child: ListTile(
@@ -272,13 +285,17 @@ class _SidebarItem extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: AppSpacing.roundedMd),
         leading: Icon(
           icon,
-          color: isSelected ? AppColors.primary : AppColors.textSecondary,
+          color: isSelected
+              ? AppColors.of(context).primaryAccent
+              : AppColors.of(context).textSecondary,
           size: 20,
         ),
         title: Text(
           label,
-          style: AppTypography.titleSmall.copyWith(
-            color: isSelected ? AppColors.primary : AppColors.textSecondary,
+          style: AppTypography.of(context).titleSmall!.copyWith(
+            color: isSelected
+                ? AppColors.of(context).primaryAccent
+                : AppColors.of(context).textSecondary,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
           ),
         ),

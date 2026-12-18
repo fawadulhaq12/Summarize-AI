@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import 'app_button.dart';
@@ -20,8 +19,9 @@ class AppErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: AppSpacing.paddingXl,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -30,20 +30,21 @@ class AppErrorView extends StatelessWidget {
             Container(
               width: 64,
               height: 64,
-              decoration: const BoxDecoration(
-                color: AppColors.errorLight,
+              decoration: BoxDecoration(
+                color: colors.errorContainer,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.error_outline_rounded,
-                color: AppColors.error,
+                color: colors.onErrorContainer,
                 size: 32,
               ),
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
               title,
-              style: AppTypography.titleLarge.copyWith(
+              style: AppTypography.of(context).titleLarge!.copyWith(
+                color: colors.onSurface,
                 fontWeight: FontWeight.w700,
               ),
               textAlign: TextAlign.center,
@@ -51,9 +52,9 @@ class AppErrorView extends StatelessWidget {
             const SizedBox(height: AppSpacing.xs),
             Text(
               message,
-              style: AppTypography.bodyMedium.copyWith(
-                color: AppColors.textSecondary,
-              ),
+              style: AppTypography.of(
+                context,
+              ).bodyMedium!.copyWith(color: colors.onSurfaceVariant),
               textAlign: TextAlign.center,
             ),
             if (onRetry != null) ...[
@@ -63,6 +64,9 @@ class AppErrorView extends StatelessWidget {
                 onPressed: onRetry,
                 width: 160,
                 height: 44,
+                wrapLabel: true,
+                backgroundColor: colors.primary,
+                textColor: colors.onPrimary,
               ),
             ],
           ],

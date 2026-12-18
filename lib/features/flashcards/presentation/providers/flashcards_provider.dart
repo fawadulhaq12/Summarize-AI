@@ -1,13 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../data/repositories/mock_flashcards_repository.dart';
+import '../../../documents/presentation/providers/documents_provider.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
+import '../../../study/data/api_learning_practice_repository.dart';
 import '../../domain/models/flashcard_model.dart';
 import '../../domain/repositories/flashcards_repository.dart';
 import '../../domain/scheduler/flashcard_scheduler.dart';
-import '../../../smart_recall/domain/models/recall_item_model.dart';
 import '../../../smart_recall/presentation/providers/smart_recall_provider.dart';
 
 final flashcardsRepositoryProvider = Provider<FlashcardsRepository>((ref) {
-  return MockFlashcardsRepository();
+  ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id));
+  return ApiLearningPracticeRepository(ref.watch(dioClientProvider));
 });
 
 final flashcardSchedulerProvider = Provider<FlashcardScheduler>((ref) {
@@ -21,6 +24,7 @@ class FlashcardsSessionState {
   final Set<String> reviewedCardIds;
   final bool isLoading;
   final String? error;
+  final String? operationError;
 
   const FlashcardsSessionState({
     this.cards = const [],
@@ -29,6 +33,7 @@ class FlashcardsSessionState {
     this.reviewedCardIds = const {},
     this.isLoading = false,
     this.error,
+    this.operationError,
   });
 
   FlashcardsSessionState copyWith({
@@ -38,6 +43,7 @@ class FlashcardsSessionState {
     Set<String>? reviewedCardIds,
     bool? isLoading,
     String? error,
+    String? operationError,
   }) {
     return FlashcardsSessionState(
       cards: cards ?? this.cards,
@@ -46,6 +52,7 @@ class FlashcardsSessionState {
       reviewedCardIds: reviewedCardIds ?? this.reviewedCardIds,
       isLoading: isLoading ?? this.isLoading,
       error: error,
+      operationError: operationError,
     );
   }
 
@@ -57,6 +64,7 @@ class FlashcardsSessionState {
 class FlashcardsSessionNotifier extends StateNotifier<FlashcardsSessionState> {
   final Ref _ref;
   final String _documentId;
+  bool _saving = false;
 
   FlashcardsSessionNotifier(this._ref, this._documentId)
     : super(const FlashcardsSessionState(isLoading: true)) {
@@ -68,6 +76,9 @@ class FlashcardsSessionNotifier extends StateNotifier<FlashcardsSessionState> {
     try {
       final repo = _ref.read(flashcardsRepositoryProvider);
       final cards = await repo.getFlashcardsForDocument(_documentId);
+      if (!mounted) return;
+      _ref.invalidate(documentsNotifierProvider);
+      _ref.invalidate(documentDetailsProvider(_documentId));
       state = state.copyWith(
         cards: cards,
         isLoading: false,
@@ -75,9 +86,10 @@ class FlashcardsSessionNotifier extends StateNotifier<FlashcardsSessionState> {
         isFlipped: false,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
-        error: 'Failed to load flashcards: $e',
+        error: learningPracticeError(e),
       );
     }
   }
@@ -111,38 +123,43 @@ class FlashcardsSessionNotifier extends StateNotifier<FlashcardsSessionState> {
   }
 
   Future<void> rateCard(FlashcardReviewFeedback feedback) async {
-    if (state.cards.isEmpty) return;
+    if (state.cards.isEmpty || _saving || state.isSessionCompleted) return;
+    _saving = true;
 
     final currentCard = state.cards[state.currentIndex];
     final scheduler = _ref.read(flashcardSchedulerProvider);
     final repo = _ref.read(flashcardsRepositoryProvider);
 
     final scheduledCard = scheduler.scheduleNextReview(currentCard, feedback);
-    await repo.saveFlashcard(scheduledCard);
-
-    // Sync rating to Smart Recall SM-2 engine
     try {
-      final recallRating = switch (feedback) {
-        FlashcardReviewFeedback.again => RecallRating.again,
-        FlashcardReviewFeedback.hard => RecallRating.hard,
-        FlashcardReviewFeedback.good => RecallRating.good,
-        FlashcardReviewFeedback.easy => RecallRating.easy,
-      };
-      _ref
-          .read(smartRecallItemsNotifierProvider.notifier)
-          .submitReview(itemId: currentCard.id, rating: recallRating);
-    } catch (_) {}
+      await repo.saveFlashcard(scheduledCard);
+    } catch (_) {
+      if (mounted) state = state.copyWith(operationError: 'Could not save your review. Please try again.');
+      return;
+    } finally {
+      _saving = false;
+    }
+    if (!mounted) return;
 
+    // Recall now reads the same durable card instead of rating it twice.
+    _ref.invalidate(smartRecallAllItemsProvider);
+    _ref.invalidate(smartRecallWeakConceptsProvider);
+    _ref.invalidate(smartRecallDueItemsProvider);
+    _ref.invalidate(smartRecallItemsNotifierProvider);
+
+    if (!mounted) return;
     final updatedCards = List<FlashcardModel>.from(state.cards);
-    updatedCards[state.currentIndex] = scheduledCard;
+    final cardIndex = updatedCards.indexWhere((card) => card.id == currentCard.id);
+    if (cardIndex < 0) return;
+    updatedCards[cardIndex] = scheduledCard;
 
     final updatedReviewed = Set<String>.from(state.reviewedCardIds)
       ..add(currentCard.id);
 
     // If there is a next card, advance automatically
-    int nextIdx = state.currentIndex;
-    if (state.currentIndex < state.cards.length - 1) {
-      nextIdx = state.currentIndex + 1;
+    int nextIdx = cardIndex;
+    if (cardIndex < state.cards.length - 1) {
+      nextIdx = cardIndex + 1;
     }
 
     state = state.copyWith(
@@ -154,8 +171,18 @@ class FlashcardsSessionNotifier extends StateNotifier<FlashcardsSessionState> {
   }
 
   Future<void> toggleBookmark(String cardId) async {
+    if (_saving) return;
+    _saving = true;
     final repo = _ref.read(flashcardsRepositoryProvider);
-    await repo.toggleBookmark(cardId);
+    try {
+      await repo.toggleBookmark(cardId);
+    } catch (_) {
+      if (mounted) state = state.copyWith(operationError: 'Could not save your bookmark. Please try again.');
+      return;
+    } finally {
+      _saving = false;
+    }
+    if (!mounted) return;
 
     final updatedCards = state.cards.map((c) {
       if (c.id == cardId) {
@@ -182,5 +209,6 @@ final flashcardsSessionProvider =
       FlashcardsSessionState,
       String
     >((ref, docId) {
+      ref.watch(flashcardsRepositoryProvider);
       return FlashcardsSessionNotifier(ref, docId);
     });

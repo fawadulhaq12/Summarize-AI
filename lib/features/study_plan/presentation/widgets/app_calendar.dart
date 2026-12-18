@@ -16,6 +16,8 @@ class AppCalendar extends StatefulWidget {
 
   /// Latest selectable date.
   final DateTime lastDate;
+  final DateTime? currentDate;
+  final bool Function(DateTime)? selectableDay;
 
   /// Callback when a date range is selected (start and end dates, inclusive).
   /// [end] can be null when start is selected and end date is pending.
@@ -34,6 +36,8 @@ class AppCalendar extends StatefulWidget {
     this.selectedDate,
     required this.firstDate,
     required this.lastDate,
+    this.currentDate,
+    this.selectableDay,
     this.onRangeChanged,
     this.onDateChanged,
   });
@@ -51,7 +55,10 @@ class _AppCalendarState extends State<AppCalendar> {
   @override
   void initState() {
     super.initState();
-    final initial = widget.startDate ?? widget.selectedDate ?? DateTime.now();
+    final preferred = widget.startDate ?? widget.selectedDate;
+    final initial = preferred != null && _isSelectable(preferred)
+        ? preferred
+        : widget.firstDate;
     _currentMonth = DateTime(initial.year, initial.month);
     _tempStart = widget.startDate ?? widget.selectedDate;
     _tempEnd = widget.endDate;
@@ -68,6 +75,11 @@ class _AppCalendarState extends State<AppCalendar> {
       _tempEnd = widget.endDate;
       _isSelectingEnd = _tempStart != null && _tempEnd == null;
     }
+    if (_tempStart != null && !_isSelectable(_tempStart!)) {
+      _tempStart = null;
+      _tempEnd = null;
+      _isSelectingEnd = false;
+    }
   }
 
   void _nextMonth() {
@@ -83,13 +95,19 @@ class _AppCalendarState extends State<AppCalendar> {
   }
 
   List<DateTime> _generateDays() {
-    final firstDayOfMonth = DateTime(_currentMonth.year, _currentMonth.month, 1);
+    final firstDayOfMonth = DateTime(
+      _currentMonth.year,
+      _currentMonth.month,
+      1,
+    );
     final weekdayOfFirst = firstDayOfMonth.weekday;
     final offset = weekdayOfFirst == 7 ? 0 : weekdayOfFirst;
 
-    final startDate = firstDayOfMonth.subtract(Duration(days: offset));
-
-    return List.generate(42, (index) => startDate.add(Duration(days: index)));
+    return List.generate(
+      42,
+      (index) =>
+          DateTime(_currentMonth.year, _currentMonth.month, 1 - offset + index),
+    );
   }
 
   bool _isSameDay(DateTime a, DateTime? b) {
@@ -110,11 +128,13 @@ class _AppCalendarState extends State<AppCalendar> {
       widget.lastDate.day,
     );
     return !normalizedDate.isBefore(normalizedFirst) &&
-        !normalizedDate.isAfter(normalizedLast);
+        !normalizedDate.isAfter(normalizedLast) &&
+        (widget.selectableDay?.call(normalizedDate) ?? true);
   }
 
   void _handleDateTap(DateTime date) {
     final normalized = DateTime(date.year, date.month, date.day);
+    if (!_isSelectable(normalized)) return;
 
     if (widget.onRangeChanged != null) {
       setState(() {
@@ -147,7 +167,7 @@ class _AppCalendarState extends State<AppCalendar> {
   @override
   Widget build(BuildContext context) {
     final days = _generateDays();
-    final today = DateTime.now();
+    final today = widget.currentDate ?? DateTime.now();
 
     const months = [
       'January',
@@ -164,7 +184,8 @@ class _AppCalendarState extends State<AppCalendar> {
       'December',
     ];
 
-    final effectiveStart = _tempStart ?? widget.startDate ?? widget.selectedDate;
+    final effectiveStart =
+        _tempStart ?? widget.startDate ?? widget.selectedDate;
     final effectiveEnd = _tempEnd ?? widget.endDate;
 
     return AppCard(
@@ -178,9 +199,9 @@ class _AppCalendarState extends State<AppCalendar> {
             children: [
               IconButton(
                 onPressed: _prevMonth,
-                icon: const Icon(
+                icon: Icon(
                   Icons.chevron_left_rounded,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                 ),
                 splashRadius: 24,
                 tooltip: 'Previous month',
@@ -190,15 +211,15 @@ class _AppCalendarState extends State<AppCalendar> {
                 children: [
                   Text(
                     '${months[_currentMonth.month - 1]} ${_currentMonth.year}',
-                    style: AppTypography.titleMedium.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                   ),
                   if (_isSelectingEnd)
                     Text(
                       'Select an end date',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.primary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).primaryAccent,
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                       ),
@@ -207,9 +228,9 @@ class _AppCalendarState extends State<AppCalendar> {
               ),
               IconButton(
                 onPressed: _nextMonth,
-                icon: const Icon(
+                icon: Icon(
                   Icons.chevron_right_rounded,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                 ),
                 splashRadius: 24,
                 tooltip: 'Next month',
@@ -227,8 +248,8 @@ class _AppCalendarState extends State<AppCalendar> {
                 child: Center(
                   child: Text(
                     day,
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).bodyMedium!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -257,11 +278,17 @@ class _AppCalendarState extends State<AppCalendar> {
               final isToday = _isSameDay(date, today);
 
               final isStart =
-                  effectiveStart != null && _isSameDay(date, effectiveStart);
+                  selectable &&
+                  effectiveStart != null &&
+                  _isSameDay(date, effectiveStart);
               final isEnd =
-                  effectiveEnd != null && _isSameDay(date, effectiveEnd);
+                  selectable &&
+                  effectiveEnd != null &&
+                  _isSameDay(date, effectiveEnd);
               final isSingleDay = isStart && isEnd;
-              final isInRange = effectiveStart != null &&
+              final isInRange =
+                  selectable &&
+                  effectiveStart != null &&
                   effectiveEnd != null &&
                   date.isAfter(effectiveStart) &&
                   date.isBefore(effectiveEnd);
@@ -270,13 +297,15 @@ class _AppCalendarState extends State<AppCalendar> {
               if (isStart || isEnd) {
                 textColor = Colors.white;
               } else if (!selectable || !isCurrentMonth) {
-                textColor = AppColors.textSecondary.withValues(alpha: 0.35);
+                textColor = AppColors.of(
+                  context,
+                ).textSecondary.withValues(alpha: 0.35);
               } else if (isInRange) {
                 textColor = AppColors.primaryDark;
               } else if (isToday) {
                 textColor = AppColors.primaryDark;
               } else {
-                textColor = AppColors.textPrimary;
+                textColor = AppColors.of(context).textPrimary;
               }
 
               return Stack(
@@ -291,36 +320,52 @@ class _AppCalendarState extends State<AppCalendar> {
                       bottom: 4,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: AppColors.primaryLight.withValues(alpha: 0.45),
+                          color: AppColors.of(
+                            context,
+                          ).primaryLight.withValues(alpha: 0.45),
                           borderRadius: BorderRadius.horizontal(
-                            left: col == 0 ? const Radius.circular(18) : Radius.zero,
-                            right: col == 6 ? const Radius.circular(18) : Radius.zero,
+                            left: col == 0
+                                ? const Radius.circular(18)
+                                : Radius.zero,
+                            right: col == 6
+                                ? const Radius.circular(18)
+                                : Radius.zero,
                           ),
                         ),
                       ),
                     ),
 
                   // Start date right-connector (when range spans multiple days)
-                  if (isStart && !isSingleDay && effectiveEnd != null && col != 6)
+                  if (isStart &&
+                      !isSingleDay &&
+                      effectiveEnd != null &&
+                      col != 6)
                     Positioned(
                       left: 18,
                       right: 0,
                       top: 4,
                       bottom: 4,
                       child: Container(
-                        color: AppColors.primaryLight.withValues(alpha: 0.45),
+                        color: AppColors.of(
+                          context,
+                        ).primaryLight.withValues(alpha: 0.45),
                       ),
                     ),
 
                   // End date left-connector (when range spans multiple days)
-                  if (isEnd && !isSingleDay && effectiveStart != null && col != 0)
+                  if (isEnd &&
+                      !isSingleDay &&
+                      effectiveStart != null &&
+                      col != 0)
                     Positioned(
                       left: 0,
                       right: 18,
                       top: 4,
                       bottom: 4,
                       child: Container(
-                        color: AppColors.primaryLight.withValues(alpha: 0.45),
+                        color: AppColors.of(
+                          context,
+                        ).primaryLight.withValues(alpha: 0.45),
                       ),
                     ),
 
@@ -338,10 +383,11 @@ class _AppCalendarState extends State<AppCalendar> {
                           color: isStart
                               ? AppColors.primaryDark
                               : (isEnd
-                                  ? AppColors.primary
-                                  : (isToday && !isInRange
-                                      ? AppColors.primaryLight.withValues(alpha: 0.3)
-                                      : Colors.transparent)),
+                                    ? AppColors.primary
+                                    : (isToday && !isInRange
+                                          ? AppColors.of(context).primaryLight
+                                                .withValues(alpha: 0.3)
+                                          : Colors.transparent)),
                           border: isToday && !isStart && !isEnd
                               ? Border.all(color: AppColors.primary, width: 1.5)
                               : null,
@@ -349,12 +395,14 @@ class _AppCalendarState extends State<AppCalendar> {
                         child: Center(
                           child: Text(
                             '${date.day}',
-                            style: AppTypography.bodyMedium.copyWith(
-                              color: textColor,
-                              fontWeight: (isStart || isEnd || isToday || isInRange)
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
+                            style: AppTypography.of(context).bodyMedium!
+                                .copyWith(
+                                  color: textColor,
+                                  fontWeight:
+                                      (isStart || isEnd || isToday || isInRange)
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
                           ),
                         ),
                       ),

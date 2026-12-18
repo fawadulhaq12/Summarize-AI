@@ -3,8 +3,11 @@ import uuid
 import jwt
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from app.api.v1.endpoints import study_plans
 from app.core.config import settings
 from app.core.security import verify_token
+from app.main import app
 
 TEST_SECRET = "test-secret-key-for-unit-testing-32-chars-long!"
 TEST_USER_ID = str(uuid.uuid4())
@@ -48,13 +51,23 @@ def test_valid_token_verification():
     assert payload["aud"] == "authenticated"
 
 
-def test_expired_token_rejected():
+def test_expired_token_rejected(monkeypatch):
     """Expired token must raise 401."""
     token = create_token(exp_delta=-60)  # Expired 60s ago
     with pytest.raises(HTTPException) as exc_info:
         verify_token(token)
     assert exc_info.value.status_code == 401
     assert "expired" in exc_info.value.detail.lower()
+
+    def unexpected_storage_call():
+        pytest.fail("An expired token reached Study Planner storage")
+
+    monkeypatch.setattr(study_plans, "get_supabase_admin_client", unexpected_storage_call)
+    response = TestClient(app).get(
+        "/api/v1/study-plans/events",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 401
 
 
 def test_invalid_signature_rejected():

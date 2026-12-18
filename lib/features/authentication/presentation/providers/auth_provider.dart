@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../shared/providers/core_providers.dart';
@@ -119,7 +118,7 @@ class AuthNotifier extends AsyncNotifier<UserEntity?> {
       // 2. Theme Mode - only hydrate if local preference is not set
       final savedTheme = ref.read(storageServiceProvider).getString(kThemePreferenceKey);
       if (savedTheme == null && user.themeMode != null) {
-        final theme = user.themeMode?.toLowerCase() == 'dark' ? ThemeMode.dark : ThemeMode.light;
+        final theme = themeModeFromPreference(user.themeMode);
         ref.read(themeModeProvider.notifier).setThemeMode(theme, syncRemote: false);
       }
 
@@ -178,6 +177,9 @@ class AuthNotifier extends AsyncNotifier<UserEntity?> {
         email: email,
         password: password,
       );
+    } catch (error, stack) {
+      state = AsyncValue.error(error, stack);
+      rethrow;
     } finally {
       _isRegistering = false;
     }

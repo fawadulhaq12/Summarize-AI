@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../tasks/presentation/providers/tasks_provider.dart';
 import '../../domain/entities/dashboard_entities.dart';
 
 class OverviewCards extends StatelessWidget {
@@ -19,15 +21,15 @@ class OverviewCards extends StatelessWidget {
           children: [
             Text(
               "Today's Overview",
-              style: AppTypography.titleMedium.copyWith(
+              style: AppTypography.of(context).titleMedium!.copyWith(
                 fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+                color: AppColors.of(context).textPrimary,
               ),
             ),
-            const Icon(
+            Icon(
               Icons.arrow_forward_ios_rounded,
               size: 14,
-              color: AppColors.textTertiary,
+              color: AppColors.of(context).textTertiary,
             ),
           ],
         ),
@@ -47,19 +49,28 @@ class OverviewCards extends StatelessWidget {
   }
 }
 
-class _MetricCard extends StatelessWidget {
+class _MetricCard extends ConsumerWidget {
   final OverviewMetricItem metric;
 
   const _MetricCard({required this.metric});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isTasks = metric.id == 'om_tasks';
+    final value = isTasks
+        ? ref.watch(
+            tasksNotifierProvider.select(
+              (state) =>
+                  state.hasLoaded ? state.pendingToday.length.toString() : '—',
+            ),
+          )
+        : metric.value;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedMd,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
         boxShadow: AppSpacing.subtleShadow,
       ),
       child: Column(
@@ -71,10 +82,10 @@ class _MetricCard extends StatelessWidget {
               Icon(metric.icon, color: metric.accentColor, size: 16),
               const SizedBox(width: 4),
               Text(
-                metric.value,
-                style: AppTypography.titleLarge.copyWith(
+                value,
+                style: AppTypography.of(context).titleLarge!.copyWith(
                   fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                 ),
               ),
             ],
@@ -82,19 +93,19 @@ class _MetricCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             metric.title,
-            style: AppTypography.labelSmall.copyWith(
+            style: AppTypography.of(context).labelSmall!.copyWith(
               fontSize: 10,
               fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
+              color: AppColors.of(context).textPrimary,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           Text(
-            metric.subtitle,
-            style: AppTypography.labelSmall.copyWith(
+            isTasks ? 'Due' : metric.subtitle,
+            style: AppTypography.of(context).labelSmall!.copyWith(
               fontSize: 9,
-              color: AppColors.textTertiary,
+              color: AppColors.of(context).textTertiary,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

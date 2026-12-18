@@ -27,9 +27,9 @@ class StudyDashboardSection extends StatelessWidget {
         // 2. Study Shortcuts
         Text(
           'Active Recall & Practice',
-          style: AppTypography.titleMedium.copyWith(
+          style: AppTypography.of(context).titleMedium!.copyWith(
             fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+            color: AppColors.of(context).textPrimary,
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -145,9 +145,9 @@ class _StudyShortcutCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: AppColors.of(context).surface,
             borderRadius: AppSpacing.roundedMd,
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: AppColors.of(context).border),
             boxShadow: AppSpacing.subtleShadow,
           ),
           child: Row(
@@ -168,7 +168,7 @@ class _StudyShortcutCard extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: AppTypography.titleSmall.copyWith(
+                      style: AppTypography.of(context).titleSmall!.copyWith(
                         fontWeight: FontWeight.w700,
                         fontSize: 13,
                       ),
@@ -178,8 +178,8 @@ class _StudyShortcutCard extends StatelessWidget {
                     const SizedBox(height: 1),
                     Text(
                       subtitle,
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                         fontSize: 11,
                       ),
                       maxLines: 1,

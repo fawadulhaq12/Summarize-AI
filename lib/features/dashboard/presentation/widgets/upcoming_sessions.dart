@@ -22,9 +22,9 @@ class UpcomingSessions extends StatelessWidget {
             Expanded(
               child: Text(
                 'Upcoming Study Sessions',
-                style: AppTypography.titleMedium.copyWith(
+                style: AppTypography.of(context).titleMedium!.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -34,8 +34,8 @@ class UpcomingSessions extends StatelessWidget {
               onPressed: () => context.goNamed(RouteNames.study),
               child: Text(
                 'View All',
-                style: AppTypography.titleSmall.copyWith(
-                  color: AppColors.primary,
+                style: AppTypography.of(context).titleSmall!.copyWith(
+                  color: AppColors.of(context).primaryAccent,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -56,9 +56,9 @@ class UpcomingSessions extends StatelessWidget {
                 vertical: AppSpacing.sm,
               ),
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: AppColors.of(context).surface,
                 borderRadius: AppSpacing.roundedMd,
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: AppColors.of(context).border),
                 boxShadow: AppSpacing.subtleShadow,
               ),
               child: Row(
@@ -67,12 +67,12 @@ class UpcomingSessions extends StatelessWidget {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: AppColors.primaryLight,
+                      color: AppColors.of(context).primaryLight,
                       borderRadius: AppSpacing.roundedSm,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.alarm_rounded,
-                      color: AppColors.primary,
+                      color: AppColors.of(context).primaryAccent,
                       size: 20,
                     ),
                   ),
@@ -83,16 +83,16 @@ class UpcomingSessions extends StatelessWidget {
                       children: [
                         Text(
                           session.title,
-                          style: AppTypography.titleSmall.copyWith(
+                          style: AppTypography.of(context).titleSmall!.copyWith(
                             fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
+                            color: AppColors.of(context).textPrimary,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           session.category,
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textSecondary,
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).textSecondary,
                             fontSize: 12,
                           ),
                         ),
@@ -105,13 +105,15 @@ class UpcomingSessions extends StatelessWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
+                      color: AppColors.of(
+                        context,
+                      ).tintedSurface(const Color(0xFFF1F5F9)),
                       borderRadius: AppSpacing.roundedSm,
                     ),
                     child: Text(
                       session.time,
-                      style: AppTypography.labelSmall.copyWith(
-                        color: AppColors.textPrimary,
+                      style: AppTypography.of(context).labelSmall!.copyWith(
+                        color: AppColors.of(context).textPrimary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

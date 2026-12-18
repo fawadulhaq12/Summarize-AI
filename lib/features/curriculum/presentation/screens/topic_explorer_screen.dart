@@ -21,7 +21,7 @@ class TopicExplorerScreen extends ConsumerWidget {
     final recallStates = ref.watch(topicSmartRecallNotifierProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.of(context).background,
       appBar: AppTransparentAppBar(
         title: chapterAsync.when(
           loading: () => 'Topics',
@@ -35,7 +35,9 @@ class TopicExplorerScreen extends ConsumerWidget {
         error: (err, _) => Center(
           child: Text(
             'Error loading topics: $err',
-            style: AppTypography.bodyMedium.copyWith(color: AppColors.error),
+            style: AppTypography.of(
+              context,
+            ).bodyMedium!.copyWith(color: AppColors.of(context).error),
           ),
         ),
         data: (topics) {
@@ -49,21 +51,23 @@ class TopicExplorerScreen extends ConsumerWidget {
                     Icon(
                       Icons.topic_rounded,
                       size: 48,
-                      color: AppColors.textTertiary.withValues(alpha: 0.5),
+                      color: AppColors.of(
+                        context,
+                      ).textTertiary.withValues(alpha: 0.5),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     Text(
                       'No Topics Available',
-                      style: AppTypography.titleMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       'No individual topics were parsed for this chapter yet.',
                       textAlign: TextAlign.center,
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                   ],
@@ -85,9 +89,14 @@ class TopicExplorerScreen extends ConsumerWidget {
                 topic: topic,
                 isInSmartRecall: isInRecall,
                 onToggleRecall: () async {
-                  await ref
+                  try {
+                    await ref
                       .read(topicSmartRecallNotifierProvider.notifier)
                       .toggleRecall(topic.id, isInRecall);
+                  } catch (_) {
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not update recall. Please try again.')));
+                    return;
+                  }
                   if (context.mounted) {
                     final statusMsg = !isInRecall
                         ? 'Added "${topic.title}" to Smart Recall'
@@ -132,8 +141,8 @@ class TopicExplorerScreen extends ConsumerWidget {
         minChildSize: 0.5,
         maxChildSize: 0.95,
         builder: (_, scrollController) => Container(
-          decoration: const BoxDecoration(
-            color: AppColors.surface,
+          decoration: BoxDecoration(
+            color: AppColors.of(context).surface,
             borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
           ),
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -145,7 +154,7 @@ class TopicExplorerScreen extends ConsumerWidget {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.border,
+                    color: AppColors.of(context).border,
                     borderRadius: AppSpacing.roundedFull,
                   ),
                 ),
@@ -153,9 +162,9 @@ class TopicExplorerScreen extends ConsumerWidget {
               const SizedBox(height: AppSpacing.md),
               Text(
                 topic.title,
-                style: AppTypography.titleLarge.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+                style: AppTypography.of(
+                  context,
+                ).titleLarge!.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: AppSpacing.md),
 
@@ -163,7 +172,7 @@ class TopicExplorerScreen extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
+                  color: AppColors.of(context).primaryLight,
                   borderRadius: AppSpacing.roundedMd,
                   border: Border.all(
                     color: AppColors.primary.withValues(alpha: 0.2),
@@ -174,16 +183,16 @@ class TopicExplorerScreen extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.lightbulb_outline_rounded,
-                          color: AppColors.primary,
+                          color: AppColors.of(context).primaryAccent,
                           size: 20,
                         ),
                         const SizedBox(width: 8),
                         Text(
                           'Simple Explanation (Plain English)',
-                          style: AppTypography.titleSmall.copyWith(
-                            color: AppColors.primary,
+                          style: AppTypography.of(context).titleSmall!.copyWith(
+                            color: AppColors.of(context).primaryAccent,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -192,8 +201,8 @@ class TopicExplorerScreen extends ConsumerWidget {
                     const SizedBox(height: 8),
                     Text(
                       topic.simpleExplanation,
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: AppColors.textPrimary,
+                      style: AppTypography.of(context).bodyMedium!.copyWith(
+                        color: AppColors.of(context).textPrimary,
                         height: 1.5,
                       ),
                     ),
@@ -205,15 +214,15 @@ class TopicExplorerScreen extends ConsumerWidget {
               // Detailed Summary
               Text(
                 'Detailed Topic Summary',
-                style: AppTypography.titleMedium.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: AppTypography.of(
+                  context,
+                ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
               Text(
                 topic.summary,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: AppColors.textSecondary,
+                style: AppTypography.of(context).bodyMedium!.copyWith(
+                  color: AppColors.of(context).textSecondary,
                   height: 1.6,
                 ),
               ),
@@ -223,9 +232,9 @@ class TopicExplorerScreen extends ConsumerWidget {
               if (topic.keyConcepts.isNotEmpty) ...[
                 Text(
                   'Key Extracted Concepts',
-                  style: AppTypography.titleMedium.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: AppTypography.of(
+                    context,
+                  ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
                 ...topic.keyConcepts.map(
@@ -234,18 +243,18 @@ class TopicExplorerScreen extends ConsumerWidget {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.check_circle_outline_rounded,
                           size: 18,
-                          color: AppColors.success,
+                          color: AppColors.of(context).success,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             concept,
-                            style: AppTypography.bodyMedium.copyWith(
-                              fontWeight: FontWeight.w500,
-                            ),
+                            style: AppTypography.of(
+                              context,
+                            ).bodyMedium!.copyWith(fontWeight: FontWeight.w500),
                           ),
                         ),
                       ],
@@ -267,17 +276,17 @@ class TopicExplorerScreen extends ConsumerWidget {
       builder: (dialogCtx) => AlertDialog(
         title: Row(
           children: [
-            const Icon(
+            Icon(
               Icons.auto_awesome_rounded,
-              color: AppColors.primary,
+              color: AppColors.of(context).primaryAccent,
               size: 22,
             ),
             const SizedBox(width: 8),
             Text(
               'Ask AI About Topic',
-              style: AppTypography.titleMedium.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+              style: AppTypography.of(
+                context,
+              ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
             ),
           ],
         ),
@@ -287,8 +296,8 @@ class TopicExplorerScreen extends ConsumerWidget {
           children: [
             Text(
               'Topic: ${topic.title}',
-              style: AppTypography.labelSmall.copyWith(
-                color: AppColors.textSecondary,
+              style: AppTypography.of(context).labelSmall!.copyWith(
+                color: AppColors.of(context).textSecondary,
               ),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -355,9 +364,9 @@ class _TopicCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedLg,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
         boxShadow: AppSpacing.subtleShadow,
       ),
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -374,15 +383,15 @@ class _TopicCard extends StatelessWidget {
                   children: [
                     Text(
                       topic.title,
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       topic.simpleExplanation,
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -399,8 +408,8 @@ class _TopicCard extends StatelessWidget {
                       ? Icons.psychology_rounded
                       : Icons.psychology_outlined,
                   color: isInSmartRecall
-                      ? AppColors.primary
-                      : AppColors.textTertiary,
+                      ? AppColors.of(context).primaryAccent
+                      : AppColors.of(context).textTertiary,
                   size: 26,
                 ),
                 onPressed: onToggleRecall,
@@ -421,13 +430,13 @@ class _TopicCard extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceSubtle,
+                    color: AppColors.of(context).surfaceSubtle,
                     borderRadius: AppSpacing.roundedSm,
                   ),
                   child: Text(
                     c,
-                    style: AppTypography.labelSmall.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).labelSmall!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                       fontSize: 11,
                     ),
                   ),
@@ -447,15 +456,15 @@ class _TopicCard extends StatelessWidget {
                 icon: const Icon(Icons.menu_book_rounded, size: 16),
                 label: const Text('Read Summary'),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  side: const BorderSide(color: AppColors.border),
+                  foregroundColor: AppColors.of(context).primaryAccent,
+                  side: BorderSide(color: AppColors.of(context).border),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,
                   ),
-                  textStyle: AppTypography.labelSmall.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                  textStyle: AppTypography.of(
+                    context,
+                  ).labelSmall!.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
               OutlinedButton.icon(
@@ -463,15 +472,15 @@ class _TopicCard extends StatelessWidget {
                 icon: const Icon(Icons.quiz_outlined, size: 16),
                 label: const Text('Practice MCQs'),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  side: const BorderSide(color: AppColors.border),
+                  foregroundColor: AppColors.of(context).primaryAccent,
+                  side: BorderSide(color: AppColors.of(context).border),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,
                   ),
-                  textStyle: AppTypography.labelSmall.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                  textStyle: AppTypography.of(
+                    context,
+                  ).labelSmall!.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
               OutlinedButton.icon(
@@ -479,23 +488,23 @@ class _TopicCard extends StatelessWidget {
                 icon: const Icon(Icons.style_outlined, size: 16),
                 label: const Text('Flashcards'),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  side: const BorderSide(color: AppColors.border),
+                  foregroundColor: AppColors.of(context).primaryAccent,
+                  side: BorderSide(color: AppColors.of(context).border),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,
                   ),
-                  textStyle: AppTypography.labelSmall.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                  textStyle: AppTypography.of(
+                    context,
+                  ).labelSmall!.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
               IconButton(
                 tooltip: 'Ask AI',
-                icon: const Icon(
+                icon: Icon(
                   Icons.auto_awesome_rounded,
                   size: 20,
-                  color: AppColors.info,
+                  color: AppColors.of(context).info,
                 ),
                 onPressed: onAskAi,
               ),

@@ -1,0 +1,178 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:summarizeai/features/study_plan/domain/models/review_event_model.dart';
+import 'package:summarizeai/features/study_plan/domain/models/study_plan_model.dart';
+import 'package:summarizeai/features/study_plan/domain/services/study_reminders.dart';
+import 'package:summarizeai/features/study_plan/domain/services/study_schedule_rules.dart';
+
+void main() {
+  const lead = Duration(minutes: 5);
+
+  for (final (date, duration) in [
+    (DateTime(2028, 2, 29), 1),
+    (DateTime(2030, 12, 31), 1),
+    (DateTime(2027, 3, 13), 3),
+    (DateTime(2032, 1, 28), 7),
+    (DateTime(2036, 2, 28), 30),
+  ]) {
+    test(
+      '${date.toIso8601String()} includes exactly $duration calendar days',
+      () {
+        final end = StudyScheduleRules.endForDuration(date, duration);
+        final rules = StudyScheduleRules(
+          StudyScheduleRules.day(date, -1),
+          lead,
+        );
+        final weekdays = {date.weekday, end.weekday};
+        final plan = StudyPlanModel(
+          id: 'calendar',
+          startDate: date,
+          endDate: end,
+          weekdays: weekdays,
+          activeStartHour: 21,
+          activeEndHour: 23,
+          activeEndMinute: 59,
+          maxNotifications: 2,
+          contentType: LearningMode.keyPoints,
+        );
+        final slots = rules.futureSlots(plan);
+        expect(plan.totalDays, duration);
+        expect(rules.dateError(plan), isNull);
+        expect(rules.windowError(plan), isNull);
+        expect(slots.length, 2 * plan.selectedStudyDays);
+        expect(slots.toSet(), hasLength(slots.length));
+        for (final stamp in slots) {
+          final day = StudyScheduleRules.day(stamp);
+          expect(day.isBefore(date) || day.isAfter(end), isFalse);
+          expect(weekdays, contains(day.weekday));
+        }
+        if (duration == 1) {
+          expect(end, date);
+          expect(slots.map(StudyScheduleRules.day).toSet(), {date});
+        }
+      },
+    );
+  }
+
+  for (final (now, startMinute, endMinute, count, valid) in [
+    (DateTime(2028, 2, 29, 23, 30), 36, 59, 2, true),
+    (DateTime(2031, 12, 31, 23, 30), 36, 59, 3, false),
+    (DateTime(2033, 6, 20, 23, 30), 35, 59, 1, false),
+    (DateTime(2034, 8, 3, 23, 45), 51, 59, 1, false),
+  ]) {
+    test('remaining time on $now with $count notifications', () {
+      final rules = StudyScheduleRules(now, lead);
+      final plan = StudyPlanModel(
+        id: 'tonight',
+        startDate: rules.today,
+        endDate: rules.today,
+        activeStartHour: 23,
+        activeStartMinute: startMinute,
+        activeEndHour: 23,
+        activeEndMinute: endMinute,
+        maxNotifications: count,
+      );
+      final issue = rules.dateError(plan) ?? rules.windowError(plan);
+      if (valid) {
+        expect(issue, isNull);
+        expect(rules.futureSlots(plan), hasLength(count));
+      } else if (startMinute == 36) {
+        final preview = rules.preview(plan);
+        expect(preview.sessionCount, 2);
+        expect(preview.needsConfirmation(plan), isTrue);
+        expect(
+          rules.windowError(plan.copyWith(confirmedSlots: preview.timestamps)),
+          isNull,
+        );
+      } else {
+        expect(issue, contains('tomorrow'));
+      }
+      final tomorrow = StudyScheduleRules.day(rules.today, 1);
+      expect(
+        rules.allowsDate(StudyScheduleRules.day(rules.today, -1)),
+        isFalse,
+      );
+      expect(rules.allowsDate(rules.today), isTrue);
+      expect(
+        rules.allowsTime(
+          plan.copyWith(startDate: tomorrow, endDate: tomorrow),
+          60,
+          isStart: true,
+        ),
+        isTrue,
+      );
+    });
+  }
+
+  test('a multi-day plan can include today even when only later days fit', () {
+    final rules = StudyScheduleRules(DateTime(2032, 12, 31, 23, 58), lead);
+    final today = rules.today;
+    final tomorrow = StudyScheduleRules.day(today, 1);
+    final end = StudyScheduleRules.day(today, 2);
+    final plan = StudyPlanModel(
+      id: 'recurring',
+      startDate: today,
+      endDate: end,
+      activeStartHour: 0,
+      activeEndHour: 0,
+      activeEndMinute: 4,
+      intervalMinutes: 2,
+      maxNotifications: 2,
+    );
+    expect(rules.dateError(plan), isNull);
+    final preview = rules.preview(plan);
+    expect(preview.needsConfirmation(plan), isTrue);
+    expect(
+      rules.windowError(plan.copyWith(confirmedSlots: preview.timestamps)),
+      isNull,
+    );
+    expect(rules.futureSlots(plan), [
+      DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 0, 4),
+      DateTime(end.year, end.month, end.day, 0, 2),
+      DateTime(end.year, end.month, end.day, 0, 4),
+    ]);
+    expect(plan.effectiveStartDate, today);
+    expect(plan.effectiveEndDate, end);
+  });
+
+  test('the preview rejects a future time that does not exist in the zone', () {
+    final date = DateTime(2031, 3, 9);
+    final rules = StudyScheduleRules(
+      StudyScheduleRules.day(date, -1),
+      lead,
+      resolveTimestamp: (date, minute) => minute >= 120 && minute < 180
+          ? null
+          : DateTime(
+              date.year,
+              date.month,
+              date.day,
+              minute ~/ 60,
+              minute % 60,
+            ),
+    );
+    final plan = StudyPlanModel(
+      id: 'clock-gap',
+      startDate: date,
+      endDate: date,
+      activeStartHour: 1,
+      activeEndHour: 2,
+      activeEndMinute: 30,
+      maxNotifications: 1,
+    );
+    expect(rules.allowsTime(plan, 150, isStart: false), isFalse);
+    expect(rules.windowError(plan), isNotNull);
+  });
+
+  test('Android receives the original plan calendar day expiration', () {
+    final expiry = DateTime.utc(2035, 8, 1, 18, 15);
+    final event = ReviewEventModel(
+      id: 'study-session',
+      planId: 'study',
+      documentId: 'source',
+      documentTitle: 'Notes',
+      mode: LearningMode.summary,
+      scheduledDateTime: expiry.subtract(const Duration(minutes: 1)),
+      reminderExpiresAt: expiry,
+    );
+    expect(StudyReminders.expiration(event), expiry);
+  });
+}

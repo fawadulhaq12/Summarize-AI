@@ -11,6 +11,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../shared/providers/core_providers.dart';
+import '../auth_form_validators.dart';
 import '../providers/auth_provider.dart';
 
 /// Screen displayed when user clicks password reset link from email.
@@ -18,7 +19,8 @@ class ResetPasswordScreen extends ConsumerStatefulWidget {
   const ResetPasswordScreen({super.key});
 
   @override
-  ConsumerState<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
+  ConsumerState<ResetPasswordScreen> createState() =>
+      _ResetPasswordScreenState();
 }
 
 class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
@@ -51,58 +53,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
       }
     }
 
-    final newPassword = _newPasswordController.text;
-    final confirmPassword = _confirmPasswordController.text;
-
-    // 2. Pre-flight input validations with immediate visual feedback
-    if (newPassword.isEmpty) {
-      context.showSnackBar('Please enter your new password.', isError: true);
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    if (newPassword != newPassword.trim()) {
-      context.showSnackBar('Password cannot begin or end with spaces.', isError: true);
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    if (newPassword.length < 8) {
-      context.showSnackBar(
-        'Password must be at least 8 characters long and include both letters and numbers.',
-        isError: true,
-      );
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    final hasLetters = RegExp(r'[A-Za-z]').hasMatch(newPassword);
-    final hasNumbers = RegExp(r'[0-9]').hasMatch(newPassword);
-    if (!hasLetters || !hasNumbers) {
-      context.showSnackBar(
-        'Password must be at least 8 characters long and include both letters and numbers.',
-        isError: true,
-      );
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    if (confirmPassword.isEmpty) {
-      context.showSnackBar('Please confirm your new password.', isError: true);
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    if (newPassword != confirmPassword) {
-      context.showSnackBar(
-        'Passwords do not match. Please re-enter the same password.',
-        isError: true,
-      );
-      _formKey.currentState?.validate();
-      return;
-    }
-
     if (!_formKey.currentState!.validate()) return;
+    final newPassword = _newPasswordController.text;
 
     setState(() => _isLoading = true);
     try {
@@ -178,7 +130,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
             constraints: const BoxConstraints(maxWidth: 420),
             child: Form(
               key: _formKey,
-              autovalidateMode: AutovalidateMode.onUserInteraction,
+              autovalidateMode: AutovalidateMode.onUnfocus,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -204,16 +156,16 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                   // Heading & Subtitle
                   Text(
                     'Create New Password',
-                    style: AppTypography.headlineLarge.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).headlineLarge!.copyWith(fontWeight: FontWeight.w800),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Enter a strong new password for your Summarize AI account',
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).bodyMedium!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                     ),
                     textAlign: TextAlign.center,
                   ),
@@ -225,26 +177,12 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                     hint: 'Enter new password',
                     controller: _newPasswordController,
                     isPassword: true,
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.lock_outline_rounded,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                       size: 20,
                     ),
-                    validator: (value) {
-                      final val = value ?? '';
-                      final hasLetters = RegExp(r'[A-Za-z]').hasMatch(val);
-                      final hasNumbers = RegExp(r'[0-9]').hasMatch(val);
-                      if (val.isEmpty) {
-                        return 'Please enter your new password.';
-                      }
-                      if (val != val.trim()) {
-                        return 'Password cannot begin or end with spaces.';
-                      }
-                      if (val.length < 8 || !hasLetters || !hasNumbers) {
-                        return 'Password must be at least 8 characters long and include both letters and numbers.';
-                      }
-                      return null;
-                    },
+                    validator: AuthFormValidators.newPassword,
                   ),
                   const SizedBox(height: AppSpacing.md),
 
@@ -253,21 +191,17 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                     label: 'Confirm New Password',
                     hint: 'Re-enter new password',
                     controller: _confirmPasswordController,
+                    revalidateWhen: _newPasswordController,
                     isPassword: true,
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.lock_outline_rounded,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                       size: 20,
                     ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Please confirm your new password.';
-                      }
-                      if (value != _newPasswordController.text) {
-                        return 'Passwords do not match. Please re-enter the same password.';
-                      }
-                      return null;
-                    },
+                    validator: (value) => AuthFormValidators.confirmPassword(
+                      value,
+                      _newPasswordController.text,
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
 
@@ -283,15 +217,15 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                   Center(
                     child: TextButton.icon(
                       onPressed: _isLoading ? null : _handleCancel,
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.arrow_back_rounded,
                         size: 18,
-                        color: AppColors.textSecondary,
+                        color: AppColors.of(context).textSecondary,
                       ),
                       label: Text(
                         'Back to Sign In',
-                        style: AppTypography.labelLarge.copyWith(
-                          color: AppColors.textSecondary,
+                        style: AppTypography.of(context).labelLarge!.copyWith(
+                          color: AppColors.of(context).textSecondary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),

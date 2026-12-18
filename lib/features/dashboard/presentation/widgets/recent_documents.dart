@@ -23,9 +23,9 @@ class RecentDocuments extends StatelessWidget {
             Expanded(
               child: Text(
                 'Recent Documents',
-                style: AppTypography.titleMedium.copyWith(
+                style: AppTypography.of(context).titleMedium!.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -35,8 +35,8 @@ class RecentDocuments extends StatelessWidget {
               onPressed: () => context.goNamed(RouteNames.documents),
               child: Text(
                 'See All',
-                style: AppTypography.titleSmall.copyWith(
-                  color: AppColors.primary,
+                style: AppTypography.of(context).titleSmall!.copyWith(
+                  color: AppColors.of(context).primaryAccent,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -56,9 +56,9 @@ class RecentDocuments extends StatelessWidget {
             return Container(
               padding: const EdgeInsets.all(AppSpacing.md),
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: AppColors.of(context).surface,
                 borderRadius: AppSpacing.roundedMd,
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: AppColors.of(context).border),
                 boxShadow: AppSpacing.subtleShadow,
               ),
               child: Row(
@@ -68,8 +68,12 @@ class RecentDocuments extends StatelessWidget {
                     height: 44,
                     decoration: BoxDecoration(
                       color: isPdf
-                          ? const Color(0xFFFEE2E2)
-                          : const Color(0xFFE0F2FE),
+                          ? AppColors.of(
+                              context,
+                            ).tintedSurface(const Color(0xFFFEE2E2))
+                          : AppColors.of(
+                              context,
+                            ).tintedSurface(const Color(0xFFE0F2FE)),
                       borderRadius: AppSpacing.roundedSm,
                     ),
                     child: Icon(
@@ -77,8 +81,12 @@ class RecentDocuments extends StatelessWidget {
                           ? Icons.picture_as_pdf_rounded
                           : Icons.description_rounded,
                       color: isPdf
-                          ? const Color(0xFFEF4444)
-                          : const Color(0xFF0284C7),
+                          ? AppColors.of(
+                              context,
+                            ).foreground(const Color(0xFFEF4444))
+                          : AppColors.of(
+                              context,
+                            ).foreground(const Color(0xFF0284C7)),
                       size: 24,
                     ),
                   ),
@@ -89,9 +97,9 @@ class RecentDocuments extends StatelessWidget {
                       children: [
                         Text(
                           doc.title,
-                          style: AppTypography.titleSmall.copyWith(
+                          style: AppTypography.of(context).titleSmall!.copyWith(
                             fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
+                            color: AppColors.of(context).textPrimary,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -99,8 +107,8 @@ class RecentDocuments extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           '${doc.pageCount} pages • ${Formatters.timeAgo(doc.updatedAt)}',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textSecondary,
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).textSecondary,
                             fontSize: 12,
                           ),
                         ),
@@ -108,9 +116,9 @@ class RecentDocuments extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.more_vert_rounded,
-                      color: AppColors.textTertiary,
+                      color: AppColors.of(context).textTertiary,
                       size: 20,
                     ),
                     onPressed: () {

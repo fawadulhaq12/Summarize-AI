@@ -8,6 +8,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/subject_model.dart';
 import '../providers/curriculum_provider.dart';
+import '../../../documents/presentation/providers/documents_provider.dart';
 
 class SubjectLibraryScreen extends ConsumerWidget {
   const SubjectLibraryScreen({super.key});
@@ -18,16 +19,16 @@ class SubjectLibraryScreen extends ConsumerWidget {
     final searchQuery = ref.watch(subjectSearchQueryProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.of(context).background,
       appBar: AppTransparentAppBar(
         title: 'Subject Library',
         fallbackRouteName: RouteNames.home,
         actions: [
           IconButton(
             tooltip: 'Add Subject',
-            icon: const Icon(
+            icon: Icon(
               Icons.add_circle_outline_rounded,
-              color: AppColors.primary,
+              color: AppColors.of(context).primaryAccent,
             ),
             onPressed: () => _showCreateSubjectDialog(context, ref),
           ),
@@ -37,7 +38,7 @@ class SubjectLibraryScreen extends ConsumerWidget {
         children: [
           // Search & Filter Header
           Container(
-            color: AppColors.surface,
+            color: AppColors.of(context).surface,
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.md,
               0,
@@ -49,12 +50,12 @@ class SubjectLibraryScreen extends ConsumerWidget {
                   ref.read(subjectSearchQueryProvider.notifier).state = val,
               decoration: InputDecoration(
                 hintText: 'Search subjects or descriptions...',
-                hintStyle: AppTypography.bodyMedium.copyWith(
-                  color: AppColors.textTertiary,
+                hintStyle: AppTypography.of(context).bodyMedium!.copyWith(
+                  color: AppColors.of(context).textTertiary,
                 ),
-                prefixIcon: const Icon(
+                prefixIcon: Icon(
                   Icons.search_rounded,
-                  color: AppColors.textTertiary,
+                  color: AppColors.of(context).textTertiary,
                 ),
                 suffixIcon: searchQuery.isNotEmpty
                     ? IconButton(
@@ -71,7 +72,7 @@ class SubjectLibraryScreen extends ConsumerWidget {
                   vertical: 12,
                 ),
                 filled: true,
-                fillColor: AppColors.surfaceSubtle,
+                fillColor: AppColors.of(context).surfaceSubtle,
                 border: OutlineInputBorder(
                   borderRadius: AppSpacing.roundedMd,
                   borderSide: BorderSide.none,
@@ -87,9 +88,9 @@ class SubjectLibraryScreen extends ConsumerWidget {
               error: (err, _) => Center(
                 child: Text(
                   'Error loading subjects: $err',
-                  style: AppTypography.bodyMedium.copyWith(
-                    color: AppColors.error,
-                  ),
+                  style: AppTypography.of(
+                    context,
+                  ).bodyMedium!.copyWith(color: AppColors.of(context).error),
                 ),
               ),
               data: (subjects) {
@@ -103,18 +104,17 @@ class SubjectLibraryScreen extends ConsumerWidget {
                           Icon(
                             Icons.menu_book_rounded,
                             size: 64,
-                            color: AppColors.textTertiary.withValues(
-                              alpha: 0.5,
-                            ),
+                            color: AppColors.of(
+                              context,
+                            ).textTertiary.withValues(alpha: 0.5),
                           ),
                           const SizedBox(height: AppSpacing.md),
                           Text(
                             searchQuery.isEmpty
                                 ? 'No Subjects Found'
                                 : 'No Matching Subjects',
-                            style: AppTypography.titleMedium.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: AppTypography.of(context).titleMedium!
+                                .copyWith(fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 6),
                           Text(
@@ -122,9 +122,10 @@ class SubjectLibraryScreen extends ConsumerWidget {
                                 ? 'Create your first subject to organize your textbooks and chapters.'
                                 : 'Try searching with a different keyword.',
                             textAlign: TextAlign.center,
-                            style: AppTypography.bodySmall.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
+                            style: AppTypography.of(context).bodySmall!
+                                .copyWith(
+                                  color: AppColors.of(context).textSecondary,
+                                ),
                           ),
                           const SizedBox(height: AppSpacing.lg),
                           if (searchQuery.isEmpty)
@@ -157,11 +158,22 @@ class SubjectLibraryScreen extends ConsumerWidget {
                           _showEditSubjectDialog(context, ref, subject),
                       onDelete: () =>
                           _showDeleteConfirmation(context, ref, subject),
-                      onExplore: () {
-                        context.pushNamed(
-                          RouteNames.chapters,
-                          pathParameters: {'id': 'doc-3'},
-                        );
+                      onExplore: () async {
+                        try {
+                          final documents = await ref.read(documentsNotifierProvider.future);
+                          if (!context.mounted) return;
+                          if (documents.isEmpty) {
+                            context.goNamed(RouteNames.documents);
+                            return;
+                          }
+                          final selected = await showDialog<String>(context: context, builder: (dialog) => SimpleDialog(
+                            title: Text('Choose study material for ${subject.name}'),
+                            children: documents.map((doc) => SimpleDialogOption(onPressed: () => Navigator.pop(dialog, doc.id), child: Text(doc.title))).toList(),
+                          ));
+                          if (selected != null && context.mounted) context.pushNamed(RouteNames.chapters, pathParameters: {'id': selected});
+                        } catch (_) {
+                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not load your documents. Please try again.')));
+                        }
                       },
                     );
                   },
@@ -200,7 +212,10 @@ class SubjectLibraryScreen extends ConsumerWidget {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setState) {
           return AlertDialog(
-            title: Text('Create New Subject', style: AppTypography.titleMedium),
+            title: Text(
+              'Create New Subject',
+              style: AppTypography.of(context).titleMedium!,
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -226,9 +241,9 @@ class SubjectLibraryScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     'Color Tag',
-                    style: AppTypography.bodySmall.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).bodySmall!.copyWith(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -245,7 +260,7 @@ class SubjectLibraryScreen extends ConsumerWidget {
                             shape: BoxShape.circle,
                             border: isSelected
                                 ? Border.all(
-                                    color: AppColors.textPrimary,
+                                    color: AppColors.of(context).textPrimary,
                                     width: 3,
                                   )
                                 : null,
@@ -325,7 +340,10 @@ class SubjectLibraryScreen extends ConsumerWidget {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setState) {
           return AlertDialog(
-            title: Text('Edit Subject', style: AppTypography.titleMedium),
+            title: Text(
+              'Edit Subject',
+              style: AppTypography.of(context).titleMedium!,
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -346,9 +364,9 @@ class SubjectLibraryScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     'Color Tag',
-                    style: AppTypography.bodySmall.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).bodySmall!.copyWith(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -365,7 +383,7 @@ class SubjectLibraryScreen extends ConsumerWidget {
                             shape: BoxShape.circle,
                             border: isSelected
                                 ? Border.all(
-                                    color: AppColors.textPrimary,
+                                    color: AppColors.of(context).textPrimary,
                                     width: 3,
                                   )
                                 : null,
@@ -432,7 +450,7 @@ class SubjectLibraryScreen extends ConsumerWidget {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
+              backgroundColor: AppColors.of(context).error,
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
@@ -471,9 +489,9 @@ class _SubjectCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedLg,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
         boxShadow: AppSpacing.subtleShadow,
       ),
       child: Column(
@@ -517,17 +535,17 @@ class _SubjectCard extends StatelessWidget {
                         children: [
                           Text(
                             subject.name,
-                            style: AppTypography.titleMedium.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: AppTypography.of(context).titleMedium!
+                                .copyWith(fontWeight: FontWeight.w700),
                           ),
                           if (subject.description.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(
                               subject.description,
-                              style: AppTypography.bodySmall.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
+                              style: AppTypography.of(context).bodySmall!
+                                  .copyWith(
+                                    color: AppColors.of(context).textSecondary,
+                                  ),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -536,10 +554,10 @@ class _SubjectCard extends StatelessWidget {
                       ),
                     ),
                     PopupMenuButton<String>(
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.more_vert_rounded,
                         size: 20,
-                        color: AppColors.textSecondary,
+                        color: AppColors.of(context).textSecondary,
                       ),
                       onSelected: (val) {
                         if (val == 'edit') onEdit();
@@ -550,11 +568,13 @@ class _SubjectCard extends StatelessWidget {
                           value: 'edit',
                           child: Text('Rename & Edit'),
                         ),
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'delete',
                           child: Text(
                             'Delete',
-                            style: TextStyle(color: AppColors.error),
+                            style: TextStyle(
+                              color: AppColors.of(context).error,
+                            ),
                           ),
                         ),
                       ],
@@ -569,13 +589,13 @@ class _SubjectCard extends StatelessWidget {
                   children: [
                     Text(
                       'Learning Mastery',
-                      style: AppTypography.labelSmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).labelSmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                     Text(
                       '${subject.progressPercentage}%',
-                      style: AppTypography.labelSmall.copyWith(
+                      style: AppTypography.of(context).labelSmall!.copyWith(
                         color: subject.color,
                         fontWeight: FontWeight.w700,
                       ),
@@ -587,7 +607,7 @@ class _SubjectCard extends StatelessWidget {
                   borderRadius: AppSpacing.roundedFull,
                   child: LinearProgressIndicator(
                     value: subject.progressPercentage / 100.0,
-                    backgroundColor: AppColors.surfaceSubtle,
+                    backgroundColor: AppColors.of(context).surfaceSubtle,
                     valueColor: AlwaysStoppedAnimation<Color>(subject.color),
                     minHeight: 6,
                   ),
@@ -600,16 +620,16 @@ class _SubjectCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.description_outlined,
                           size: 16,
-                          color: AppColors.textTertiary,
+                          color: AppColors.of(context).textTertiary,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           '${subject.documentCount} ${subject.documentCount == 1 ? "Book" : "Books"}',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textSecondary,
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).textSecondary,
                           ),
                         ),
                       ],
@@ -619,17 +639,17 @@ class _SubjectCard extends StatelessWidget {
                       icon: const Icon(Icons.arrow_forward_rounded, size: 16),
                       label: const Text('Explore Chapters'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryLight,
-                        foregroundColor: AppColors.primary,
+                        backgroundColor: AppColors.of(context).primaryLight,
+                        foregroundColor: AppColors.of(context).primaryAccent,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: 8,
                         ),
                         minimumSize: const Size(0, 36),
-                        textStyle: AppTypography.labelSmall.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                        textStyle: AppTypography.of(
+                          context,
+                        ).labelSmall!.copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
                   ],

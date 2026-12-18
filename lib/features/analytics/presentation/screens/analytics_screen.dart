@@ -1,386 +1,236 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../app/theme/app_colors.dart';
-import '../../../../app/theme/app_spacing.dart';
-import '../../../../app/theme/app_typography.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../app/router/route_names.dart';
+import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/app_error_view.dart';
+import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
-import '../../../dashboard/presentation/widgets/study_activity_chart.dart';
-import '../../../offline/presentation/providers/offline_sync_provider.dart';
-import '../providers/analytics_provider.dart';
+import '../../../study_plan/presentation/providers/study_progress_provider.dart';
+import '../../../study_plan/presentation/providers/study_schedule_clock.dart';
 
-class AnalyticsScreen extends ConsumerWidget {
+class AnalyticsScreen extends ConsumerStatefulWidget {
   const AnalyticsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final analytics = ref.watch(learningAnalyticsProvider);
-    final syncState = ref.watch(offlineSyncNotifierProvider);
+  ConsumerState<AnalyticsScreen> createState() => _AnalyticsScreenState();
+}
 
+class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
+    with WidgetsBindingObserver {
+  DateTime? _selectedDate;
+  Timer? _refreshTimer;
+
+  static DateTime _day(DateTime value) =>
+      DateTime(value.year, value.month, value.day);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && _selectedDate == null) {
+        ref.invalidate(studyProgressProvider(_day(DateTime.now())));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(
+        studyProgressProvider(_selectedDate ?? _day(DateTime.now())),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final today =
+        ref.watch(
+          studyScheduleTickProvider.select(
+            (value) => value.valueOrNull == null ? null : _day(value.value!),
+          ),
+        ) ??
+        _day(DateTime.now());
+    final date = _selectedDate ?? today;
+    final progress = ref.watch(studyProgressProvider(date));
+    final text = Theme.of(context).textTheme;
     return AppScaffold(
       appBar: const AppTransparentAppBar(
         title: 'Learning Analytics',
         fallbackRouteName: RouteNames.home,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Streak & Summary Header
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
-                borderRadius: AppSpacing.roundedLg,
-                boxShadow: AppSpacing.subtleShadow,
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: const Text('🔥', style: TextStyle(fontSize: 28)),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${analytics.currentStreakDays}-Day Learning Streak',
-                          style: AppTypography.titleMedium.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${analytics.totalStudyMinutes} mins spent learning across ${analytics.documentsUploaded} books',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: Colors.white.withValues(alpha: 0.9),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: AppSpacing.xl),
-
-            // Dimension 1: Content Viewed
-            _SectionHeader(
-              title: '1. Content Viewed',
-              subtitle: 'Textbooks, extracted chapters, and concepts studied',
-              icon: Icons.menu_book_rounded,
-              color: AppColors.primary,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
+      body: progress.when(
+        loading: () => const AppLoading(message: 'Loading study progress...'),
+        error: (_, _) => AppErrorView(
+          title: 'Couldn’t load progress',
+          message: 'Check your connection and try again.',
+          onRetry: () => ref.invalidate(studyProgressProvider(date)),
+        ),
+        data: (value) {
+          final daily = (value['daily'] as Map?) ?? {};
+          final weak = (value['weak_topics'] as List?) ?? [];
+          return RefreshIndicator(
+            onRefresh: () async {
+              ref.invalidate(studyProgressProvider(date));
+              await ref.read(studyProgressProvider(date).future);
+            },
+            child: ListView(
+              padding: AppSpacing.paddingLg,
               children: [
-                Expanded(
-                  child: _MetricTile(
-                    value: '${analytics.documentsUploaded}',
-                    label: 'Books Uploaded',
-                    icon: Icons.picture_as_pdf_rounded,
-                    color: AppColors.primary,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _MetricTile(
-                    value: '${analytics.chaptersCompleted}',
-                    label: 'Chapters Explored',
-                    icon: Icons.format_list_numbered_rounded,
-                    color: AppColors.info,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _MetricTile(
-                    value: '${analytics.topicsStudied}',
-                    label: 'Topics Studied',
-                    icon: Icons.topic_rounded,
-                    color: AppColors.secondary,
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: AppSpacing.xl),
-
-            // Dimension 2: Practice Completed
-            _SectionHeader(
-              title: '2. Practice Completed',
-              subtitle: 'Active recall trials and retrieval practice sessions',
-              icon: Icons.sports_score_rounded,
-              color: AppColors.warning,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: _MetricTile(
-                    value: '${analytics.mcqsAttempted}',
-                    label: 'MCQs Attempted',
-                    icon: Icons.quiz_outlined,
-                    color: AppColors.warning,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _MetricTile(
-                    value: '${analytics.quizAccuracy.toStringAsFixed(1)}%',
-                    label: 'Quiz Accuracy',
-                    icon: Icons.check_circle_outline_rounded,
-                    color: AppColors.success,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _MetricTile(
-                    value: '${analytics.flashcardsReviewed}',
-                    label: 'Cards Flipped',
-                    icon: Icons.style_outlined,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: AppSpacing.xl),
-
-            // Dimension 3: Concept Mastery & Recall
-            _SectionHeader(
-              title: '3. Concept Mastery & Smart Recall',
-              subtitle:
-                  'Long-term retention monitored by SM-2 spaced repetition',
-              icon: Icons.psychology_rounded,
-              color: AppColors.success,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: _MetricTile(
-                    value: '${analytics.conceptsMastered}',
-                    label: 'Concepts Mastered',
-                    icon: Icons.verified_rounded,
-                    color: AppColors.success,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _MetricTile(
-                    value: '${analytics.weakConceptsCount}',
-                    label: 'Weak Concepts',
-                    icon: Icons.priority_high_rounded,
-                    color: AppColors.error,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _MetricTile(
-                    value: '${analytics.dueRevisionsCount}',
-                    label: 'Revisions Due',
-                    icon: Icons.alarm_rounded,
-                    color: AppColors.warning,
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: AppSpacing.xl),
-
-            // Study Activity Chart
-            const StudyActivityCard(),
-
-            const SizedBox(height: AppSpacing.xl),
-
-            // Offline Sync Queue Status Card
-            AppCard(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: syncState.pendingCount > 0
-                          ? AppColors.warningLight
-                          : AppColors.successLight,
-                      borderRadius: AppSpacing.roundedSm,
-                    ),
-                    child: Icon(
-                      syncState.pendingCount > 0
-                          ? Icons.cloud_queue_rounded
-                          : Icons.cloud_done_rounded,
-                      color: syncState.pendingCount > 0
-                          ? AppColors.warning
-                          : AppColors.success,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          syncState.pendingCount > 0
-                              ? '${syncState.pendingCount} Offline Attempts Queued'
-                              : 'All Learning Material Synced',
-                          style: AppTypography.titleSmall.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          syncState.pendingCount > 0
-                              ? 'Offline quiz and flashcard reviews awaiting sync'
-                              : 'Local study sessions and review intervals are up to date',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (syncState.pendingCount > 0)
-                    ElevatedButton(
-                      onPressed: syncState.isSyncing
-                          ? null
-                          : () => ref
-                                .read(offlineSyncNotifierProvider.notifier)
-                                .syncAll(),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Daily Study Progress',
+                        style: text.titleLarge,
                       ),
-                      child: syncState.isSyncing
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Text('Sync Now'),
                     ),
+                    IconButton(
+                      tooltip: 'Choose date',
+                      icon: const Icon(Icons.calendar_today_outlined),
+                      onPressed: () async {
+                        final selected = await showDatePicker(
+                          context: context,
+                          initialDate: date,
+                          firstDate: DateTime(2000),
+                          lastDate: today,
+                        );
+                        if (selected != null && mounted) {
+                          setState(
+                            () => _selectedDate = selected == today
+                                ? null
+                                : selected,
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                Text(
+                  MaterialLocalizations.of(context).formatFullDate(date),
+                  style: text.bodyMedium,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${daily['completion_percentage'] ?? 0}% completed',
+                        style: text.headlineSmall,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      LinearProgressIndicator(
+                        value:
+                            ((daily['completion_percentage'] as num?) ?? 0) /
+                            100,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      _metrics(context, daily, const {
+                        'scheduled': 'Scheduled',
+                        'completed': 'Completed',
+                        'remaining': 'Remaining',
+                        'missed': 'Missed',
+                      }),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                Text('Learning activity', style: text.titleMedium),
+                const SizedBox(height: AppSpacing.sm),
+                AppCard(
+                  child: _metrics(context, daily, const {
+                    'quiz_accuracy': 'Quiz accuracy',
+                    'correct': 'Correct answers',
+                    'incorrect': 'Incorrect answers',
+                    'flashcards': 'Flashcards reviewed',
+                    'summaries': 'Summaries read',
+                    'key_points': 'Key points reviewed',
+                  }),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                Text('Weak Topics', style: text.titleMedium),
+                const SizedBox(height: AppSpacing.sm),
+                AppCard(
+                  child: weak.isEmpty
+                      ? const Text(
+                          'No weak topics have been identified from sufficient quiz evidence.',
+                        )
+                      : Column(
+                          children: [
+                            for (final item in weak)
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(item['topic'] as String),
+                                subtitle: Text(
+                                  '${item['title']} · ${item['incorrect']} incorrect of ${item['attempts']} recent answers',
+                                ),
+                                trailing: item['session_id'] != null
+                                    ? const Icon(Icons.chevron_right)
+                                    : null,
+                                onTap: item['session_id'] == null
+                                    ? null
+                                    : () => context.push(
+                                        '/study-plans/${item['plan_id']}/sessions/${item['session_id']}',
+                                      ),
+                              ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _metrics(
+    BuildContext context,
+    Map daily,
+    Map<String, String> labels,
+  ) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = (constraints.maxWidth - AppSpacing.md) / 2;
+      return Wrap(
+        spacing: AppSpacing.md,
+        runSpacing: AppSpacing.md,
+        children: [
+          for (final entry in labels.entries)
+            SizedBox(
+              width: width,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.key == 'quiz_accuracy'
+                        ? daily[entry.key] == null
+                              ? '—'
+                              : '${daily[entry.key]}%'
+                        : '${daily[entry.key] ?? 0}',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  Text(
+                    entry.value,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ],
               ),
             ),
-
-            const SizedBox(height: AppSpacing.xl),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final Color color;
-
-  const _SectionHeader({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(icon, size: 20, color: color),
-            const SizedBox(width: 8),
-            Text(
-              title,
-              style: AppTypography.titleMedium.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          subtitle,
-          style: AppTypography.bodySmall.copyWith(
-            color: AppColors.textSecondary,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _MetricTile extends StatelessWidget {
-  final String value;
-  final String label;
-  final IconData icon;
-  final Color color;
-
-  const _MetricTile({
-    required this.value,
-    required this.label,
-    required this.icon,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: AppSpacing.roundedMd,
-        border: Border.all(color: AppColors.border),
-        boxShadow: AppSpacing.subtleShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: AppTypography.headlineMedium.copyWith(
-              fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: AppTypography.labelSmall.copyWith(
-              color: AppColors.textSecondary,
-              fontSize: 11,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
         ],
-      ),
-    );
-  }
+      );
+    },
+  );
 }

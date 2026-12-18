@@ -3,6 +3,8 @@ import logging
 import re
 from typing import Optional, Tuple
 from urllib.parse import urlparse
+from xml.etree import ElementTree
+from zipfile import BadZipFile, ZipFile
 from bs4 import BeautifulSoup
 from fastapi import HTTPException, UploadFile, status
 import httpx
@@ -14,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 # Minimum words required for meaningful AI summarization
 MIN_WORDS = 30
+_MATH_TEXT = "{http://schemas.openxmlformats.org/officeDocument/2006/math}t"
 
 
 class TextExtractorService:
@@ -52,7 +55,8 @@ class TextExtractorService:
         return cleaned
 
     @classmethod
-    def extract_from_pdf(cls, file_bytes: bytes, filename: str = "document.pdf") -> Tuple[str, str]:
+    def extract_from_pdf(cls, file_bytes: bytes, filename: str = "document.pdf", *,
+                         preserve_pages: bool = False) -> Tuple[str, str]:
         """
         Extract clean text from a PDF file.
         Returns (extracted_text, document_title).
@@ -87,11 +91,11 @@ class TextExtractorService:
                     cleaned_lines.append(line)
                 clean_page = "\n".join(cleaned_lines).strip()
                 if clean_page:
-                    extracted_pages.append(clean_page)
+                    extracted_pages.append((i + 1, clean_page))
             except Exception as page_err:
                 logger.warning(f"Error extracting page {i + 1} of PDF {filename}: {page_err}")
 
-        full_text = "\n\n".join(extracted_pages).strip()
+        full_text = "\n\n".join(text for _, text in extracted_pages).strip()
         if not full_text:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -108,7 +112,10 @@ class TextExtractorService:
         except Exception:
             pass
 
-        return cls.validate_content_length(full_text), title
+        clean = cls.validate_content_length(full_text)
+        if preserve_pages:
+            clean = cls.normalize_whitespace("\n\n".join(f"Page {page}\n{text}" for page, text in extracted_pages))
+        return clean, title
 
     @classmethod
     def _extract_shape_text(cls, shape) -> list[str]:
@@ -118,6 +125,9 @@ class TextExtractorService:
             if shape.has_text_frame:
                 for paragraph in shape.text_frame.paragraphs:
                     p_text = paragraph.text.strip()
+                    equation = "".join(node.text or "" for node in paragraph._p.iter(_MATH_TEXT))
+                    if equation and equation not in p_text:
+                        p_text = f"{p_text} {equation}".strip()
                     if p_text:
                         texts.append(p_text)
             elif shape.has_table:
@@ -211,6 +221,46 @@ class TextExtractorService:
 
         title = doc_title or filename.rsplit(".", 1)[0]
         return cls.validate_content_length(full_text), title
+
+    @classmethod
+    def extract_from_docx(cls, file_bytes: bytes, filename: str, *, preserve_structure=False) -> Tuple[str, str]:
+        namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        try:
+            with ZipFile(io.BytesIO(file_bytes)) as document:
+                part = document.getinfo("word/document.xml")
+                if part.file_size > 50 * 1024 * 1024:
+                    raise ValueError("Word document text exceeds the size limit")
+                root = ElementTree.fromstring(document.read(part))
+        except (BadZipFile, KeyError, ElementTree.ParseError, RuntimeError, ValueError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unable to read this Word document. Open it in Word and save a new .docx copy.",
+            ) from None
+
+        def text_of(paragraph):
+            return "".join(node.text or "" for node in paragraph.iter()
+                           if node.tag in {f"{namespace}t", _MATH_TEXT})
+
+        paragraphs = []
+        if preserve_structure:
+            body = root.find(f".//{namespace}body")
+            for node in body if body is not None else root:
+                if node.tag == f"{namespace}tbl":
+                    for row in node.iter(f"{namespace}tr"):
+                        paragraphs.append(" | ".join(
+                            " ".join(text_of(p) for p in cell.iter(f"{namespace}p"))
+                            for cell in row.findall(f"{namespace}tc")
+                        ))
+                else:
+                    for paragraph in node.iter(f"{namespace}p"):
+                        value = text_of(paragraph)
+                        style = paragraph.find(f"{namespace}pPr/{namespace}pStyle")
+                        if style is not None and style.get(f"{namespace}val", "").startswith("Heading"):
+                            value = f"\nHeading: {value}"
+                        paragraphs.append(value)
+        else:
+            paragraphs = [text_of(paragraph) for paragraph in root.iter(f"{namespace}p")]
+        return cls.validate_content_length("\n".join(paragraphs)), filename.rsplit(".", 1)[0]
 
     @classmethod
     def extract_from_txt(cls, file_bytes: bytes, filename: str = "notes.txt") -> Tuple[str, str]:
@@ -338,7 +388,7 @@ class TextExtractorService:
         return cls.validate_content_length(extracted), title
 
     @classmethod
-    def extract_from_upload(cls, file: UploadFile) -> Tuple[str, str, str]:
+    def extract_from_upload(cls, file: UploadFile, *, preserve_structure=False) -> Tuple[str, str, str]:
         """
         Unified extractor for uploaded files.
         Returns (extracted_text, document_title, file_extension).
@@ -354,22 +404,26 @@ class TextExtractorService:
             )
 
         if lower_name.endswith(".pdf"):
-            text, title = cls.extract_from_pdf(content, filename)
+            text, title = cls.extract_from_pdf(content, filename, preserve_pages=preserve_structure)
             return text, title, "pdf"
-        elif lower_name.endswith(".pptx") or lower_name.endswith(".ppt"):
+        elif lower_name.endswith(".pptx"):
             text, title = cls.extract_from_pptx(content, filename)
             return text, title, "pptx"
         elif lower_name.endswith(".txt") or lower_name.endswith(".md"):
             text, title = cls.extract_from_txt(content, filename)
             return text, title, "txt"
         elif lower_name.endswith(".docx"):
-            # Safe text fallback for docx or txt
-            text, title = cls.extract_from_txt(content, filename)
+            text, title = cls.extract_from_docx(content, filename, preserve_structure=preserve_structure)
             return text, title, "docx"
+        elif lower_name.endswith((".doc", ".ppt")):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Legacy .doc and .ppt files are unsupported. Save the file as .docx or .pptx and retry.",
+            )
         else:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Unsupported file format: {filename}. Supported formats are PDF (.pdf), PowerPoint (.pptx), and Plain Text (.txt).",
+                detail="Unsupported file format. Use a PDF, DOCX, PPTX, TXT, or Markdown file.",
             )
 
 

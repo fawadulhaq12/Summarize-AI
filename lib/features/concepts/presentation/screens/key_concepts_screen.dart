@@ -90,28 +90,28 @@ class _KeyConceptsScreenState extends ConsumerState<KeyConceptsScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.psychology_rounded,
-                              color: AppColors.primary,
+                              color: AppColors.of(context).primaryAccent,
                               size: 20,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 docAsync.value!.title,
-                                style: AppTypography.titleSmall.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                style: AppTypography.of(context).titleSmall!
+                                    .copyWith(fontWeight: FontWeight.w600),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             Text(
                               '${filteredConcepts.length} Concepts Found',
-                              style: AppTypography.bodySmall.copyWith(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
+                              style: AppTypography.of(context).bodySmall!
+                                  .copyWith(
+                                    color: AppColors.of(context).primaryAccent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                             ),
                           ],
                         ),
@@ -122,9 +122,9 @@ class _KeyConceptsScreenState extends ConsumerState<KeyConceptsScreen> {
                     // Search Field
                     Container(
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: AppColors.of(context).surface,
                         borderRadius: AppSpacing.roundedMd,
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: AppColors.of(context).border),
                         boxShadow: AppSpacing.subtleShadow,
                       ),
                       child: TextField(
@@ -135,12 +135,13 @@ class _KeyConceptsScreenState extends ConsumerState<KeyConceptsScreen> {
                         },
                         decoration: InputDecoration(
                           hintText: 'Search extracted concepts or keywords...',
-                          hintStyle: AppTypography.bodyMedium.copyWith(
-                            color: AppColors.textTertiary,
-                          ),
-                          prefixIcon: const Icon(
+                          hintStyle: AppTypography.of(context).bodyMedium!
+                              .copyWith(
+                                color: AppColors.of(context).textTertiary,
+                              ),
+                          prefixIcon: Icon(
                             Icons.search_rounded,
-                            color: AppColors.textSecondary,
+                            color: AppColors.of(context).textSecondary,
                           ),
                           suffixIcon: _searchController.text.isNotEmpty
                               ? IconButton(
@@ -211,7 +212,7 @@ class _KeyConceptsScreenState extends ConsumerState<KeyConceptsScreen> {
                 ),
               ),
 
-              const Divider(height: 1, color: AppColors.border),
+              Divider(height: 1, color: AppColors.of(context).border),
 
               // Concepts List
               Expanded(
@@ -304,9 +305,11 @@ class _KeyConceptsScreenState extends ConsumerState<KeyConceptsScreen> {
               // Bottom Action Bar
               Container(
                 padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: const BoxDecoration(
-                  color: AppColors.surface,
-                  border: Border(top: BorderSide(color: AppColors.border)),
+                decoration: BoxDecoration(
+                  color: AppColors.of(context).surface,
+                  border: Border(
+                    top: BorderSide(color: AppColors.of(context).border),
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -358,13 +361,17 @@ class _KeyConceptsScreenState extends ConsumerState<KeyConceptsScreen> {
         selected: isSelected,
         onSelected: (_) => onSelected(),
         selectedColor: AppColors.primary,
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.of(context).surface,
         labelStyle: TextStyle(
-          color: isSelected ? Colors.white : AppColors.textSecondary,
+          color: isSelected
+              ? Colors.white
+              : AppColors.of(context).textSecondary,
           fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
         ),
         side: BorderSide(
-          color: isSelected ? AppColors.primary : AppColors.border,
+          color: isSelected
+              ? AppColors.of(context).primaryAccent
+              : AppColors.of(context).border,
         ),
         shape: RoundedRectangleBorder(borderRadius: AppSpacing.roundedFull),
         showCheckmark: false,
@@ -392,12 +399,12 @@ class _ConceptAccordionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedMd,
         border: Border.all(
           color: isExpanded
               ? AppColors.primary.withValues(alpha: 0.5)
-              : AppColors.border,
+              : AppColors.of(context).border,
           width: isExpanded ? 1.5 : 1.0,
         ),
         boxShadow: AppSpacing.subtleShadow,
@@ -420,12 +427,13 @@ class _ConceptAccordionCard extends StatelessWidget {
                       children: [
                         Text(
                           concept.title,
-                          style: AppTypography.titleMedium.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: isExpanded
-                                ? AppColors.primary
-                                : AppColors.textPrimary,
-                          ),
+                          style: AppTypography.of(context).titleMedium!
+                              .copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: isExpanded
+                                    ? AppColors.of(context).primaryAccent
+                                    : AppColors.of(context).textPrimary,
+                              ),
                         ),
                         const SizedBox(height: 6),
                         Wrap(
@@ -464,17 +472,22 @@ class _ConceptAccordionCard extends StatelessWidget {
                                   vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.background,
+                                  color: AppColors.of(context).background,
                                   borderRadius: AppSpacing.roundedFull,
-                                  border: Border.all(color: AppColors.border),
+                                  border: Border.all(
+                                    color: AppColors.of(context).border,
+                                  ),
                                 ),
                                 child: Text(
                                   'Page ${concept.sourcePage}',
-                                  style: AppTypography.bodySmall.copyWith(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.textSecondary,
-                                  ),
+                                  style: AppTypography.of(context).bodySmall!
+                                      .copyWith(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w500,
+                                        color: AppColors.of(
+                                          context,
+                                        ).textSecondary,
+                                      ),
                                 ),
                               ),
                             // Category if any
@@ -485,18 +498,21 @@ class _ConceptAccordionCard extends StatelessWidget {
                                   vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.primaryLight.withValues(
-                                    alpha: 0.4,
-                                  ),
+                                  color: AppColors.of(
+                                    context,
+                                  ).primaryLight.withValues(alpha: 0.4),
                                   borderRadius: AppSpacing.roundedFull,
                                 ),
                                 child: Text(
                                   concept.category!,
-                                  style: AppTypography.bodySmall.copyWith(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.primaryDark,
-                                  ),
+                                  style: AppTypography.of(context).bodySmall!
+                                      .copyWith(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w500,
+                                        color: AppColors.of(
+                                          context,
+                                        ).primaryDarkAccent,
+                                      ),
                                 ),
                               ),
                           ],
@@ -508,7 +524,7 @@ class _ConceptAccordionCard extends StatelessWidget {
                     isExpanded
                         ? Icons.keyboard_arrow_up_rounded
                         : Icons.keyboard_arrow_down_rounded,
-                    color: AppColors.textSecondary,
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ],
               ),
@@ -524,16 +540,16 @@ class _ConceptAccordionCard extends StatelessWidget {
                     const SizedBox(height: AppSpacing.md),
                     Text(
                       'Explanation & Core Meaning',
-                      style: AppTypography.titleSmall.copyWith(
+                      style: AppTypography.of(context).titleSmall!.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary,
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                     const SizedBox(height: 4),
                     SelectableText(
                       concept.explanation,
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: AppColors.textPrimary,
+                      style: AppTypography.of(context).bodyMedium!.copyWith(
+                        color: AppColors.of(context).textPrimary,
                         height: 1.55,
                       ),
                     ),

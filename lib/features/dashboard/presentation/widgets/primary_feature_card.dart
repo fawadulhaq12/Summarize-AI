@@ -29,16 +29,14 @@ class PrimaryFeatureCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveAccent = accentColor ?? AppColors.primaryDark;
+    final colors = Theme.of(context).colorScheme;
+    final effectiveAccent = accentColor ?? AppColors.strongAccent(colors);
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.border,
-          width: 1.0,
-        ),
+        border: Border.all(color: colors.outlineVariant, width: 1.0),
         boxShadow: AppSpacing.cardShadow,
       ),
       child: Material(
@@ -46,13 +44,10 @@ class PrimaryFeatureCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(20),
-          splashColor: AppColors.primaryLight.withValues(alpha: 0.7),
-          highlightColor: AppColors.primaryLight.withValues(alpha: 0.35),
+          splashColor: colors.primaryContainer.withValues(alpha: 0.7),
+          highlightColor: colors.primaryContainer.withValues(alpha: 0.35),
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 4,
-              vertical: 14,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -63,27 +58,23 @@ class PrimaryFeatureCard extends StatelessWidget {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: AppColors.primaryLight,
+                    color: colors.primaryContainer,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: AppColors.primary.withValues(alpha: 0.3),
+                      color: colors.primary.withValues(alpha: 0.3),
                       width: 1.0,
                     ),
                   ),
-                  child: Icon(
-                    icon,
-                    color: effectiveAccent,
-                    size: 24,
-                  ),
+                  child: Icon(icon, color: effectiveAccent, size: 24),
                 ),
                 const SizedBox(height: 9),
 
                 // Concise High-Contrast Single-Line Label
                 Text(
                   title,
-                  style: AppTypography.labelMedium.copyWith(
+                  style: AppTypography.of(context).labelMedium!.copyWith(
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: colors.onSurface,
                     fontSize: 12,
                     letterSpacing: -0.2,
                   ),

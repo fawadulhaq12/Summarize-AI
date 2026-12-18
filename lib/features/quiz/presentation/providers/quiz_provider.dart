@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../data/repositories/mock_quiz_repository.dart';
+import '../../../documents/presentation/providers/documents_provider.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
+import '../../../study/data/api_learning_practice_repository.dart';
 import '../../domain/models/quiz_session_model.dart';
 import '../../domain/repositories/quiz_repository.dart';
 
 final quizRepositoryProvider = Provider<QuizRepository>((ref) {
-  return MockQuizRepository();
+  ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id));
+  return ApiLearningPracticeRepository(ref.watch(dioClientProvider));
 });
 
 // Generator State & Notifier
@@ -76,6 +80,7 @@ class QuizGeneratorNotifier extends StateNotifier<QuizGeneratorState> {
     required String documentId,
     required String documentTitle,
   }) async {
+    if (state.isGenerating) return null;
     state = state.copyWith(isGenerating: true, errorMessage: null);
 
     try {
@@ -90,12 +95,16 @@ class QuizGeneratorNotifier extends StateNotifier<QuizGeneratorState> {
             : null,
       );
 
+      if (!mounted) return null;
       state = state.copyWith(isGenerating: false, createdSession: session);
+      _ref.invalidate(documentsNotifierProvider);
+      _ref.invalidate(documentDetailsProvider(documentId));
       return session;
     } catch (e) {
+      if (!mounted) return null;
       state = state.copyWith(
         isGenerating: false,
-        errorMessage: 'Failed to generate practice session: $e',
+        errorMessage: learningPracticeError(e),
       );
       return null;
     }
@@ -103,7 +112,8 @@ class QuizGeneratorNotifier extends StateNotifier<QuizGeneratorState> {
 }
 
 final quizGeneratorNotifierProvider =
-    StateNotifierProvider<QuizGeneratorNotifier, QuizGeneratorState>((ref) {
+    StateNotifierProvider.autoDispose.family<QuizGeneratorNotifier, QuizGeneratorState, String>((ref, documentId) {
+      ref.watch(quizRepositoryProvider);
       return QuizGeneratorNotifier(ref);
     });
 
@@ -113,6 +123,8 @@ class QuizPracticeNotifier extends StateNotifier<AsyncValue<QuizSession>> {
   final String _sessionId;
   Timer? _timer;
   bool _isTimerActive = true;
+  Future<void> _pendingSave = Future.value();
+  bool _submitting = false;
 
   QuizPracticeNotifier(this._ref, this._sessionId)
     : super(const AsyncValue.loading()) {
@@ -125,6 +137,7 @@ class QuizPracticeNotifier extends StateNotifier<AsyncValue<QuizSession>> {
     try {
       final repo = _ref.read(quizRepositoryProvider);
       final session = await repo.getQuizSession(_sessionId);
+      if (!mounted) return;
       if (session != null) {
         state = AsyncValue.data(session);
         if (!session.isSubmitted) {
@@ -134,7 +147,7 @@ class QuizPracticeNotifier extends StateNotifier<AsyncValue<QuizSession>> {
         state = AsyncValue.error('Quiz session not found', StackTrace.current);
       }
     } catch (e, st) {
-      state = AsyncValue.error(e, st);
+      if (mounted) state = AsyncValue.error(e, st);
     }
   }
 
@@ -142,15 +155,12 @@ class QuizPracticeNotifier extends StateNotifier<AsyncValue<QuizSession>> {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       final current = state.valueOrNull;
-      if (current != null && !current.isSubmitted && _isTimerActive) {
+      if (current != null && !current.isSubmitted && _isTimerActive && !_submitting) {
         final updated = current.copyWith(
           timeSpentSeconds: current.timeSpentSeconds + 1,
         );
         state = AsyncValue.data(updated);
-        // Periodically persist elapsed time
-        if (updated.timeSpentSeconds % 5 == 0) {
-          _ref.read(quizRepositoryProvider).saveQuizSession(updated);
-        }
+        // Persist elapsed time alongside answer/navigation changes and final submission.
       }
     });
   }
@@ -165,43 +175,43 @@ class QuizPracticeNotifier extends StateNotifier<AsyncValue<QuizSession>> {
 
   void selectAnswer(int optionIndex) {
     final session = state.valueOrNull;
-    if (session == null || session.isSubmitted) return;
+    if (session == null || session.isSubmitted || _submitting || optionIndex < 0 || optionIndex >= session.questions[session.currentIndex].options.length) return;
 
     final updatedAnswers = Map<int, int?>.from(session.userAnswers);
     updatedAnswers[session.currentIndex] = optionIndex;
 
     final updated = session.copyWith(userAnswers: updatedAnswers);
     state = AsyncValue.data(updated);
-    _ref.read(quizRepositoryProvider).saveQuizSession(updated);
+    _saveDraft(updated);
   }
 
   void nextQuestion() {
     final session = state.valueOrNull;
-    if (session == null) return;
+    if (session == null || _submitting) return;
     if (session.currentIndex < session.totalQuestions - 1) {
       final updated = session.copyWith(currentIndex: session.currentIndex + 1);
       state = AsyncValue.data(updated);
-      _ref.read(quizRepositoryProvider).saveQuizSession(updated);
+      if (!session.isSubmitted) _saveDraft(updated);
     }
   }
 
   void previousQuestion() {
     final session = state.valueOrNull;
-    if (session == null) return;
+    if (session == null || _submitting) return;
     if (session.currentIndex > 0) {
       final updated = session.copyWith(currentIndex: session.currentIndex - 1);
       state = AsyncValue.data(updated);
-      _ref.read(quizRepositoryProvider).saveQuizSession(updated);
+      if (!session.isSubmitted) _saveDraft(updated);
     }
   }
 
   void goToQuestion(int index) {
     final session = state.valueOrNull;
-    if (session == null) return;
+    if (session == null || _submitting) return;
     if (index >= 0 && index < session.totalQuestions) {
       final updated = session.copyWith(currentIndex: index);
       state = AsyncValue.data(updated);
-      _ref.read(quizRepositoryProvider).saveQuizSession(updated);
+      if (!session.isSubmitted) _saveDraft(updated);
     }
   }
 
@@ -211,20 +221,38 @@ class QuizPracticeNotifier extends StateNotifier<AsyncValue<QuizSession>> {
     nextQuestion();
   }
 
-  Future<void> submitQuiz() async {
+  void _saveDraft(QuizSession session) {
+    final repo = _ref.read(quizRepositoryProvider);
+    _pendingSave = _pendingSave.then((_) => repo.saveQuizSession(session)).catchError((Object error) {
+      // The next draft or final submission sends the entire answer state again.
+    });
+  }
+
+  Future<bool> submitQuiz() async {
     final session = state.valueOrNull;
-    if (session == null || session.isSubmitted) {
-      return; // Prevent double submission
+    if (session == null || session.isSubmitted || _submitting) {
+      return false;
     }
 
+    _submitting = true;
     _timer?.cancel();
     final completed = session.copyWith(
       isSubmitted: true,
       completedAt: DateTime.now(),
     );
 
-    state = AsyncValue.data(completed);
-    await _ref.read(quizRepositoryProvider).saveQuizSession(completed);
+    try {
+      final repo = _ref.read(quizRepositoryProvider);
+      await _pendingSave;
+      await repo.saveQuizSession(completed);
+      if (mounted) state = AsyncValue.data(completed);
+      return true;
+    } catch (_) {
+      if (mounted) _startTimer();
+      rethrow;
+    } finally {
+      _submitting = false;
+    }
   }
 
   Future<void> retry() async {
@@ -251,5 +279,6 @@ final quizPracticeNotifierProvider =
       AsyncValue<QuizSession>,
       String
     >((ref, sessionId) {
+      ref.watch(quizRepositoryProvider);
       return QuizPracticeNotifier(ref, sessionId);
     });

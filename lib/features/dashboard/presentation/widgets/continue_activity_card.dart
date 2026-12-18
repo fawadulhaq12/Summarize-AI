@@ -11,17 +11,21 @@ class ContinueActivityCard extends StatelessWidget {
   final String subtitle;
   final double progress;
   final String documentId;
+  final VoidCallback? onTap;
 
   const ContinueActivityCard({
     super.key,
-    this.title = 'Pharmacology',
-    this.subtitle = 'Chapter 2: Pharmacokinetics',
-    this.progress = 0.65,
-    this.documentId = 'doc-1',
+    this.title = 'No study plan yet',
+    this.subtitle = 'Create a plan to start revising',
+    this.progress = 0,
+    this.documentId = '',
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final accent = AppColors.strongAccent(colors);
     final percentInt = (progress * 100).toInt();
 
     return Column(
@@ -33,9 +37,9 @@ class ContinueActivityCard extends StatelessWidget {
             Expanded(
               child: Text(
                 'Continue Studying',
-                style: AppTypography.titleMedium.copyWith(
+                style: AppTypography.of(context).titleMedium!.copyWith(
                   fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
+                  color: colors.onSurface,
                   fontSize: 16,
                   letterSpacing: -0.2,
                 ),
@@ -48,13 +52,16 @@ class ContinueActivityCard extends StatelessWidget {
               onPressed: () => context.goNamed(RouteNames.study),
               style: TextButton.styleFrom(
                 minimumSize: const Size(60, 36),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 visualDensity: VisualDensity.compact,
               ),
-              child: const Text(
+              child: Text(
                 'View All',
                 style: TextStyle(
-                  color: AppColors.primaryDark,
+                  color: accent,
                   fontWeight: FontWeight.w700,
                   fontSize: 13.5,
                 ),
@@ -65,15 +72,19 @@ class ContinueActivityCard extends StatelessWidget {
         const SizedBox(height: AppSpacing.xs),
         Container(
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: colors.surface,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.border, width: 1.0),
+            border: Border.all(color: colors.outlineVariant, width: 1.0),
             boxShadow: AppSpacing.cardShadow,
           ),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () {
+              onTap: onTap ?? () {
+                if (documentId.isEmpty) {
+                  context.goNamed(RouteNames.study);
+                  return;
+                }
                 context.pushNamed(
                   RouteNames.documentDetails,
                   pathParameters: {'id': documentId},
@@ -89,16 +100,16 @@ class ContinueActivityCard extends StatelessWidget {
                       width: 46,
                       height: 46,
                       decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
+                        color: colors.primaryContainer,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.35),
+                          color: colors.primary.withValues(alpha: 0.35),
                           width: 1.0,
                         ),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.menu_book_rounded,
-                        color: AppColors.primaryDark,
+                        color: accent,
                         size: 23,
                       ),
                     ),
@@ -115,12 +126,13 @@ class ContinueActivityCard extends StatelessWidget {
                               Flexible(
                                 child: Text(
                                   title,
-                                  style: AppTypography.titleSmall.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 15,
-                                    color: AppColors.textPrimary,
-                                    letterSpacing: -0.2,
-                                  ),
+                                  style: AppTypography.of(context).titleSmall!
+                                      .copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 15,
+                                        color: colors.onSurface,
+                                        letterSpacing: -0.2,
+                                      ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -128,10 +140,10 @@ class ContinueActivityCard extends StatelessWidget {
                               const SizedBox(width: 8),
                               Text(
                                 '$percentInt%',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
-                                  color: AppColors.primaryDark,
+                                  color: accent,
                                 ),
                               ),
                             ],
@@ -139,11 +151,12 @@ class ContinueActivityCard extends StatelessWidget {
                           const SizedBox(height: 3),
                           Text(
                             subtitle,
-                            style: AppTypography.bodySmall.copyWith(
-                              color: AppColors.textSecondary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
+                            style: AppTypography.of(context).bodySmall!
+                                .copyWith(
+                                  color: colors.onSurfaceVariant,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -153,10 +166,8 @@ class ContinueActivityCard extends StatelessWidget {
                             child: LinearProgressIndicator(
                               value: progress,
                               minHeight: 6.0,
-                              backgroundColor: AppColors.primaryLight,
-                              valueColor: const AlwaysStoppedAnimation<Color>(
-                                AppColors.primaryDark,
-                              ),
+                              backgroundColor: colors.primaryContainer,
+                              valueColor: AlwaysStoppedAnimation<Color>(accent),
                             ),
                           ),
                         ],
@@ -169,17 +180,17 @@ class ContinueActivityCard extends StatelessWidget {
                       width: 28,
                       height: 28,
                       decoration: BoxDecoration(
-                        color: AppColors.surfaceSubtle,
+                        color: colors.surfaceContainerLow,
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: AppColors.border,
+                          color: colors.outlineVariant,
                           width: 1.0,
                         ),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.arrow_forward_ios_rounded,
                         size: 12,
-                        color: AppColors.primaryDark,
+                        color: accent,
                       ),
                     ),
                   ],

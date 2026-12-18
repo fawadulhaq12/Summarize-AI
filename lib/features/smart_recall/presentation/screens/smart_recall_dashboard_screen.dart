@@ -20,7 +20,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
     final allItemsAsync = ref.watch(smartRecallAllItemsProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.of(context).background,
       appBar: AppTransparentAppBar(
         title: 'Smart Recall',
         fallbackRouteName: RouteNames.home,
@@ -75,6 +75,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                         .length;
 
                     return _buildMetricsRow(
+                      context,
                       dueToday: dueToday,
                       pendingMcq: pendingMcq,
                       pendingCards: pendingCards,
@@ -91,7 +92,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                   children: [
                     Text(
                       "Today's Revision Queue",
-                      style: AppTypography.titleMedium,
+                      style: AppTypography.of(context).titleMedium!,
                     ),
                     dueItemsAsync.when(
                       loading: () => const SizedBox.shrink(),
@@ -102,13 +103,13 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.primaryLight,
+                          color: AppColors.of(context).primaryLight,
                           borderRadius: AppSpacing.roundedSm,
                         ),
                         child: Text(
                           '${due.length} Due',
-                          style: AppTypography.labelSmall.copyWith(
-                            color: AppColors.primary,
+                          style: AppTypography.of(context).labelSmall!.copyWith(
+                            color: AppColors.of(context).primaryAccent,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -129,6 +130,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                   data: (dueItems) {
                     if (dueItems.isEmpty) {
                       return _buildEmptyState(
+                        context,
                         title: 'All Caught Up! 🎉',
                         message:
                             'No items are due for review right now. Upcoming notifications will trigger based on your schedule.',
@@ -147,15 +149,15 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                 // 4. Weak Concepts Section
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.warning_amber_rounded,
-                      color: AppColors.warning,
+                      color: AppColors.of(context).warning,
                       size: 20,
                     ),
                     const SizedBox(width: 6),
                     Text(
                       'Weak Concepts to Reinforce',
-                      style: AppTypography.titleMedium,
+                      style: AppTypography.of(context).titleMedium!,
                     ),
                   ],
                 ),
@@ -166,12 +168,14 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                   error: (_, __) => const SizedBox.shrink(),
                   data: (weakList) {
                     if (weakList.isEmpty) {
-                      return const Card(
+                      return Card(
                         child: Padding(
                           padding: EdgeInsets.all(16.0),
                           child: Text(
                             'No weak concepts detected. Great retention!',
-                            style: TextStyle(color: AppColors.textSecondary),
+                            style: TextStyle(
+                              color: AppColors.of(context).textSecondary,
+                            ),
                           ),
                         ),
                       );
@@ -210,19 +214,21 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
         color: isPaused
-            ? AppColors.warning.withValues(alpha: 0.1)
+            ? AppColors.of(context).warning.withValues(alpha: 0.1)
             : AppColors.primary.withValues(alpha: 0.08),
         borderRadius: AppSpacing.roundedLg,
         border: Border.all(
           color: isPaused
-              ? AppColors.warning.withValues(alpha: 0.3)
+              ? AppColors.of(context).warning.withValues(alpha: 0.3)
               : AppColors.primary.withValues(alpha: 0.2),
         ),
       ),
       child: Row(
         children: [
           CircleAvatar(
-            backgroundColor: isPaused ? AppColors.warning : AppColors.primary,
+            backgroundColor: isPaused
+                ? AppColors.of(context).warning
+                : AppColors.primary,
             foregroundColor: Colors.white,
             radius: 20,
             child: Icon(
@@ -241,17 +247,17 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                   isPaused
                       ? 'Smart Recall Paused'
                       : 'Adaptive Spaced Engine Active',
-                  style: AppTypography.titleSmall.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: AppTypography.of(
+                    context,
+                  ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   isPaused
                       ? 'Reminders are paused. Tap Resume to continue.'
                       : '${prefs.dailyNotificationCount} reminders/day • ${prefs.learningMode.label}',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: AppTypography.of(context).bodySmall!.copyWith(
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ),
               ],
@@ -267,7 +273,9 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
             ),
             label: Text(isPaused ? 'Resume' : 'Pause'),
             style: TextButton.styleFrom(
-              foregroundColor: isPaused ? AppColors.warning : AppColors.primary,
+              foregroundColor: isPaused
+                  ? AppColors.of(context).warning
+                  : AppColors.of(context).primaryAccent,
             ),
           ),
         ],
@@ -275,7 +283,8 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildMetricsRow({
+  Widget _buildMetricsRow(
+    BuildContext context, {
     required int dueToday,
     required int pendingMcq,
     required int pendingCards,
@@ -285,6 +294,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
       children: [
         Expanded(
           child: _buildMetricTile(
+            context,
             label: 'Due Today',
             value: '$dueToday',
             color: AppColors.primary,
@@ -294,6 +304,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: _buildMetricTile(
+            context,
             label: 'Pending MCQs',
             value: '$pendingMcq',
             color: const Color(0xFF8B5CF6),
@@ -303,6 +314,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: _buildMetricTile(
+            context,
             label: 'Flashcards',
             value: '$pendingCards',
             color: const Color(0xFFF59E0B),
@@ -313,7 +325,8 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildMetricTile({
+  Widget _buildMetricTile(
+    BuildContext context, {
     required String label,
     required String value,
     required Color color,
@@ -322,25 +335,25 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedMd,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Column(
         children: [
-          Icon(icon, color: color, size: 20),
+          Icon(icon, color: AppColors.of(context).foreground(color), size: 20),
           const SizedBox(height: 4),
           Text(
             value,
-            style: AppTypography.titleMedium.copyWith(
+            style: AppTypography.of(context).titleMedium!.copyWith(
               fontWeight: FontWeight.w800,
-              color: color,
+              color: AppColors.of(context).foreground(color),
             ),
           ),
           Text(
             label,
-            style: AppTypography.labelSmall.copyWith(
-              color: AppColors.textTertiary,
+            style: AppTypography.of(context).labelSmall!.copyWith(
+              color: AppColors.of(context).textTertiary,
               fontSize: 10,
             ),
             maxLines: 1,
@@ -361,7 +374,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: AppSpacing.roundedMd,
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.of(context).border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
@@ -386,8 +399,10 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                       const SizedBox(width: 4),
                       Text(
                         item.type.label,
-                        style: AppTypography.labelSmall.copyWith(
-                          color: item.type.color,
+                        style: AppTypography.of(context).labelSmall!.copyWith(
+                          color: AppColors.of(
+                            context,
+                          ).foreground(item.type.color),
                           fontWeight: FontWeight.w700,
                           fontSize: 11,
                         ),
@@ -399,8 +414,8 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                 Expanded(
                   child: Text(
                     item.subjectName,
-                    style: AppTypography.labelSmall.copyWith(
-                      color: AppColors.textTertiary,
+                    style: AppTypography.of(context).labelSmall!.copyWith(
+                      color: AppColors.of(context).textTertiary,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -408,20 +423,20 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                 ),
                 Text(
                   'Rep: ${item.repetitions}',
-                  style: AppTypography.labelSmall.copyWith(
-                    color: AppColors.textTertiary,
+                  style: AppTypography.of(context).labelSmall!.copyWith(
+                    color: AppColors.of(context).textTertiary,
                     fontSize: 10,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            Text(item.title, style: AppTypography.titleSmall),
+            Text(item.title, style: AppTypography.of(context).titleSmall!),
             const SizedBox(height: 4),
             Text(
               item.body,
-              style: AppTypography.bodySmall.copyWith(
-                color: AppColors.textSecondary,
+              style: AppTypography.of(context).bodySmall!.copyWith(
+                color: AppColors.of(context).textSecondary,
                 height: 1.4,
               ),
               maxLines: 3,
@@ -433,8 +448,8 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
               children: [
                 Text(
                   'Interval: ${item.intervalDays}d • Ease: ${item.easeFactor}x',
-                  style: AppTypography.labelSmall.copyWith(
-                    color: AppColors.textTertiary,
+                  style: AppTypography.of(context).labelSmall!.copyWith(
+                    color: AppColors.of(context).textTertiary,
                     fontSize: 10,
                   ),
                 ),
@@ -450,9 +465,9 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                       vertical: 6,
                     ),
                     minimumSize: const Size(0, 32),
-                    textStyle: AppTypography.labelSmall.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    textStyle: AppTypography.of(
+                      context,
+                    ).labelSmall!.copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -471,28 +486,31 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       elevation: 0,
-      color: const Color(0xFFFEF2F2),
+      color: AppColors.of(context).tintedSurface(const Color(0xFFFEF2F2)),
       shape: RoundedRectangleBorder(
         borderRadius: AppSpacing.roundedMd,
         side: const BorderSide(color: Color(0xFFFECACA)),
       ),
       child: ListTile(
-        leading: const CircleAvatar(
+        leading: CircleAvatar(
           backgroundColor: Color(0xFFFEE2E2),
-          child: Icon(Icons.priority_high_rounded, color: AppColors.error),
+          child: Icon(
+            Icons.priority_high_rounded,
+            color: AppColors.of(context).error,
+          ),
         ),
-        title: Text(item.title, style: AppTypography.titleSmall),
+        title: Text(item.title, style: AppTypography.of(context).titleSmall!),
         subtitle: Text(
           '${item.subjectName} • ${item.body}',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: AppTypography.bodySmall,
+          style: AppTypography.of(context).bodySmall!,
         ),
         trailing: OutlinedButton(
           onPressed: () => _openReviewDialog(context, ref, item),
           style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.error,
-            side: const BorderSide(color: AppColors.error),
+            foregroundColor: AppColors.of(context).error,
+            side: BorderSide(color: AppColors.of(context).error),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             minimumSize: const Size(0, 30),
           ),
@@ -506,24 +524,24 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedMd,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.schedule_rounded,
                 size: 18,
-                color: AppColors.textSecondary,
+                color: AppColors.of(context).textSecondary,
               ),
               const SizedBox(width: 8),
               Text(
                 'Smart Notification Schedule',
-                style: AppTypography.titleSmall,
+                style: AppTypography.of(context).titleSmall!,
               ),
             ],
           ),
@@ -533,8 +551,8 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
             'Minimum Interval: ${prefs.minIntervalMinutes} minutes\n'
             'Quiet Hours: ${prefs.quietHoursEnabled ? "Protected (No late interruptions)" : "Disabled"}\n'
             'Adaptive Spaced Repetition: ${prefs.adaptiveRevisionEnabled ? "Enabled (SM-2 intervals)" : "Disabled"}',
-            style: AppTypography.bodySmall.copyWith(
-              color: AppColors.textSecondary,
+            style: AppTypography.of(context).bodySmall!.copyWith(
+              color: AppColors.of(context).textSecondary,
               height: 1.5,
             ),
           ),
@@ -543,26 +561,30 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildEmptyState({required String title, required String message}) {
+  Widget _buildEmptyState(
+    BuildContext context, {
+    required String title,
+    required String message,
+  }) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(24.0),
         child: Column(
           children: [
-            const Icon(
+            Icon(
               Icons.check_circle_outline_rounded,
-              color: AppColors.success,
+              color: AppColors.of(context).success,
               size: 48,
             ),
             const SizedBox(height: 12),
-            Text(title, style: AppTypography.titleMedium),
+            Text(title, style: AppTypography.of(context).titleMedium!),
             const SizedBox(height: 6),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: AppTypography.bodySmall.copyWith(
-                color: AppColors.textSecondary,
-              ),
+              style: AppTypography.of(
+                context,
+              ).bodySmall!.copyWith(color: AppColors.of(context).textSecondary),
             ),
           ],
         ),
@@ -594,38 +616,42 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                   children: [
                     Text(
                       item.type.label,
-                      style: AppTypography.labelLarge.copyWith(
-                        color: item.type.color,
+                      style: AppTypography.of(context).labelLarge!.copyWith(
+                        color: AppColors.of(
+                          context,
+                        ).foreground(item.type.color),
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
                       item.subjectName,
-                      style: AppTypography.labelSmall.copyWith(
-                        color: AppColors.textTertiary,
+                      style: AppTypography.of(context).labelSmall!.copyWith(
+                        color: AppColors.of(context).textTertiary,
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text(item.title, style: AppTypography.titleMedium),
+                Text(item.title, style: AppTypography.of(context).titleMedium!),
                 const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: AppColors.background,
+                    color: AppColors.of(context).background,
                     borderRadius: AppSpacing.roundedMd,
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: AppColors.of(context).border),
                   ),
                   child: Text(
                     item.body,
-                    style: AppTypography.bodyMedium.copyWith(height: 1.5),
+                    style: AppTypography.of(
+                      context,
+                    ).bodyMedium!.copyWith(height: 1.5),
                   ),
                 ),
                 const SizedBox(height: 16),
                 Text(
                   'How well do you remember this?',
-                  style: AppTypography.labelMedium,
+                  style: AppTypography.of(context).labelMedium!,
                 ),
                 const SizedBox(height: 10),
                 Row(
@@ -642,8 +668,8 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                           Navigator.pop(ctx);
                         },
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.error,
-                          side: const BorderSide(color: AppColors.error),
+                          foregroundColor: AppColors.of(context).error,
+                          side: BorderSide(color: AppColors.of(context).error),
                         ),
                         child: const Text(
                           'Again\n(1d)',
@@ -664,8 +690,10 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                           Navigator.pop(ctx);
                         },
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.warning,
-                          side: const BorderSide(color: AppColors.warning),
+                          foregroundColor: AppColors.of(context).warning,
+                          side: BorderSide(
+                            color: AppColors.of(context).warning,
+                          ),
                         ),
                         child: const Text(
                           'Hard\n(+1.2x)',
@@ -708,7 +736,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
                           Navigator.pop(ctx);
                         },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.success,
+                          backgroundColor: AppColors.of(context).success,
                           foregroundColor: Colors.white,
                         ),
                         child: const Text(

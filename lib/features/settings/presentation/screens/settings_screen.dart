@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../study_plan/domain/services/study_reminders.dart';
+import '../../../study_plan/domain/services/study_push.dart';
+import '../../../../shared/providers/core_providers.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../app/router/route_names.dart';
@@ -11,6 +14,8 @@ import '../../../../shared/providers/theme_provider.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
 import '../../../summarizer/domain/models/summary_model.dart';
 import '../providers/settings_provider.dart';
+import 'study_delivery_settings.dart';
+import '../../../study_plan/presentation/providers/study_plan_provider.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -20,10 +25,15 @@ class SettingsScreen extends ConsumerWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final surfaceColor = isDark ? AppColors.darkSurface : AppColors.surface;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
-    final textTertiary =
-        isDark ? AppColors.darkTextTertiary : AppColors.textTertiary;
+    final surfaceColor = isDark
+        ? AppColors.darkSurface
+        : AppColors.of(context).surface;
+    final borderColor = isDark
+        ? AppColors.darkBorder
+        : AppColors.of(context).border;
+    final textTertiary = isDark
+        ? AppColors.darkTextTertiary
+        : AppColors.of(context).textTertiary;
 
     ref.watch(themeModeProvider);
     ref.watch(summaryPreferenceProvider);
@@ -177,6 +187,24 @@ class SettingsScreen extends ConsumerWidget {
             isDark: isDark,
             notificationsEnabled: notificationsEnabled,
           ),
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: borderColor,
+            indent: 18,
+            endIndent: 18,
+          ),
+          _buildSettingsRow(
+            context: context,
+            isDark: isDark,
+            icon: Icons.schedule_rounded,
+            title: 'Study notification preferences',
+            subtitle: 'Quiet Hours, daily limit and revision',
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (_) => const StudyDeliverySettings(),
+            ),
+          ),
         ],
       ),
     );
@@ -220,9 +248,12 @@ class SettingsScreen extends ConsumerWidget {
     required Color surfaceColor,
     required Color borderColor,
   }) {
-    final errorColor = isDark ? AppColors.darkError : AppColors.error;
-    final hoverColor =
-        isDark ? const Color(0xFF2E1919) : const Color(0xFFFEF2F2);
+    final errorColor = isDark
+        ? AppColors.darkError
+        : AppColors.of(context).error;
+    final hoverColor = isDark
+        ? const Color(0xFF2E1919)
+        : const Color(0xFFFEF2F2);
     final splashColor = errorColor.withValues(alpha: 0.15);
 
     return Container(
@@ -243,11 +274,7 @@ class SettingsScreen extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
             child: Row(
               children: [
-                Icon(
-                  Icons.logout_rounded,
-                  color: errorColor,
-                  size: 22,
-                ),
+                Icon(Icons.logout_rounded, color: errorColor, size: 22),
                 const SizedBox(width: 14),
                 Text(
                   'Sign Out',
@@ -275,8 +302,9 @@ class SettingsScreen extends ConsumerWidget {
     required String subtitle,
     required VoidCallback onTap,
   }) {
-    final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final textSecondary = isDark
+        ? AppColors.darkTextSecondary
+        : AppColors.of(context).textSecondary;
 
     return _buildSettingsRowWithTrailing(
       context: context,
@@ -316,10 +344,12 @@ class SettingsScreen extends ConsumerWidget {
         value: notificationsEnabled,
         activeTrackColor: primary,
         activeThumbColor: isDark ? AppColors.darkBackground : Colors.white,
-        inactiveTrackColor:
-            isDark ? const Color(0xFF2C3527) : const Color(0xFFE2EED2),
-        inactiveThumbColor:
-            isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+        inactiveTrackColor: isDark
+            ? const Color(0xFF2C3527)
+            : const Color(0xFFE2EED2),
+        inactiveThumbColor: isDark
+            ? AppColors.darkTextSecondary
+            : AppColors.of(context).textSecondary,
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         onChanged: (val) => _toggleNotifications(context, ref, val),
       ),
@@ -336,12 +366,15 @@ class SettingsScreen extends ConsumerWidget {
     required VoidCallback onTap,
     required Widget trailingWidget,
   }) {
-    final textPrimary =
-        isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
-    final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
-    final hoverColor =
-        isDark ? const Color(0xFF222A1E) : const Color(0xFFF9FCF5);
+    final textPrimary = isDark
+        ? AppColors.darkTextPrimary
+        : AppColors.of(context).textPrimary;
+    final textSecondary = isDark
+        ? AppColors.darkTextSecondary
+        : AppColors.of(context).textSecondary;
+    final hoverColor = isDark
+        ? const Color(0xFF222A1E)
+        : const Color(0xFFF9FCF5);
     final splashColor = (isDark ? AppColors.darkPrimary : AppColors.primary)
         .withValues(alpha: 0.15);
 
@@ -355,11 +388,7 @@ class SettingsScreen extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
           child: Row(
             children: [
-              Icon(
-                icon,
-                color: textPrimary,
-                size: 22,
-              ),
+              Icon(icon, color: textPrimary, size: 22),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -405,7 +434,59 @@ class SettingsScreen extends ConsumerWidget {
   // ==========================================
 
   // Notification Toggle Handler
-  void _toggleNotifications(BuildContext context, WidgetRef ref, bool val) {
+  Future<void> _toggleNotifications(
+    BuildContext context,
+    WidgetRef ref,
+    bool val,
+  ) async {
+    if (val && studyPushSupported) {
+      final owner = ref.read(authNotifierProvider).valueOrNull?.id;
+      if (owner == null) return;
+      try {
+        await enableStudyPush(ref.read(dioClientProvider).dio, owner);
+      } catch (_) {
+        if (context.mounted) {
+          _showToast(
+            context,
+            'Chrome reminders could not be registered. Check site notification permission and try again.',
+          );
+        }
+        return;
+      }
+    }
+    if (val && StudyReminders.supported) {
+      try {
+        if (!await StudyReminders.requestPermission()) {
+          if (context.mounted) {
+            _showToast(context, 'Android notification permission is off.');
+          }
+          return;
+        }
+      } catch (_) {
+        if (context.mounted) {
+          _showToast(
+            context,
+            'Android could not check notification permission.',
+          );
+        }
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    if (ref.read(authNotifierProvider).valueOrNull?.id != null) {
+      try {
+        await ref.read(studyPlanApiProvider).setDeliveryEnabled(val);
+      } catch (_) {
+        if (context.mounted) {
+          _showToast(
+            context,
+            'Could not update study reminder preferences. Try again.',
+          );
+        }
+        return;
+      }
+    }
+    if (!context.mounted) return;
     ref.read(notificationPreferenceProvider.notifier).setNotifications(val);
     _showToast(
       context,
@@ -416,16 +497,22 @@ class SettingsScreen extends ConsumerWidget {
   // Appearance Modal
   void _showAppearanceModal(BuildContext context, WidgetRef ref, bool isDark) {
     final currentMode = ref.read(themeModeProvider);
-    final surfaceElevated =
-        isDark ? AppColors.darkSurfaceElevated : AppColors.surface;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
-    final textPrimary =
-        isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
-    final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final surfaceElevated = isDark
+        ? AppColors.darkSurfaceElevated
+        : AppColors.of(context).surface;
+    final borderColor = isDark
+        ? AppColors.darkBorder
+        : AppColors.of(context).border;
+    final textPrimary = isDark
+        ? AppColors.darkTextPrimary
+        : AppColors.of(context).textPrimary;
+    final textSecondary = isDark
+        ? AppColors.darkTextSecondary
+        : AppColors.of(context).textSecondary;
     final primary = isDark ? AppColors.darkPrimary : AppColors.primary;
-    final primaryContainer =
-        isDark ? AppColors.darkPrimaryContainer : AppColors.primaryLight;
+    final primaryContainer = isDark
+        ? AppColors.darkPrimaryContainer
+        : AppColors.of(context).primaryLight;
 
     showModalBottomSheet(
       context: context,
@@ -547,16 +634,22 @@ class SettingsScreen extends ConsumerWidget {
     bool isDark,
   ) {
     final currentLength = ref.read(summaryPreferenceProvider);
-    final surfaceElevated =
-        isDark ? AppColors.darkSurfaceElevated : AppColors.surface;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
-    final textPrimary =
-        isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
-    final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final surfaceElevated = isDark
+        ? AppColors.darkSurfaceElevated
+        : AppColors.of(context).surface;
+    final borderColor = isDark
+        ? AppColors.darkBorder
+        : AppColors.of(context).border;
+    final textPrimary = isDark
+        ? AppColors.darkTextPrimary
+        : AppColors.of(context).textPrimary;
+    final textSecondary = isDark
+        ? AppColors.darkTextSecondary
+        : AppColors.of(context).textSecondary;
     final primary = isDark ? AppColors.darkPrimary : AppColors.primary;
-    final primaryContainer =
-        isDark ? AppColors.darkPrimaryContainer : AppColors.primaryLight;
+    final primaryContainer = isDark
+        ? AppColors.darkPrimaryContainer
+        : AppColors.of(context).primaryLight;
 
     showModalBottomSheet(
       context: context,
@@ -673,16 +766,22 @@ class SettingsScreen extends ConsumerWidget {
 
   // About App Dialog with working In-App Legal Readers
   void _showAboutAppDialog(BuildContext context, bool isDark) {
-    final surfaceElevated =
-        isDark ? AppColors.darkSurfaceElevated : AppColors.surface;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
-    final textPrimary =
-        isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
-    final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final surfaceElevated = isDark
+        ? AppColors.darkSurfaceElevated
+        : AppColors.of(context).surface;
+    final borderColor = isDark
+        ? AppColors.darkBorder
+        : AppColors.of(context).border;
+    final textPrimary = isDark
+        ? AppColors.darkTextPrimary
+        : AppColors.of(context).textPrimary;
+    final textSecondary = isDark
+        ? AppColors.darkTextSecondary
+        : AppColors.of(context).textSecondary;
     final primary = isDark ? AppColors.darkPrimary : AppColors.primary;
-    final primaryContainer =
-        isDark ? AppColors.darkPrimaryContainer : AppColors.primaryLight;
+    final primaryContainer = isDark
+        ? AppColors.darkPrimaryContainer
+        : AppColors.of(context).primaryLight;
 
     showDialog(
       context: context,
@@ -704,11 +803,7 @@ class SettingsScreen extends ConsumerWidget {
                 color: primaryContainer,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(
-                Icons.psychology_rounded,
-                color: primary,
-                size: 24,
-              ),
+              child: Icon(Icons.psychology_rounded, color: primary, size: 24),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -914,16 +1009,22 @@ class SettingsScreen extends ConsumerWidget {
     required IconData icon,
     required List<_LegalSection> sections,
   }) {
-    final surfaceElevated =
-        isDark ? AppColors.darkSurfaceElevated : AppColors.surface;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
-    final textPrimary =
-        isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
-    final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final surfaceElevated = isDark
+        ? AppColors.darkSurfaceElevated
+        : AppColors.of(context).surface;
+    final borderColor = isDark
+        ? AppColors.darkBorder
+        : AppColors.of(context).border;
+    final textPrimary = isDark
+        ? AppColors.darkTextPrimary
+        : AppColors.of(context).textPrimary;
+    final textSecondary = isDark
+        ? AppColors.darkTextSecondary
+        : AppColors.of(context).textSecondary;
     final primary = isDark ? AppColors.darkPrimary : AppColors.primary;
-    final primaryContainer =
-        isDark ? AppColors.darkPrimaryContainer : AppColors.primaryLight;
+    final primaryContainer = isDark
+        ? AppColors.darkPrimaryContainer
+        : AppColors.of(context).primaryLight;
 
     showModalBottomSheet(
       context: context,
@@ -962,11 +1063,7 @@ class SettingsScreen extends ConsumerWidget {
                         color: primaryContainer,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Icon(
-                        icon,
-                        color: primary,
-                        size: 22,
-                      ),
+                      child: Icon(icon, color: primary, size: 22),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -1047,16 +1144,22 @@ class SettingsScreen extends ConsumerWidget {
     WidgetRef ref,
     bool isDark,
   ) async {
-    final surfaceElevated =
-        isDark ? AppColors.darkSurfaceElevated : AppColors.surface;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
-    final textPrimary =
-        isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
-    final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
-    final errorColor = isDark ? AppColors.darkError : AppColors.error;
-    final errorBg =
-        isDark ? const Color(0xFF3B1818) : const Color(0xFFFEE2E2);
+    final surfaceElevated = isDark
+        ? AppColors.darkSurfaceElevated
+        : AppColors.of(context).surface;
+    final borderColor = isDark
+        ? AppColors.darkBorder
+        : AppColors.of(context).border;
+    final textPrimary = isDark
+        ? AppColors.darkTextPrimary
+        : AppColors.of(context).textPrimary;
+    final textSecondary = isDark
+        ? AppColors.darkTextSecondary
+        : AppColors.of(context).textSecondary;
+    final errorColor = isDark
+        ? AppColors.darkError
+        : AppColors.of(context).error;
+    final errorBg = isDark ? const Color(0xFF3B1818) : const Color(0xFFFEE2E2);
 
     await showDialog(
       context: context,
@@ -1074,15 +1177,8 @@ class SettingsScreen extends ConsumerWidget {
           children: [
             Container(
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: errorBg,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.logout_rounded,
-                color: errorColor,
-                size: 22,
-              ),
+              decoration: BoxDecoration(color: errorBg, shape: BoxShape.circle),
+              child: Icon(Icons.logout_rounded, color: errorColor, size: 22),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -1159,10 +1255,12 @@ class SettingsScreen extends ConsumerWidget {
     required bool isDark,
     required VoidCallback onTap,
   }) {
-    final textPrimary =
-        isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
-    final textSecondary =
-        isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final textPrimary = isDark
+        ? AppColors.darkTextPrimary
+        : AppColors.textPrimary;
+    final textSecondary = isDark
+        ? AppColors.darkTextSecondary
+        : AppColors.textSecondary;
     final primary = isDark ? AppColors.darkPrimary : AppColors.primary;
     final borderColor = isDark ? AppColors.darkBorder : AppColors.border;
 
@@ -1170,10 +1268,7 @@ class SettingsScreen extends ConsumerWidget {
       color: Colors.transparent,
       child: ListTile(
         onTap: onTap,
-        leading: Icon(
-          icon,
-          color: isSelected ? primary : textSecondary,
-        ),
+        leading: Icon(icon, color: isSelected ? primary : textSecondary),
         title: Text(
           title,
           style: GoogleFonts.inter(
@@ -1185,10 +1280,7 @@ class SettingsScreen extends ConsumerWidget {
         subtitle: subtitle.isNotEmpty
             ? Text(
                 subtitle,
-                style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  color: textSecondary,
-                ),
+                style: GoogleFonts.inter(fontSize: 12.5, color: textSecondary),
               )
             : null,
         trailing: isSelected
@@ -1213,9 +1305,7 @@ class SettingsScreen extends ConsumerWidget {
         backgroundColor: isDark ? AppColors.darkPrimary : AppColors.primary,
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
   }

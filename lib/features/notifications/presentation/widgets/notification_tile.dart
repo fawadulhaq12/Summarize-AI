@@ -28,7 +28,7 @@ class NotificationTile extends StatelessWidget {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: AppSpacing.lg),
         decoration: BoxDecoration(
-          color: AppColors.error,
+          color: AppColors.of(context).error,
           borderRadius: AppSpacing.roundedMd,
         ),
         child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
@@ -43,12 +43,14 @@ class NotificationTile extends StatelessWidget {
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
               color: notification.isRead
-                  ? AppColors.surface
-                  : const Color(0xFFF3F6FF),
+                  ? AppColors.of(context).surface
+                  : AppColors.of(
+                      context,
+                    ).tintedSurface(const Color(0xFFF3F6FF)),
               borderRadius: AppSpacing.roundedMd,
               border: Border.all(
                 color: notification.isRead
-                    ? AppColors.border
+                    ? AppColors.of(context).border
                     : AppColors.primary.withValues(alpha: 0.3),
               ),
               boxShadow: AppSpacing.subtleShadow,
@@ -76,12 +78,13 @@ class NotificationTile extends StatelessWidget {
                           Expanded(
                             child: Text(
                               notification.title,
-                              style: AppTypography.titleSmall.copyWith(
-                                fontWeight: notification.isRead
-                                    ? FontWeight.w600
-                                    : FontWeight.w800,
-                                color: AppColors.textPrimary,
-                              ),
+                              style: AppTypography.of(context).titleSmall!
+                                  .copyWith(
+                                    fontWeight: notification.isRead
+                                        ? FontWeight.w600
+                                        : FontWeight.w800,
+                                    color: AppColors.of(context).textPrimary,
+                                  ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -89,18 +92,19 @@ class NotificationTile extends StatelessWidget {
                           const SizedBox(width: AppSpacing.xs),
                           Text(
                             Formatters.timeAgo(notification.timestamp),
-                            style: AppTypography.labelSmall.copyWith(
-                              color: AppColors.textTertiary,
-                              fontSize: 11,
-                            ),
+                            style: AppTypography.of(context).labelSmall!
+                                .copyWith(
+                                  color: AppColors.of(context).textTertiary,
+                                  fontSize: 11,
+                                ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 4),
                       Text(
                         notification.message,
-                        style: AppTypography.bodySmall.copyWith(
-                          color: AppColors.textSecondary,
+                        style: AppTypography.of(context).bodySmall!.copyWith(
+                          color: AppColors.of(context).textSecondary,
                           height: 1.4,
                         ),
                       ),

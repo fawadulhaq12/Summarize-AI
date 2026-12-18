@@ -308,7 +308,7 @@ void main() {
 
       // Expect validation error
       expect(
-        find.text('Password must be at least 8 characters long and include both letters and numbers.'),
+        find.text('Use at least 8 characters with letters and numbers.'),
         findsAtLeast(1),
       );
       expect(fakeRepo.updatedPassword, isFalse);

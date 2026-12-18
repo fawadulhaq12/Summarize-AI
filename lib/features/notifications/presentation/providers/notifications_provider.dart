@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../shared/providers/core_providers.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
+import '../../data/repositories/study_notifications_repository.dart';
 import '../../domain/entities/notification_entity.dart';
 
 final notificationFilterProvider = StateProvider<NotificationFilter>(
@@ -15,6 +17,10 @@ class NotificationsNotifier extends AsyncNotifier<List<NotificationEntity>> {
   @override
   Future<List<NotificationEntity>> build() async {
     final repo = ref.watch(notificationsRepositoryProvider);
+    if (repo is StudyNotificationsRepository &&
+        ref.watch(authNotifierProvider.select((state) => state.valueOrNull?.id)) == null) {
+      return [];
+    }
     return await repo.getNotifications();
   }
 
@@ -47,7 +53,7 @@ class NotificationsNotifier extends AsyncNotifier<List<NotificationEntity>> {
 }
 
 final filteredNotificationsProvider = Provider<List<NotificationEntity>>((ref) {
-  final notifs = ref.watch(notificationsListProvider).value ?? [];
+  final notifs = ref.watch(notificationsListProvider).valueOrNull ?? [];
   final filter = ref.watch(notificationFilterProvider);
 
   switch (filter) {
@@ -69,6 +75,6 @@ final filteredNotificationsProvider = Provider<List<NotificationEntity>>((ref) {
 });
 
 final unreadNotificationsCountProvider = Provider<int>((ref) {
-  final notifs = ref.watch(notificationsListProvider).value ?? [];
+  final notifs = ref.watch(notificationsListProvider).valueOrNull ?? [];
   return notifs.where((n) => !n.isRead).length;
 });

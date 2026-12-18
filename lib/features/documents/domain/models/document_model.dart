@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 enum DocumentType {
   pdf,
   docx,
+  pptx,
   txt;
 
   String get label {
@@ -11,6 +12,8 @@ enum DocumentType {
         return 'PDF';
       case DocumentType.docx:
         return 'DOCX';
+      case DocumentType.pptx:
+        return 'PPTX';
       case DocumentType.txt:
         return 'TXT';
     }
@@ -22,6 +25,8 @@ enum DocumentType {
         return const Color(0xFFEF4444);
       case DocumentType.docx:
         return const Color(0xFF0284C7);
+      case DocumentType.pptx:
+        return const Color(0xFFD97706);
       case DocumentType.txt:
         return const Color(0xFF16A34A);
     }
@@ -33,6 +38,8 @@ enum DocumentType {
         return const Color(0xFFFEE2E2);
       case DocumentType.docx:
         return const Color(0xFFE0F2FE);
+      case DocumentType.pptx:
+        return const Color(0xFFFEF3C7);
       case DocumentType.txt:
         return const Color(0xFFDCFCE7);
     }
@@ -44,6 +51,8 @@ enum DocumentType {
         return Icons.picture_as_pdf_rounded;
       case DocumentType.docx:
         return Icons.description_rounded;
+      case DocumentType.pptx:
+        return Icons.slideshow_rounded;
       case DocumentType.txt:
         return Icons.text_snippet_rounded;
     }
@@ -115,6 +124,10 @@ class DocumentModel {
   final String? summaryId;
   final String? errorMessage;
   final bool isDemo;
+  final bool dateAvailable;
+  final String? actualFormat;
+  final bool sourceOnly;
+  final List<SavedLearningMaterial> materials;
 
   const DocumentModel({
     required this.id,
@@ -129,9 +142,14 @@ class DocumentModel {
     this.summaryId,
     this.errorMessage,
     this.isDemo = true,
+    this.dateAvailable = true,
+    this.actualFormat,
+    this.sourceOnly = false,
+    this.materials = const [],
   });
 
   String get formattedSize {
+    if (!isDemo && sizeBytes <= 0) return 'Size unavailable';
     if (sizeBytes < 1024) {
       return '$sizeBytes B';
     } else if (sizeBytes < 1024 * 1024) {
@@ -142,6 +160,7 @@ class DocumentModel {
   }
 
   String get formattedDate {
+    if (!dateAvailable) return 'Date unavailable';
     final now = DateTime.now();
     final difference = now.difference(createdAt);
 
@@ -156,6 +175,8 @@ class DocumentModel {
       return '${createdAt.year}-${createdAt.month.toString().padLeft(2, '0')}-${createdAt.day.toString().padLeft(2, '0')}';
     }
   }
+
+  String get formatLabel => actualFormat ?? type.label;
 
   DocumentModel copyWith({
     String? id,
@@ -184,6 +205,22 @@ class DocumentModel {
       summaryId: summaryId ?? this.summaryId,
       errorMessage: errorMessage ?? this.errorMessage,
       isDemo: isDemo ?? this.isDemo,
+      dateAvailable: dateAvailable,
+      actualFormat: actualFormat,
+      sourceOnly: sourceOnly,
+      materials: materials,
     );
   }
+}
+
+class SavedLearningMaterial {
+  const SavedLearningMaterial({required this.id, required this.title, required this.mode, this.planId, this.at});
+  final String id;
+  final String title;
+  final String mode;
+  final String? planId;
+  final DateTime? at;
+  String get label => switch (mode) {
+    'quiz' => 'Quiz', 'flashcards' => 'Flashcards', 'summary' => 'Summary', 'keyPoints' => 'Key Points', _ => mode,
+  };
 }

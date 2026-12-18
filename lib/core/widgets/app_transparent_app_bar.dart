@@ -5,7 +5,8 @@ import 'app_back_button.dart';
 
 /// A genuinely transparent custom app bar using forceMaterialTransparency: true.
 /// Renders with zero background, zero shadow, zero surface tint, a centered title, and a back arrow on the left.
-class AppTransparentAppBar extends StatelessWidget implements PreferredSizeWidget {
+class AppTransparentAppBar extends StatelessWidget
+    implements PreferredSizeWidget {
   final String title;
   final Widget? titleWidget;
   final VoidCallback? onBackPressed;
@@ -57,7 +58,8 @@ class AppTransparentAppBar extends StatelessWidget implements PreferredSizeWidge
       titleSpacing: titleSpacing,
       leadingWidth: leadingWidth,
       automaticallyImplyLeading: false,
-      leading: leading ??
+      leading:
+          leading ??
           (showBackButton
               ? AppBackButton(
                   color: iconColor ?? Theme.of(context).colorScheme.onSurface,
@@ -66,12 +68,14 @@ class AppTransparentAppBar extends StatelessWidget implements PreferredSizeWidge
                   fallbackPathParameters: fallbackPathParameters,
                 )
               : null),
-      title: titleWidget ??
+      title:
+          titleWidget ??
           Text(
             title,
             textAlign: centerTitle ? TextAlign.center : TextAlign.start,
-            style: titleTextStyle ??
-                AppTypography.titleLarge.copyWith(
+            style:
+                titleTextStyle ??
+                AppTypography.of(context).titleLarge!.copyWith(
                   fontWeight: FontWeight.w700,
                   color: titleColor ?? Theme.of(context).colorScheme.onSurface,
                   letterSpacing: -0.2,

@@ -6,6 +6,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/extensions/context_extensions.dart';
+import '../../../../core/services/summary_export_service.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_loading.dart';
@@ -39,9 +40,9 @@ class DocumentDetailsScreen extends ConsumerWidget {
             },
           ),
           IconButton(
-            icon: const Icon(
+            icon: Icon(
               Icons.delete_outline_rounded,
-              color: AppColors.error,
+              color: AppColors.of(context).error,
             ),
             tooltip: 'Delete',
             onPressed: () {
@@ -96,9 +97,8 @@ class DocumentDetailsScreen extends ConsumerWidget {
                           const SizedBox(height: AppSpacing.md),
                           Text(
                             doc.title,
-                            style: AppTypography.headlineMedium.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: AppTypography.of(context).headlineMedium!
+                                .copyWith(fontWeight: FontWeight.w700),
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: AppSpacing.sm),
@@ -108,7 +108,7 @@ class DocumentDetailsScreen extends ConsumerWidget {
                             alignment: WrapAlignment.center,
                             children: [
                               _BadgeChip(
-                                label: doc.type.label,
+                                label: doc.formatLabel,
                                 color: doc.type.color,
                                 bgColor: doc.type.backgroundColor,
                               ),
@@ -123,7 +123,7 @@ class DocumentDetailsScreen extends ConsumerWidget {
                                 _BadgeChip(
                                   label: 'Demo Document',
                                   color: AppColors.primary,
-                                  bgColor: AppColors.primaryLight,
+                                  bgColor: AppColors.of(context).primaryLight,
                                 ),
                             ],
                           ),
@@ -136,24 +136,24 @@ class DocumentDetailsScreen extends ConsumerWidget {
                     // File Metadata Grid
                     Text(
                       'Metadata & Specifications',
-                      style: AppTypography.titleMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: AppSpacing.sm),
 
                     Container(
                       padding: const EdgeInsets.all(AppSpacing.md),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: AppColors.of(context).surface,
                         borderRadius: AppSpacing.roundedMd,
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: AppColors.of(context).border),
                       ),
                       child: Column(
                         children: [
                           _MetadataRow(
                             icon: Icons.folder_zip_outlined,
-                            label: 'File Size',
+                            label: doc.isDemo ? 'File Size' : 'Extracted text size',
                             value: doc.formattedSize,
                           ),
                           const Divider(height: 16),
@@ -165,8 +165,8 @@ class DocumentDetailsScreen extends ConsumerWidget {
                           const Divider(height: 16),
                           _MetadataRow(
                             icon: Icons.auto_stories_outlined,
-                            label: 'Estimated Pages',
-                            value: '${doc.pageCount ?? 1} pages',
+                            label: 'Pages',
+                            value: doc.pageCount == null ? 'Unavailable' : '${doc.pageCount} pages',
                           ),
                           const Divider(height: 16),
                           _MetadataRow(
@@ -180,13 +180,28 @@ class DocumentDetailsScreen extends ConsumerWidget {
                     ),
 
                     const SizedBox(height: AppSpacing.xl),
+                    if (doc.materials.isNotEmpty) ...[
+                      Text('Saved Study Material', style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: AppSpacing.sm),
+                      AppCard(child: Column(children: [for (final item in doc.materials) ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(item.title), subtitle: Text(item.label), trailing: const Icon(Icons.chevron_right),
+                        onTap: () {
+                          if (item.planId != null) { context.pushNamed('studySession', pathParameters: {'planId': item.planId!, 'sessionId': item.id}); }
+                          else if (item.mode == 'summary') { context.pushNamed(RouteNames.generatedSummary, pathParameters: {'id': item.id}); }
+                          else if (item.mode == 'quiz') { context.pushNamed(RouteNames.mcqPractice, pathParameters: {'sessionId': item.id}); }
+                          else if (item.mode == 'flashcards') { context.pushNamed(RouteNames.flashcards, pathParameters: {'id': doc.id}); }
+                        },
+                      )])),
+                      const SizedBox(height: AppSpacing.xl),
+                    ],
 
                     // Primary AI & Study Actions
                     Text(
                       'AI & Study Actions',
-                      style: AppTypography.titleMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: AppSpacing.sm),
 
@@ -207,8 +222,8 @@ class DocumentDetailsScreen extends ConsumerWidget {
                               title: 'View Document',
                               subtitle: 'Interactive reader & zoom',
                               icon: Icons.visibility_rounded,
-                              iconColor: AppColors.primary,
-                              bgColor: AppColors.primaryLight,
+                              iconColor: AppColors.of(context).primaryAccent,
+                              bgColor: AppColors.of(context).primaryLight,
                               onTap: () {
                                 context.pushNamed(
                                   RouteNames.documentPreview,
@@ -216,11 +231,14 @@ class DocumentDetailsScreen extends ConsumerWidget {
                                 );
                               },
                             ),
+                            if (!doc.sourceOnly) ...[
                             _ActionCard(
                               title: 'Generate Summary',
                               subtitle: 'Concise, detailed, or notes',
                               icon: Icons.auto_awesome_rounded,
-                              iconColor: const Color(0xFF8B5CF6),
+                              iconColor: AppColors.of(
+                                context,
+                              ).foreground(const Color(0xFF8B5CF6)),
                               bgColor: const Color(0xFFEDE9FE),
                               onTap: () {
                                 context.pushNamed(
@@ -246,7 +264,9 @@ class DocumentDetailsScreen extends ConsumerWidget {
                               title: 'Generate MCQs',
                               subtitle: 'Practice test questions',
                               icon: Icons.quiz_rounded,
-                              iconColor: const Color(0xFFF59E0B),
+                              iconColor: AppColors.of(
+                                context,
+                              ).foreground(const Color(0xFFF59E0B)),
                               bgColor: const Color(0xFFFEF3C7),
                               onTap: () {
                                 context.pushNamed(
@@ -272,39 +292,46 @@ class DocumentDetailsScreen extends ConsumerWidget {
                               title: 'Check Plagiarism',
                               subtitle: 'Originality score & sources',
                               icon: Icons.fact_check_rounded,
-                              iconColor: const Color(0xFFEC4899),
+                              iconColor: AppColors.of(
+                                context,
+                              ).foreground(const Color(0xFFEC4899)),
                               bgColor: const Color(0xFFFCE7F3),
                               onTap: () {
-                                context.pushNamed(RouteNames.plagiarism);
+                                context.pushNamed(RouteNames.plagiarism, queryParameters: {'documentId': doc.id});
                               },
                             ),
                             _ActionCard(
                               title: 'Chat with Document',
                               subtitle: 'Ask questions & cite answers',
                               icon: Icons.chat_bubble_outline_rounded,
-                              iconColor: const Color(0xFF6366F1),
+                              iconColor: AppColors.of(
+                                context,
+                              ).foreground(const Color(0xFF6366F1)),
                               bgColor: const Color(0xFFE0E7FF),
                               onTap: () {
                                 context.pushNamed(
-                                  RouteNames.comingSoon,
-                                  queryParameters: {
-                                    'title': 'Chat with Document',
-                                    'desc':
-                                        'Context-aware conversational AI grounded in this document\'s contents.',
-                                  },
+                                  'studyCenter',
+                                  queryParameters: {'documentId': doc.id},
                                 );
                               },
                             ),
+                            ],
                             _ActionCard(
                               title: 'Download for Offline',
                               subtitle: 'Save text to device storage',
                               icon: Icons.download_rounded,
-                              iconColor: AppColors.textSecondary,
-                              bgColor: AppColors.background,
-                              onTap: () {
-                                context.showSnackBar(
-                                  'Document text downloaded for offline study.',
-                                );
+                              iconColor: AppColors.of(context).textSecondary,
+                              bgColor: AppColors.of(context).background,
+                              onTap: () async {
+                                final text = doc.extractedText;
+                                if (text == null || text.trim().isEmpty) {
+                                  context.showSnackBar('No extracted text is available to save.');
+                                  return;
+                                }
+                                final name = doc.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').replaceFirst(RegExp(r'\.[^.]+$'), '');
+                                final result = await const SummaryExportService().exportText(content: text, fileName: '$name.txt');
+                                if (!context.mounted || result.isCancelled) return;
+                                context.showSnackBar(result.isSuccess ? 'Document text downloaded for offline study.' : 'Could not save document text. Please try again.');
                               },
                             ),
                           ],
@@ -347,15 +374,17 @@ class DocumentDetailsScreen extends ConsumerWidget {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               final newTitle = controller.text.trim();
               if (newTitle.isNotEmpty) {
-                ref
+                try { await ref
                     .read(documentsNotifierProvider.notifier)
                     .renameDocument(doc.id, newTitle);
+                if (!context.mounted) return;
                 ref.invalidate(documentDetailsProvider(doc.id));
-                Navigator.of(dialogCtx).pop();
+                if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                 context.showSnackBar('Document renamed successfully.');
+                } catch (_) { if (context.mounted) context.showSnackBar('Could not rename this document. Please retry.'); }
               }
             },
             child: const Text('Save'),
@@ -383,14 +412,18 @@ class DocumentDetailsScreen extends ConsumerWidget {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () {
-              ref
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.of(context).error,
+            ),
+            onPressed: () async {
+              try { await ref
                   .read(documentsNotifierProvider.notifier)
                   .deleteDocument(doc.id);
-              Navigator.of(dialogCtx).pop();
+              if (!context.mounted) return;
+              if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
               context.goNamed(RouteNames.documents);
               context.showSnackBar('Document deleted.');
+              } catch (_) { if (context.mounted) context.showSnackBar('Could not delete this document. Linked material may need to be removed first.'); }
             },
             child: const Text('Delete', style: TextStyle(color: Colors.white)),
           ),
@@ -417,14 +450,14 @@ class _MetadataRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 20, color: AppColors.textSecondary),
+        Icon(icon, size: 20, color: AppColors.of(context).textSecondary),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: Text(
             label,
-            style: AppTypography.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-            ),
+            style: AppTypography.of(
+              context,
+            ).bodyMedium!.copyWith(color: AppColors.of(context).textSecondary),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -433,9 +466,9 @@ class _MetadataRow extends StatelessWidget {
         Flexible(
           child: Text(
             value,
-            style: AppTypography.titleSmall.copyWith(
+            style: AppTypography.of(context).titleSmall!.copyWith(
               fontWeight: FontWeight.w600,
-              color: valueColor ?? AppColors.textPrimary,
+              color: valueColor ?? AppColors.of(context).textPrimary,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -520,17 +553,17 @@ class _ActionCard extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: AppTypography.titleSmall.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: AppTypography.of(
+                    context,
+                  ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: AppTypography.of(context).bodySmall!.copyWith(
+                    color: AppColors.of(context).textSecondary,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -538,9 +571,9 @@ class _ActionCard extends StatelessWidget {
               ],
             ),
           ),
-          const Icon(
+          Icon(
             Icons.chevron_right_rounded,
-            color: AppColors.textTertiary,
+            color: AppColors.of(context).textTertiary,
           ),
         ],
       ),

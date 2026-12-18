@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:summarizeai/app/app.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
 import 'package:summarizeai/core/storage/storage_service.dart';
+import 'package:summarizeai/core/storage/secure_storage_service.dart';
 import 'package:summarizeai/features/authentication/presentation/screens/login_screen.dart';
 import 'package:summarizeai/features/authentication/presentation/screens/signup_screen.dart';
 import 'package:summarizeai/features/dashboard/presentation/screens/dashboard_screen.dart';
@@ -171,6 +172,7 @@ class TestDashboardRepository implements DashboardRepository {
 Widget createTestWidget(Widget child, {StorageService? storage}) {
   return ProviderScope(
     overrides: [
+      secureStorageServiceProvider.overrideWithValue(SecureStorageService(useFallback: true)),
       if (storage != null) storageServiceProvider.overrideWithValue(storage),
       dashboardRepositoryProvider.overrideWithValue(TestDashboardRepository()),
       notificationsRepositoryProvider.overrideWithValue(
@@ -321,7 +323,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.text('Notifications (2)'), findsOneWidget);
     expect(find.text('All'), findsOneWidget);
     expect(find.text('Study'), findsOneWidget);
     expect(find.text('Tasks'), findsOneWidget);
@@ -346,6 +348,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+      secureStorageServiceProvider.overrideWithValue(SecureStorageService(useFallback: true)),
           storageServiceProvider.overrideWithValue(storage),
           dashboardRepositoryProvider.overrideWithValue(
             TestDashboardRepository(),

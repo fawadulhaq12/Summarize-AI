@@ -15,50 +15,79 @@ class TaskModel {
   final String id;
   final String title;
   final String? description;
-  final String category;
+  final String? assignedCategory;
   final TaskPriority priority;
-  final DateTime dueDate;
+  final DateTime? dueDate;
+  final DateTime? dueAt;
+  final DateTime? createdAt;
   final bool isCompleted;
-  final TimeOfDay? reminderTime;
+  final DateTime? completedAt;
+  final DateTime? reminderAt;
 
   const TaskModel({
     required this.id,
     required this.title,
     this.description,
-    this.category = 'General Study',
-    this.priority = TaskPriority.medium,
-    required this.dueDate,
-    this.isCompleted = false,
-    this.reminderTime,
-  });
-
-  TaskModel copyWith({
-    String? id,
-    String? title,
-    String? description,
     String? category,
-    TaskPriority? priority,
-    DateTime? dueDate,
-    bool? isCompleted,
-    TimeOfDay? reminderTime,
-  }) {
+    this.priority = TaskPriority.medium,
+    this.dueDate,
+    this.dueAt,
+    this.createdAt,
+    this.isCompleted = false,
+    this.completedAt,
+    this.reminderAt,
+  }) : assignedCategory = category;
+
+  String get category => assignedCategory ?? 'General Study';
+
+  factory TaskModel.fromJson(Map<String, dynamic> json) {
+    DateTime? timestamp(String key) => json[key] == null
+        ? null
+        : DateTime.parse(json[key] as String).toLocal();
+
     return TaskModel(
-      id: id ?? this.id,
-      title: title ?? this.title,
-      description: description ?? this.description,
-      category: category ?? this.category,
-      priority: priority ?? this.priority,
-      dueDate: dueDate ?? this.dueDate,
-      isCompleted: isCompleted ?? this.isCompleted,
-      reminderTime: reminderTime ?? this.reminderTime,
+      id: json['id'] as String,
+      title: json['title'] as String,
+      description: json['description'] as String?,
+      category: json['category'] as String?,
+      priority: TaskPriority.values.byName(json['priority'] as String),
+      dueDate: timestamp('due_date'),
+      dueAt: timestamp('due_at'),
+      reminderAt: timestamp('reminder_at'),
+      createdAt: timestamp('created_at'),
+      isCompleted: json['is_completed'] as bool,
+      completedAt: timestamp('completed_at'),
     );
   }
 
-  bool get isOverdue {
-    if (isCompleted) return false;
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final dueDay = DateTime(dueDate.year, dueDate.month, dueDate.day);
-    return dueDay.isBefore(today);
+  Map<String, dynamic> toInput() => {
+    'title': title.trim(),
+    'description': description?.trim(),
+    'category': assignedCategory?.trim(),
+    'priority': priority.name,
+    'due_date': dueDate?.toIso8601String().split('T').first,
+    'due_at': dueAt?.toUtc().toIso8601String(),
+    'reminder_at': reminderAt?.toUtc().toIso8601String(),
+  };
+
+  DateTime? get deadline {
+    final day = dueDate;
+    return dueAt ??
+        (day == null ? null : DateTime(day.year, day.month, day.day + 1));
   }
+
+  bool isOverdueAt(DateTime now) {
+    final end = deadline;
+    return !isCompleted &&
+        end != null &&
+        (dueAt == null ? !end.isAfter(now) : end.isBefore(now));
+  }
+
+  DateTime? get localDueDay =>
+      dueAt == null ? dueDate : DateUtils.dateOnly(dueAt!.toLocal());
+
+  bool isDueOn(DateTime day) => DateUtils.isSameDay(localDueDay, day);
+
+  TimeOfDay? get reminderTime =>
+      reminderAt == null ? null : TimeOfDay.fromDateTime(reminderAt!.toLocal());
 }

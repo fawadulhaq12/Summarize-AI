@@ -36,9 +36,9 @@ class WorkDashboardSection extends ConsumerWidget {
                   Flexible(
                     child: Text(
                       'Extracted Action Items',
-                      style: AppTypography.titleMedium.copyWith(
+                      style: AppTypography.of(context).titleMedium!.copyWith(
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+                        color: AppColors.of(context).textPrimary,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -51,7 +51,9 @@ class WorkDashboardSection extends ConsumerWidget {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
+                      color: AppColors.of(
+                        context,
+                      ).tintedSurface(const Color(0xFFFEF3C7)),
                       borderRadius: AppSpacing.roundedFull,
                     ),
                     child: const Text(
@@ -80,9 +82,9 @@ class WorkDashboardSection extends ConsumerWidget {
         const SizedBox(height: AppSpacing.xs),
         Text(
           'Synthesized from your recent documents and notes. Review before converting to tasks.',
-          style: AppTypography.bodySmall.copyWith(
-            color: AppColors.textSecondary,
-          ),
+          style: AppTypography.of(
+            context,
+          ).bodySmall!.copyWith(color: AppColors.of(context).textSecondary),
         ),
         const SizedBox(height: AppSpacing.sm),
 
@@ -100,9 +102,9 @@ class WorkDashboardSection extends ConsumerWidget {
           error: (err, _) => Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: AppColors.of(context).surface,
               borderRadius: AppSpacing.roundedMd,
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: AppColors.of(context).border),
             ),
             child: Text('Unable to load action items: $err'),
           ),
@@ -111,15 +113,15 @@ class WorkDashboardSection extends ConsumerWidget {
               return Container(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
+                  color: AppColors.of(context).surface,
                   borderRadius: AppSpacing.roundedMd,
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: AppColors.of(context).border),
                 ),
                 child: Center(
                   child: Text(
                     'No pending action items. Generate a summary to extract action points.',
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).bodySmall!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                     ),
                   ),
                 ),
@@ -142,9 +144,9 @@ class WorkDashboardSection extends ConsumerWidget {
         // 3. Work & Productivity Shortcuts
         Text(
           'Productivity Shortcuts',
-          style: AppTypography.titleMedium.copyWith(
+          style: AppTypography.of(context).titleMedium!.copyWith(
             fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+            color: AppColors.of(context).textPrimary,
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -219,22 +221,22 @@ class _ActionItemPreviewCard extends StatelessWidget {
     Color priorityColor;
     switch (item.priority) {
       case ActionItemPriority.high:
-        priorityColor = AppColors.error;
+        priorityColor = AppColors.of(context).error;
         break;
       case ActionItemPriority.medium:
-        priorityColor = AppColors.warning;
+        priorityColor = AppColors.of(context).warning;
         break;
       case ActionItemPriority.low:
-        priorityColor = AppColors.success;
+        priorityColor = AppColors.of(context).success;
         break;
     }
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedMd,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
         boxShadow: AppSpacing.subtleShadow,
       ),
       child: Row(
@@ -256,7 +258,7 @@ class _ActionItemPreviewCard extends StatelessWidget {
               children: [
                 Text(
                   item.title,
-                  style: AppTypography.titleSmall.copyWith(
+                  style: AppTypography.of(context).titleSmall!.copyWith(
                     fontWeight: FontWeight.w600,
                     fontSize: 13,
                   ),
@@ -265,8 +267,8 @@ class _ActionItemPreviewCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     item.description!,
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).bodySmall!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                       fontSize: 11,
                     ),
                     maxLines: 2,
@@ -299,8 +301,8 @@ class _ActionItemPreviewCard extends StatelessWidget {
                       Flexible(
                         child: Text(
                           item.sourceReference!.section,
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textTertiary,
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).textTertiary,
                             fontSize: 11,
                           ),
                           maxLines: 1,
@@ -346,9 +348,9 @@ class _WorkShortcutCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: AppColors.of(context).surface,
             borderRadius: AppSpacing.roundedMd,
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: AppColors.of(context).border),
             boxShadow: AppSpacing.subtleShadow,
           ),
           child: Row(
@@ -369,7 +371,7 @@ class _WorkShortcutCard extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: AppTypography.titleSmall.copyWith(
+                      style: AppTypography.of(context).titleSmall!.copyWith(
                         fontWeight: FontWeight.w700,
                         fontSize: 13,
                       ),
@@ -379,8 +381,8 @@ class _WorkShortcutCard extends StatelessWidget {
                     const SizedBox(height: 1),
                     Text(
                       subtitle,
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                         fontSize: 11,
                       ),
                       maxLines: 1,

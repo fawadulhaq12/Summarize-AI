@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,23 +10,19 @@ import 'package:summarizeai/core/services/summary_export_service.dart';
 import 'package:summarizeai/features/summarizer/data/repositories/mock_summarizer_repository.dart';
 import 'package:summarizeai/features/summarizer/domain/models/summary_model.dart';
 import 'package:summarizeai/features/summarizer/domain/models/summary_source.dart';
-import 'package:summarizeai/features/summarizer/domain/repositories/summarizer_repository.dart';
 import 'package:summarizeai/features/summarizer/domain/utils/summary_export_formatter.dart';
 import 'package:summarizeai/features/summarizer/presentation/providers/summary_provider.dart';
 import 'package:summarizeai/features/summarizer/presentation/screens/generated_summary_screen.dart';
 
 class _FakeExportService extends SummaryExportService {
-  SummaryExportResult nextResult;
+  SummaryExportResult nextResult = const SummaryExportResult(
+    isSuccess: true,
+    fileName: 'Test_summary.md',
+  );
   String? lastContent;
   String? lastFileName;
   int callCount = 0;
 
-  _FakeExportService({
-    this.nextResult = const SummaryExportResult(
-      isSuccess: true,
-      fileName: 'Test_summary.md',
-    ),
-  });
 
   @override
   Future<SummaryExportResult> exportMarkdown({
@@ -326,7 +321,7 @@ void main() {
           focusAreas: const ['key_definitions'],
           isSaved: false,
         );
-        await mockRepo.saveSummary(summary);
+        await tester.runAsync(() => mockRepo.saveSummary(summary));
 
         await tester.pumpWidget(
           ProviderScope(

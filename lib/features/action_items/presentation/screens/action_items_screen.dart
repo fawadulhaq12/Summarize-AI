@@ -95,7 +95,10 @@ class _ActionItemsScreenState extends ConsumerState<ActionItemsScreen> {
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
-            const Icon(Icons.check_circle_rounded, color: AppColors.success),
+            Icon(
+              Icons.check_circle_rounded,
+              color: AppColors.of(context).success,
+            ),
             const SizedBox(width: 8),
             const Text('Tasks Created'),
           ],
@@ -145,9 +148,11 @@ class _ActionItemsScreenState extends ConsumerState<ActionItemsScreen> {
       bottomNavigationBar: state.items.isNotEmpty
           ? Container(
               padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: const BoxDecoration(
-                color: AppColors.surface,
-                border: Border(top: BorderSide(color: AppColors.border)),
+              decoration: BoxDecoration(
+                color: AppColors.of(context).surface,
+                border: Border(
+                  top: BorderSide(color: AppColors.of(context).border),
+                ),
               ),
               child: SafeArea(
                 child: Row(
@@ -159,17 +164,18 @@ class _ActionItemsScreenState extends ConsumerState<ActionItemsScreen> {
                         children: [
                           Text(
                             '${state.selectedItems.length} of ${state.items.length} Selected',
-                            style: AppTypography.titleSmall.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: AppTypography.of(
+                              context,
+                            ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             'Review and convert to tasks',
-                            style: AppTypography.bodySmall.copyWith(
-                              color: AppColors.textSecondary,
-                              fontSize: 11,
-                            ),
+                            style: AppTypography.of(context).bodySmall!
+                                .copyWith(
+                                  color: AppColors.of(context).textSecondary,
+                                  fontSize: 11,
+                                ),
                           ),
                         ],
                       ),
@@ -216,7 +222,9 @@ class _ActionItemsScreenState extends ConsumerState<ActionItemsScreen> {
                       Container(
                         padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7).withValues(alpha: 0.6),
+                          color: AppColors.of(context)
+                              .tintedSurface(const Color(0xFFFEF3C7))
+                              .withValues(alpha: 0.6),
                           borderRadius: AppSpacing.roundedMd,
                           border: Border.all(
                             color: const Color(
@@ -234,10 +242,13 @@ class _ActionItemsScreenState extends ConsumerState<ActionItemsScreen> {
                             Expanded(
                               child: Text(
                                 'AI Extracted: Review each proposed item, customize priority and deadlines, and approve items to schedule them as tasks.',
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: const Color(0xFF92400E),
-                                  fontWeight: FontWeight.w500,
-                                ),
+                                style: AppTypography.of(context).bodySmall!
+                                    .copyWith(
+                                      color: AppColors.of(
+                                        context,
+                                      ).foreground(const Color(0xFF92400E)),
+                                      fontWeight: FontWeight.w500,
+                                    ),
                               ),
                             ),
                           ],
@@ -247,9 +258,9 @@ class _ActionItemsScreenState extends ConsumerState<ActionItemsScreen> {
 
                       Text(
                         'Proposed Action Deliverables',
-                        style: AppTypography.titleMedium.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: AppTypography.of(
+                          context,
+                        ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: AppSpacing.sm),
 

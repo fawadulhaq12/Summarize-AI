@@ -14,6 +14,8 @@ import 'package:summarizeai/features/summarizer/domain/models/summary_model.dart
 import 'package:summarizeai/features/summarizer/presentation/providers/summary_provider.dart';
 import 'package:summarizeai/features/summarizer/presentation/screens/generated_summary_screen.dart';
 import 'package:summarizeai/features/summarizer/presentation/screens/summary_options_screen.dart';
+import 'package:summarizeai/features/concepts/data/repositories/mock_concepts_repository.dart';
+import 'package:summarizeai/features/concepts/presentation/providers/concepts_provider.dart';
 
 class TestDocumentsRepository extends MockDocumentsRepository {
   @override
@@ -54,6 +56,7 @@ Widget createTestApp(Widget child, {List<Override> overrides = const []}) {
   return ProviderScope(
     overrides: [
       documentsRepositoryProvider.overrideWithValue(TestDocumentsRepository()),
+      conceptsRepositoryProvider.overrideWithValue(MockConceptsRepository()),
       ...overrides,
     ],
     child: MaterialApp(home: child),
@@ -65,7 +68,7 @@ void main() {
 
   group('Screens 9-16 Widget Tests', () {
     testWidgets(
-      'Screen 9: Document Library renders search, filter chips, and FAB',
+      'Screen 9: Document Library renders academic content filters without an upload FAB',
       (tester) async {
         await tester.pumpWidget(createTestApp(const DocumentsScreen()));
         await tester.pumpAndSettle();
@@ -73,10 +76,10 @@ void main() {
         expect(find.text('My Documents'), findsOneWidget);
         expect(find.byType(TextField), findsOneWidget);
         expect(find.text('All'), findsOneWidget);
-        expect(find.text('Documents'), findsOneWidget);
+        expect(find.text('Quiz'), findsOneWidget);
         expect(find.text('Summaries'), findsOneWidget);
-        expect(find.text('Generated'), findsOneWidget);
-        expect(find.text('Upload Document'), findsOneWidget);
+        expect(find.text('Flashcards'), findsOneWidget);
+        expect(find.text('Upload Document'), findsNothing);
       },
     );
 

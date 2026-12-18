@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../data/repositories/mock_documents_repository.dart';
+import '../../data/repositories/api_documents_repository.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
 import '../../domain/models/document_model.dart';
 import '../../domain/models/upload_file_info.dart';
 import '../../domain/repositories/documents_repository.dart';
 
 final documentsRepositoryProvider = Provider<DocumentsRepository>((ref) {
-  return MockDocumentsRepository();
+  final repository = ApiDocumentsRepository(ref.watch(dioClientProvider), owner: ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id)));
+  ref.onDispose(repository.cancelUpload);
+  return repository;
 });
 
 class DocumentsNotifier extends AsyncNotifier<List<DocumentModel>> {
@@ -56,17 +60,14 @@ final filteredDocumentsProvider = Provider<List<DocumentModel>>((ref) {
         bool matchesFilter = false;
         if (filter == 'All') {
           matchesFilter = true;
-        } else if (filter == 'Documents') {
-          matchesFilter = doc.type == DocumentType.pdf ||
-              doc.type == DocumentType.docx ||
-              doc.type == DocumentType.txt;
+        } else if (filter == 'Summaries') {
+          matchesFilter = doc.summaryId != null || doc.materials.any((item) => item.mode == 'summary');
         } else {
-          // 'Summaries' or 'Generated' - currently no distinct models for these in the document list
-          matchesFilter = false;
+          matchesFilter = doc.materials.any((item) => item.label == filter);
         }
 
         final matchesQuery =
-            query.isEmpty || doc.title.toLowerCase().contains(query);
+            query.isEmpty || doc.title.toLowerCase().contains(query) || doc.materials.any((item) => item.title.toLowerCase().contains(query) || item.label.toLowerCase().contains(query));
         return matchesFilter && matchesQuery;
       }).toList();
     },
@@ -121,6 +122,7 @@ class UploadState {
 
 class UploadNotifier extends StateNotifier<UploadState> {
   final Ref _ref;
+  int _attempt = 0;
 
   UploadNotifier(this._ref) : super(const UploadState());
 
@@ -140,6 +142,7 @@ class UploadNotifier extends StateNotifier<UploadState> {
   }
 
   Future<DocumentModel?> startUpload() async {
+    if (state.isUploading) return null;
     final file = state.selectedFile;
     if (file == null || !file.isValid) {
       state = state.copyWith(error: 'Please select a valid file to upload.');
@@ -147,17 +150,12 @@ class UploadNotifier extends StateNotifier<UploadState> {
     }
 
     state = state.copyWith(isUploading: true, progress: 0.1, error: null);
+    final attempt = ++_attempt;
 
     try {
-      // Simulate stepped progress
-      await Future.delayed(const Duration(milliseconds: 300));
-      state = state.copyWith(progress: 0.45);
-      await Future.delayed(const Duration(milliseconds: 400));
-      state = state.copyWith(progress: 0.85);
-      await Future.delayed(const Duration(milliseconds: 300));
-
       final repo = _ref.read(documentsRepositoryProvider);
       final newDoc = await repo.uploadDocument(file);
+      if (!mounted || attempt != _attempt) return null;
 
       state = state.copyWith(
         isUploading: false,
@@ -169,12 +167,16 @@ class UploadNotifier extends StateNotifier<UploadState> {
       _ref.read(documentsNotifierProvider.notifier).refresh();
       return newDoc;
     } catch (e) {
+      if (!mounted || attempt != _attempt) return null;
       state = state.copyWith(isUploading: false, error: 'Upload failed: $e');
       return null;
     }
   }
 
   void cancelUpload() {
+    _attempt++;
+    final repository = _ref.read(documentsRepositoryProvider);
+    if (repository is ApiDocumentsRepository) repository.cancelUpload();
     state = state.copyWith(
       isUploading: false,
       progress: 0.0,

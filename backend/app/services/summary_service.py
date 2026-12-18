@@ -4,6 +4,8 @@ import logging
 from typing import Any, Dict, List, Optional
 import uuid
 from app.core.supabase_client import get_supabase_admin_client, is_supabase_configured
+from app.core.config import settings
+from fastapi import HTTPException
 from app.schemas.summary import DefinitionItem, FormulaItem, SummaryResponse, SummarySchema
 
 logger = logging.getLogger(__name__)
@@ -14,7 +16,7 @@ _mock_documents: Dict[str, Dict[str, Any]] = {}
 
 
 class SummaryStorageService:
-    """Handles persistence of documents and summaries in Supabase with resilient in-memory fallback."""
+    """Durable Supabase storage; isolated in-memory storage is reserved for tests."""
 
     @classmethod
     def get_user_summary_length_preference(cls, user_id: str) -> str:
@@ -44,9 +46,12 @@ class SummaryStorageService:
         summary_data: SummarySchema,
         file_path: Optional[str] = None,
         source_url: Optional[str] = None,
+        existing_document_id: Optional[str] = None,
+        document_kind: Optional[str] = None,
+        summary_type: str = "detailedSummary",
     ) -> SummaryResponse:
         """Saves extracted document and generated summary into database/storage."""
-        doc_id = str(uuid.uuid4())
+        doc_id = existing_document_id or str(uuid.uuid4())
         summary_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
         word_count = len(extracted_text.split())
@@ -62,10 +67,10 @@ class SummaryStorageService:
             "source_type": source_type,
             "file_path": file_path,
             "source_url": source_url,
+            "extracted_text": extracted_text,
             "word_count": word_count,
             "created_at": now.isoformat(),
         }
-        _mock_documents[doc_id] = doc_record
 
         summary_record = {
             "id": summary_id,
@@ -75,6 +80,7 @@ class SummaryStorageService:
             "source_type": source_type,
             "length_mode": length_mode,
             "difficulty": difficulty,
+            "summary_type": summary_type,
             "overview": summary_data.overview,
             "key_points": summary_data.key_points,
             "definitions": definitions_dicts,
@@ -87,7 +93,6 @@ class SummaryStorageService:
             "is_saved": False,
             "created_at": now,
         }
-        _mock_summaries[summary_id] = summary_record
 
         # 2. Remote Supabase persistence
         if is_supabase_configured():
@@ -95,18 +100,22 @@ class SummaryStorageService:
                 admin_client = get_supabase_admin_client()
                 # Insert document
                 try:
-                    admin_client.table("documents").insert({
+                    if not existing_document_id:
+                        admin_client.table("documents").insert({
                         "id": doc_id,
                         "user_id": user_id,
                         "title": title,
-                        "type": source_type,
+                        "type": document_kind or source_type,
+                        "source_type": source_type,
+                        "word_count": word_count,
                         "size_bytes": len(extracted_text.encode("utf-8")),
                         "status": "ready",
-                        "extracted_text": extracted_text[:100000],  # cap to avoid oversized payloads
+                        "extracted_text": extracted_text,
                         "created_at": now.isoformat(),
-                    }).execute()
+                        }).execute()
                 except Exception as doc_err:
-                    logger.debug(f"Document Supabase insert error: {doc_err}")
+                    logger.warning("Document persistence failed (%s)", type(doc_err).__name__)
+                    raise
 
                 # Insert summary
                 full_summary_payload = {
@@ -117,6 +126,7 @@ class SummaryStorageService:
                     "source_type": source_type,
                     "length_mode": length_mode,
                     "difficulty": difficulty,
+                    "summary_type": summary_type,
                     "overview": summary_data.overview,
                     "key_points": summary_data.key_points,
                     "definitions": definitions_dicts,
@@ -129,34 +139,28 @@ class SummaryStorageService:
                     "is_saved": False,
                     "created_at": now.isoformat(),
                 }
-                summary_persisted = False
                 try:
                     admin_client.table("summaries").insert(full_summary_payload).execute()
-                    summary_persisted = True
-                except Exception as col_err:
-                    logger.debug(f"Full summary Supabase insert error (falling back to base columns): {col_err}")
-                    base_summary_payload = {
-                        "id": summary_id,
-                        "document_id": doc_id,
-                        "user_id": user_id,
-                        "title": summary_data.title or title,
-                        "source_type": source_type,
-                        "length_mode": length_mode,
-                        "overview": summary_data.overview,
-                        "key_points": summary_data.key_points,
-                        "definitions": definitions_dicts,
-                        "word_count": len(summary_data.overview.split()),
-                        "is_saved": False,
-                        "created_at": now.isoformat(),
-                    }
+                except Exception:
+                    # The document was created for this operation only. If the summary insert
+                    # reached the server but its response failed, keep the associated source.
                     try:
-                        admin_client.table("summaries").insert(base_summary_payload).execute()
-                        summary_persisted = True
-                    except Exception as sum_err:
-                        logger.debug(f"Summary Supabase insert error: {sum_err}")
-                summary_record["supabase_persisted"] = summary_persisted
+                        saved = admin_client.table("summaries").select("id").eq("id", summary_id).eq("user_id", user_id).execute()
+                        if not saved.data:
+                            if not existing_document_id:
+                                admin_client.table("documents").delete().eq("id", doc_id).eq("user_id", user_id).execute()
+                            raise HTTPException(503, "The summary could not be saved. Please retry.")
+                    except Exception:
+                        raise
             except Exception as exc:
-                logger.debug(f"Remote Supabase persistence error: {exc}")
+                logger.warning("Summary storage unavailable (%s)", type(exc).__name__)
+                raise HTTPException(503, "The summary could not be saved. Please retry.") from None
+        elif settings.canonical_env == "test":
+            if not existing_document_id:
+                _mock_documents[doc_id] = doc_record
+            _mock_summaries[summary_id] = summary_record
+        else:
+            raise HTTPException(503, "Summary storage is unavailable. Please retry.")
 
         return SummaryResponse(
             id=summary_id,
@@ -165,6 +169,7 @@ class SummaryStorageService:
             source_type=source_type,
             length_mode=length_mode,
             difficulty=difficulty,
+            summary_type=summary_type,
             overview=summary_data.overview,
             key_points=summary_data.key_points,
             definitions=summary_data.definitions,
@@ -226,6 +231,7 @@ class SummaryStorageService:
                                 source_type=row.get("source_type") or "document",
                                 length_mode=row.get("length_mode") or "medium",
                                 difficulty=diff,
+                                summary_type=row.get("summary_type") or "detailedSummary",
                                 overview=row.get("overview") or "",
                                 key_points=row.get("key_points") or [],
                                 definitions=defs,
@@ -239,13 +245,18 @@ class SummaryStorageService:
                                 is_saved=bool(row.get("is_saved", False)),
                             )
                         )
-                    return results
             except Exception as e:
-                logger.debug(f"Error reading summaries from Supabase for {user_id}: {e}")
+                logger.warning("Summary retrieval failed (%s)", type(e).__name__)
+                raise HTTPException(503, "Your summaries could not be loaded. Please retry.") from None
+            return results
 
-        # Fallback to in-memory store
+        if settings.canonical_env != "test":
+            raise HTTPException(503, "Summary storage is unavailable. Please retry.")
+
+        # Include successful generations that could not be persisted remotely.
+        remote_ids = {summary.id for summary in results}
         for item in _mock_summaries.values():
-            if item.get("user_id") == user_id:
+            if item.get("user_id") == user_id and item["id"] not in remote_ids:
                 defs = [
                     DefinitionItem.model_validate(d) if isinstance(d, dict) else DefinitionItem(term=str(d), definition="")
                     for d in (item.get("definitions") or [])
@@ -262,6 +273,7 @@ class SummaryStorageService:
                         source_type=item.get("source_type") or "document",
                         length_mode=item.get("length_mode") or "medium",
                         difficulty=item.get("difficulty") or "intermediate",
+                        summary_type=item.get("summary_type") or "detailedSummary",
                         overview=item.get("overview") or "",
                         key_points=item.get("key_points") or [],
                         definitions=defs,
@@ -286,6 +298,45 @@ class SummaryStorageService:
         for s in summaries:
             if s.id == summary_id or s.document_id == summary_id:
                 return s
+        return None
+
+    @staticmethod
+    def get_document_metadata(user_id: str, document_id: str) -> Optional[dict]:
+        if settings.canonical_env == "test" and not is_supabase_configured():
+            row = _mock_documents.get(document_id)
+            return row if row and row.get("user_id") == user_id else None
+        try:
+            if not is_supabase_configured():
+                raise RuntimeError("Storage is unavailable")
+            result = (get_supabase_admin_client().table("documents").select("id,title,type")
+                      .eq("id", document_id).eq("user_id", user_id).execute())
+            return result.data[0] if result.data else None
+        except Exception:
+            raise HTTPException(503, "The original document could not be loaded. Please retry.") from None
+
+    @staticmethod
+    def get_document_text(user_id: str, document_id: str, *, require_complete: bool = False) -> Optional[str]:
+        cached = _mock_documents.get(document_id)
+        if settings.canonical_env == "test" and cached and cached.get("user_id") == user_id:
+            return cached.get("extracted_text")
+        if is_supabase_configured():
+            try:
+                response = (
+                    get_supabase_admin_client().table("documents")
+                    .select("extracted_text,size_bytes")
+                    .eq("id", document_id)
+                    .eq("user_id", user_id)
+                    .execute()
+                )
+                if response.data:
+                    row = response.data[0]
+                    text = row.get("extracted_text")
+                    if require_complete and text and row.get("size_bytes", 0) > len(text.encode("utf-8")):
+                        return None
+                    return text
+            except Exception:
+                logger.warning("Unable to read original summary material from Supabase")
+                raise HTTPException(503, "The original document could not be loaded. Please retry.") from None
         return None
 
     @classmethod
@@ -321,11 +372,12 @@ class SummaryStorageService:
                         {"is_saved": new_saved_state}
                     ).eq("id", resolved_id).eq("user_id", user_id).execute()
             except Exception as e:
-                cached = _mock_summaries.get(summary_id)
-                if cached is None or cached.get("supabase_persisted", False):
-                    logger.error(f"Error toggling saved state in Supabase: {e}")
-                    raise
-                logger.debug(f"Supabase toggle_saved fallback to in-memory cache: {e}")
+                logger.warning("Summary saved status update failed (%s)", type(e).__name__)
+                raise HTTPException(503, "The saved status could not be updated. Please retry.") from None
+            return cls.get_summary_by_id(user_id, resolved_id) if resolved_id else None
+
+        if settings.canonical_env != "test":
+            raise HTTPException(503, "Summary storage is unavailable. Please retry.")
 
         # 2. Update in-memory cache so fallback & remote stay synchronized
         for key, item in _mock_summaries.items():
@@ -346,20 +398,21 @@ class SummaryStorageService:
     @classmethod
     def delete_summary(cls, user_id: str, summary_id: str) -> bool:
         """Deletes a summary by ID."""
-        deleted = False
-        if summary_id in _mock_summaries:
-            del _mock_summaries[summary_id]
-            deleted = True
-
         if is_supabase_configured():
             try:
                 admin_client = get_supabase_admin_client()
-                admin_client.table("summaries").delete().eq("id", summary_id).execute()
-                deleted = True
+                result = admin_client.table("summaries").delete().eq("id", summary_id).eq("user_id", user_id).execute()
+                return bool(result.data)
             except Exception as e:
-                logger.debug(f"Error deleting summary from Supabase: {e}")
-
-        return deleted
+                logger.warning("Summary deletion failed (%s)", type(e).__name__)
+                raise HTTPException(503, "The summary could not be deleted. Please retry.") from None
+        if settings.canonical_env != "test":
+            raise HTTPException(503, "Summary storage is unavailable. Please retry.")
+        cached = _mock_summaries.get(summary_id)
+        if cached and cached.get("user_id") == user_id:
+            del _mock_summaries[summary_id]
+            return True
+        return False
 
 
 summary_storage_service = SummaryStorageService()

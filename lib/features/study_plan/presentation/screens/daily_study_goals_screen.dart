@@ -24,16 +24,16 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
     final tasksState = ref.watch(tasksNotifierProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.of(context).background,
       appBar: AppTransparentAppBar(
         title: "Today's Study Goals",
         fallbackRouteName: RouteNames.study,
         actions: [
           IconButton(
             tooltip: 'Add Goal',
-            icon: const Icon(
+            icon: Icon(
               Icons.add_circle_outline_rounded,
-              color: AppColors.primary,
+              color: AppColors.of(context).primaryAccent,
             ),
             onPressed: () => _showAddGoalDialog(context),
           ),
@@ -86,10 +86,12 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
                                     const SizedBox(width: 8),
                                     Text(
                                       'Daily Study Target',
-                                      style: AppTypography.titleMedium.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                      style: AppTypography.of(context)
+                                          .titleMedium!
+                                          .copyWith(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                     ),
                                   ],
                                 ),
@@ -99,15 +101,18 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
                                     vertical: 4,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.2),
+                                    color: AppColors.of(
+                                      context,
+                                    ).surface.withValues(alpha: 0.2),
                                     borderRadius: AppSpacing.roundedFull,
                                   ),
                                   child: Text(
                                     '$completedCount / $totalCount Done',
-                                    style: AppTypography.labelSmall.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                                    style: AppTypography.of(context).labelSmall!
+                                        .copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                   ),
                                 ),
                               ],
@@ -118,9 +123,9 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
                               child: LinearProgressIndicator(
                                 value: progress,
                                 minHeight: 8,
-                                backgroundColor: Colors.white.withValues(
-                                  alpha: 0.25,
-                                ),
+                                backgroundColor: AppColors.of(
+                                  context,
+                                ).surface.withValues(alpha: 0.25),
                                 valueColor: const AlwaysStoppedAnimation<Color>(
                                   Colors.white,
                                 ),
@@ -131,9 +136,10 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
                               progress >= 1.0
                                   ? '🎉 Fantastic work! You crushed all of today\'s learning goals!'
                                   : 'Complete today\'s chapter reading and spaced recall sessions.',
-                              style: AppTypography.bodySmall.copyWith(
-                                color: Colors.white.withValues(alpha: 0.9),
-                              ),
+                              style: AppTypography.of(context).bodySmall!
+                                  .copyWith(
+                                    color: Colors.white.withValues(alpha: 0.9),
+                                  ),
                             ),
                           ],
                         ),
@@ -182,18 +188,17 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
                                 Icon(
                                   Icons.done_all_rounded,
                                   size: 48,
-                                  color: AppColors.textTertiary.withValues(
-                                    alpha: 0.5,
-                                  ),
+                                  color: AppColors.of(
+                                    context,
+                                  ).textTertiary.withValues(alpha: 0.5),
                                 ),
                                 const SizedBox(height: AppSpacing.md),
                                 Text(
                                   _selectedFilter == 'completed'
                                       ? 'No completed goals yet'
                                       : 'No pending goals for today',
-                                  style: AppTypography.titleMedium.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                  style: AppTypography.of(context).titleMedium!
+                                      .copyWith(fontWeight: FontWeight.w700),
                                 ),
                               ],
                             ),
@@ -260,7 +265,7 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
           return AlertDialog(
             title: Text(
               'New Daily Study Goal',
-              style: AppTypography.titleMedium,
+              style: AppTypography.of(context).titleMedium!,
             ),
             content: SingleChildScrollView(
               child: Column(
@@ -287,9 +292,9 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     'Category',
-                    style: AppTypography.bodySmall.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).bodySmall!.copyWith(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
@@ -304,9 +309,9 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     'Priority',
-                    style: AppTypography.bodySmall.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).bodySmall!.copyWith(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 6),
                   Row(
@@ -381,16 +386,20 @@ class _FilterChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary : AppColors.surface,
+          color: isSelected ? AppColors.primary : AppColors.of(context).surface,
           borderRadius: AppSpacing.roundedFull,
           border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.border,
+            color: isSelected
+                ? AppColors.primary
+                : AppColors.of(context).border,
           ),
         ),
         child: Text(
           label,
-          style: AppTypography.labelSmall.copyWith(
-            color: isSelected ? Colors.white : AppColors.textPrimary,
+          style: AppTypography.of(context).labelSmall!.copyWith(
+            color: isSelected
+                ? Colors.white
+                : AppColors.of(context).textPrimary,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
@@ -414,12 +423,12 @@ class _GoalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedMd,
         border: Border.all(
           color: goal.isCompleted
-              ? AppColors.success.withValues(alpha: 0.3)
-              : AppColors.border,
+              ? AppColors.of(context).success.withValues(alpha: 0.3)
+              : AppColors.of(context).border,
         ),
         boxShadow: AppSpacing.subtleShadow,
       ),
@@ -431,7 +440,7 @@ class _GoalCard extends StatelessWidget {
         children: [
           Checkbox(
             value: goal.isCompleted,
-            activeColor: AppColors.success,
+            activeColor: AppColors.of(context).success,
             onChanged: (_) => onToggle(),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(4),
@@ -444,14 +453,14 @@ class _GoalCard extends StatelessWidget {
               children: [
                 Text(
                   goal.title,
-                  style: AppTypography.titleSmall.copyWith(
+                  style: AppTypography.of(context).titleSmall!.copyWith(
                     fontWeight: FontWeight.w600,
                     decoration: goal.isCompleted
                         ? TextDecoration.lineThrough
                         : null,
                     color: goal.isCompleted
-                        ? AppColors.textTertiary
-                        : AppColors.textPrimary,
+                        ? AppColors.of(context).textTertiary
+                        : AppColors.of(context).textPrimary,
                   ),
                 ),
                 if (goal.description != null &&
@@ -459,8 +468,8 @@ class _GoalCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     goal.description!,
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).bodySmall!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                       fontSize: 12,
                     ),
                   ),
@@ -474,13 +483,13 @@ class _GoalCard extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.surfaceSubtle,
+                        color: AppColors.of(context).surfaceSubtle,
                         borderRadius: AppSpacing.roundedSm,
                       ),
                       child: Text(
                         goal.category,
-                        style: AppTypography.labelSmall.copyWith(
-                          color: AppColors.textSecondary,
+                        style: AppTypography.of(context).labelSmall!.copyWith(
+                          color: AppColors.of(context).textSecondary,
                           fontSize: 10,
                         ),
                       ),
@@ -497,7 +506,7 @@ class _GoalCard extends StatelessWidget {
                       ),
                       child: Text(
                         goal.priority.label,
-                        style: AppTypography.labelSmall.copyWith(
+                        style: AppTypography.of(context).labelSmall!.copyWith(
                           color: goal.priority.color,
                           fontWeight: FontWeight.w700,
                           fontSize: 10,
@@ -510,10 +519,10 @@ class _GoalCard extends StatelessWidget {
             ),
           ),
           IconButton(
-            icon: const Icon(
+            icon: Icon(
               Icons.delete_outline_rounded,
               size: 20,
-              color: AppColors.textTertiary,
+              color: AppColors.of(context).textTertiary,
             ),
             onPressed: onDelete,
           ),

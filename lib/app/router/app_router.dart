@@ -27,6 +27,7 @@ import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/study/presentation/screens/study_screen.dart';
 import '../../features/action_items/presentation/screens/action_items_screen.dart';
 import '../../features/summarizer/domain/models/summary_source.dart';
+import '../../features/study_plan/presentation/screens/study_session_screen.dart';
 import '../../features/summarizer/presentation/screens/generated_summary_screen.dart';
 import '../../features/summarizer/presentation/screens/summary_history_screen.dart';
 import '../../features/summarizer/presentation/screens/summary_workspace_screen.dart';
@@ -219,7 +220,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: RoutePaths.tasks,
                 name: RouteNames.tasks,
-                builder: (context, state) => const TasksScreen(),
+                builder: (context, state) => TasksScreen(initialTaskId: state.uri.queryParameters['taskId'], completeInitialTask: state.uri.queryParameters['completeTask'] == 'true'),
               ),
             ],
           ),
@@ -260,7 +261,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: RoutePaths.plagiarism,
         name: RouteNames.plagiarism,
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const PlagiarismScreen(),
+        builder: (context, state) => PlagiarismScreen(documentId: state.uri.queryParameters['documentId']),
       ),
       GoRoute(
         path: RoutePaths.settings,
@@ -456,9 +457,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: '/study-plans/:planId/sessions/:sessionId',
+        name: 'studySession',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => StudySessionScreen(
+          planId: state.pathParameters['planId']!,
+          sessionId: state.pathParameters['sessionId']!,
+        ),
+      ),
+      GoRoute(
         path: RoutePaths.studyPlanSetup,
         name: RouteNames.studyPlanSetup,
         parentNavigatorKey: rootNavigatorKey,
+        onExit: kIsWeb
+            ? (context, state) {
+                if (ref.read(authNotifierProvider).valueOrNull == null ||
+                    ref.read(isPasswordRecoveryProvider)) {
+                  return true;
+                }
+                return StudyPlanSetupScreen.onBrowserRouteExit(context, state);
+              }
+            : null,
         builder: (context, state) {
           final extraMap = state.extra is Map<String, dynamic>
               ? state.extra as Map<String, dynamic>
@@ -473,12 +492,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final sourceType = extraMap?['sourceType'] as String?;
 
           return StudyPlanSetupScreen(
+            key: StudyPlanSetupScreen.routeKey(state),
             documentId: id,
             initialStep: step,
             documentTitle: title,
             overview: overview,
             keyPoints: keyPoints,
             sourceType: sourceType,
+            summaryId: state.uri.queryParameters['summaryId'],
+            editPlanId: state.uri.queryParameters['planId'],
           );
         },
       ),
@@ -548,7 +570,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/study-center',
         name: 'studyCenter',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const StudyScreen(),
+        builder: (context, state) => StudyScreen(documentId: state.uri.queryParameters['documentId']),
       ),
     ],
   );

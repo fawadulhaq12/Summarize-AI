@@ -11,7 +11,6 @@ import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../../concepts/presentation/providers/concepts_provider.dart';
-import '../../../documents/domain/models/document_model.dart';
 import '../../../documents/presentation/providers/documents_provider.dart';
 import '../providers/quiz_provider.dart';
 
@@ -24,8 +23,8 @@ class McqGeneratorScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final docAsync = ref.watch(documentDetailsProvider(documentId));
     final conceptsAsync = ref.watch(conceptsForDocumentProvider(documentId));
-    final generatorState = ref.watch(quizGeneratorNotifierProvider);
-    final notifier = ref.read(quizGeneratorNotifierProvider.notifier);
+    final generatorState = ref.watch(quizGeneratorNotifierProvider(documentId));
+    final notifier = ref.read(quizGeneratorNotifierProvider(documentId).notifier);
 
     return AppScaffold(
       appBar: const AppTransparentAppBar(
@@ -37,16 +36,10 @@ class McqGeneratorScreen extends ConsumerWidget {
             const Center(child: AppLoading(message: 'Loading document...')),
         error: (err, _) => Center(child: Text('Error: $err')),
         data: (doc) {
-          final document =
-              doc ??
-              DocumentModel(
-                id: documentId,
-                title: 'Machine Learning Foundations.pdf',
-                type: DocumentType.pdf,
-                sizeBytes: 2450000,
-                createdAt: DateTime.now(),
-                pageCount: 12,
-              );
+          if (doc == null) {
+            return const Center(child: Text('Document not found. Choose a document from your Library.'));
+          }
+          final document = doc;
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(AppSpacing.lg),
@@ -81,18 +74,20 @@ class McqGeneratorScreen extends ConsumerWidget {
                               children: [
                                 Text(
                                   document.title,
-                                  style: AppTypography.titleSmall.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                  style: AppTypography.of(context).titleSmall!
+                                      .copyWith(fontWeight: FontWeight.w700),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   '${document.type.label} • ${document.formattedSize} • ${document.pageCount ?? 1} pages',
-                                  style: AppTypography.bodySmall.copyWith(
-                                    color: AppColors.textSecondary,
-                                  ),
+                                  style: AppTypography.of(context).bodySmall!
+                                      .copyWith(
+                                        color: AppColors.of(
+                                          context,
+                                        ).textSecondary,
+                                      ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -108,15 +103,15 @@ class McqGeneratorScreen extends ConsumerWidget {
                     // Number of Questions
                     Text(
                       'Number of Questions',
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
                       'Choose how many practice questions to generate for this session.',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.sm),
@@ -134,7 +129,7 @@ class McqGeneratorScreen extends ConsumerWidget {
                           labelStyle: TextStyle(
                             color: isSelected
                                 ? Colors.white
-                                : AppColors.textPrimary,
+                                : AppColors.of(context).textPrimary,
                             fontWeight: isSelected
                                 ? FontWeight.w700
                                 : FontWeight.w500,
@@ -148,15 +143,15 @@ class McqGeneratorScreen extends ConsumerWidget {
                     // Difficulty Level
                     Text(
                       'Difficulty Level',
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
                       'Target challenge level based on question complexity and depth.',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.sm),
@@ -173,7 +168,7 @@ class McqGeneratorScreen extends ConsumerWidget {
                           labelStyle: TextStyle(
                             color: isSelected
                                 ? Colors.white
-                                : AppColors.textPrimary,
+                                : AppColors.of(context).textPrimary,
                             fontWeight: isSelected
                                 ? FontWeight.w700
                                 : FontWeight.w500,
@@ -187,9 +182,9 @@ class McqGeneratorScreen extends ConsumerWidget {
                     // Question Types
                     Text(
                       'Question Type',
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     Container(
@@ -198,15 +193,15 @@ class McqGeneratorScreen extends ConsumerWidget {
                         vertical: AppSpacing.sm,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: AppColors.of(context).surface,
                         borderRadius: AppSpacing.roundedSm,
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: AppColors.of(context).border),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.check_circle_rounded,
-                            color: AppColors.primary,
+                            color: AppColors.of(context).primaryAccent,
                             size: 20,
                           ),
                           const SizedBox(width: AppSpacing.sm),
@@ -216,16 +211,19 @@ class McqGeneratorScreen extends ConsumerWidget {
                               children: [
                                 Text(
                                   'Single-Answer Multiple Choice (4 Options)',
-                                  style: AppTypography.titleSmall.copyWith(
-                                    fontSize: 14,
-                                  ),
+                                  style: AppTypography.of(
+                                    context,
+                                  ).titleSmall!.copyWith(fontSize: 14),
                                 ),
                                 Text(
                                   'Standard competitive exam format with one verified correct answer.',
-                                  style: AppTypography.bodySmall.copyWith(
-                                    color: AppColors.textTertiary,
-                                    fontSize: 12,
-                                  ),
+                                  style: AppTypography.of(context).bodySmall!
+                                      .copyWith(
+                                        color: AppColors.of(
+                                          context,
+                                        ).textTertiary,
+                                        fontSize: 12,
+                                      ),
                                 ),
                               ],
                             ),
@@ -243,9 +241,9 @@ class McqGeneratorScreen extends ConsumerWidget {
                         Expanded(
                           child: Text(
                             'Concept Focus',
-                            style: AppTypography.titleSmall.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: AppTypography.of(
+                              context,
+                            ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                           ),
                         ),
                         TextButton(
@@ -262,8 +260,8 @@ class McqGeneratorScreen extends ConsumerWidget {
                     const SizedBox(height: AppSpacing.xs),
                     Text(
                       'Optionally select specific key concepts extracted from this document.',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.sm),
@@ -281,18 +279,18 @@ class McqGeneratorScreen extends ConsumerWidget {
                           runSpacing: AppSpacing.sm,
                           children: concepts.map((concept) {
                             final isSelected = generatorState.selectedConcepts
-                                .contains(concept.title);
+                                .contains(concept.id);
                             return FilterChip(
                               label: Text(concept.title),
                               selected: isSelected,
                               onSelected: (_) =>
-                                  notifier.toggleConcept(concept.title),
-                              selectedColor: AppColors.primaryLight,
+                                  notifier.toggleConcept(concept.id),
+                              selectedColor: AppColors.of(context).primaryLight,
                               checkmarkColor: AppColors.primaryDark,
                               labelStyle: TextStyle(
                                 color: isSelected
-                                    ? AppColors.primaryDark
-                                    : AppColors.textPrimary,
+                                    ? AppColors.of(context).primaryDarkAccent
+                                    : AppColors.of(context).textPrimary,
                                 fontWeight: isSelected
                                     ? FontWeight.w700
                                     : FontWeight.w500,
@@ -310,16 +308,20 @@ class McqGeneratorScreen extends ConsumerWidget {
                       Container(
                         padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.1),
+                          color: AppColors.of(
+                            context,
+                          ).error.withValues(alpha: 0.1),
                           borderRadius: AppSpacing.roundedSm,
                           border: Border.all(
-                            color: AppColors.error.withValues(alpha: 0.3),
+                            color: AppColors.of(
+                              context,
+                            ).error.withValues(alpha: 0.3),
                           ),
                         ),
                         child: Text(
                           generatorState.errorMessage!,
-                          style: const TextStyle(
-                            color: AppColors.error,
+                          style: TextStyle(
+                            color: AppColors.of(context).error,
                             fontWeight: FontWeight.w600,
                           ),
                         ),

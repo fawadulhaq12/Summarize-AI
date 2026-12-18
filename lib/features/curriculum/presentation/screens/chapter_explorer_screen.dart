@@ -21,16 +21,16 @@ class ChapterExplorerScreen extends ConsumerWidget {
     final docAsync = ref.watch(documentDetailsProvider(documentId));
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.of(context).background,
       appBar: AppTransparentAppBar(
         title: 'Chapter Explorer',
         fallbackRouteName: RouteNames.subjects,
         actions: [
           IconButton(
             tooltip: 'Book Details',
-            icon: const Icon(
+            icon: Icon(
               Icons.info_outline_rounded,
-              color: AppColors.textPrimary,
+              color: AppColors.of(context).textPrimary,
             ),
             onPressed: () {
               context.pushNamed(
@@ -47,7 +47,7 @@ class ChapterExplorerScreen extends ConsumerWidget {
           // Book Header banner
           Container(
             width: double.infinity,
-            color: AppColors.surface,
+            color: AppColors.of(context).surface,
             padding: const EdgeInsets.all(AppSpacing.md),
             child: docAsync.when(
               loading: () => const LinearProgressIndicator(),
@@ -60,12 +60,12 @@ class ChapterExplorerScreen extends ConsumerWidget {
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: AppColors.primaryLight,
+                          color: AppColors.of(context).primaryLight,
                           borderRadius: AppSpacing.roundedSm,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.menu_book_rounded,
-                          color: AppColors.primary,
+                          color: AppColors.of(context).primaryAccent,
                           size: 24,
                         ),
                       ),
@@ -76,18 +76,18 @@ class ChapterExplorerScreen extends ConsumerWidget {
                           children: [
                             Text(
                               doc?.title ?? 'Textbook Chapters',
-                              style: AppTypography.titleMedium.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+                              style: AppTypography.of(context).titleMedium!
+                                  .copyWith(fontWeight: FontWeight.w700),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 2),
                             Text(
                               '${doc?.pageCount ?? 0} Pages • ${doc?.formattedSize ?? "Uploaded"}',
-                              style: AppTypography.bodySmall.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
+                              style: AppTypography.of(context).bodySmall!
+                                  .copyWith(
+                                    color: AppColors.of(context).textSecondary,
+                                  ),
                             ),
                           ],
                         ),
@@ -102,26 +102,27 @@ class ChapterExplorerScreen extends ConsumerWidget {
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.info.withValues(alpha: 0.08),
+                      color: AppColors.of(context).info.withValues(alpha: 0.08),
                       borderRadius: AppSpacing.roundedSm,
                       border: Border.all(
-                        color: AppColors.info.withValues(alpha: 0.2),
+                        color: AppColors.of(
+                          context,
+                        ).info.withValues(alpha: 0.2),
                       ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.auto_awesome_rounded,
                           size: 16,
-                          color: AppColors.info,
+                          color: AppColors.of(context).info,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'AI-generated chapter boundaries are proposed learning divisions from your document.',
-                            style: AppTypography.labelSmall.copyWith(
-                              color: AppColors.info,
-                            ),
+                            style: AppTypography.of(context).labelSmall!
+                                .copyWith(color: AppColors.of(context).info),
                           ),
                         ),
                       ],
@@ -131,7 +132,7 @@ class ChapterExplorerScreen extends ConsumerWidget {
               ),
             ),
           ),
-          const Divider(height: 1, color: AppColors.border),
+          Divider(height: 1, color: AppColors.of(context).border),
 
           // Chapter List
           Expanded(
@@ -140,9 +141,9 @@ class ChapterExplorerScreen extends ConsumerWidget {
               error: (err, _) => Center(
                 child: Text(
                   'Error loading chapters: $err',
-                  style: AppTypography.bodyMedium.copyWith(
-                    color: AppColors.error,
-                  ),
+                  style: AppTypography.of(
+                    context,
+                  ).bodyMedium!.copyWith(color: AppColors.of(context).error),
                 ),
               ),
               data: (chapters) {
@@ -156,24 +157,24 @@ class ChapterExplorerScreen extends ConsumerWidget {
                           Icon(
                             Icons.format_list_bulleted_rounded,
                             size: 48,
-                            color: AppColors.textTertiary.withValues(
-                              alpha: 0.5,
-                            ),
+                            color: AppColors.of(
+                              context,
+                            ).textTertiary.withValues(alpha: 0.5),
                           ),
                           const SizedBox(height: AppSpacing.md),
                           Text(
                             'No Chapters Detected',
-                            style: AppTypography.titleMedium.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: AppTypography.of(context).titleMedium!
+                                .copyWith(fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 6),
                           Text(
                             'The AI is analyzing this book to partition it into structured study chapters.',
                             textAlign: TextAlign.center,
-                            style: AppTypography.bodySmall.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
+                            style: AppTypography.of(context).bodySmall!
+                                .copyWith(
+                                  color: AppColors.of(context).textSecondary,
+                                ),
                           ),
                         ],
                       ),
@@ -218,9 +219,9 @@ class _ChapterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedLg,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
         boxShadow: AppSpacing.subtleShadow,
       ),
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -234,14 +235,14 @@ class _ChapterCard extends StatelessWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
+                  color: AppColors.of(context).primaryLight,
                   borderRadius: AppSpacing.roundedSm,
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   '${chapter.chapterNumber}',
-                  style: AppTypography.titleMedium.copyWith(
-                    color: AppColors.primary,
+                  style: AppTypography.of(context).titleMedium!.copyWith(
+                    color: AppColors.of(context).primaryAccent,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -253,38 +254,39 @@ class _ChapterCard extends StatelessWidget {
                   children: [
                     Text(
                       chapter.title,
-                      style: AppTypography.titleSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 4),
                     Row(
                       children: [
                         if (chapter.pageRange != null) ...[
-                          const Icon(
+                          Icon(
                             Icons.bookmark_outline_rounded,
                             size: 14,
-                            color: AppColors.textTertiary,
+                            color: AppColors.of(context).textTertiary,
                           ),
                           const SizedBox(width: 4),
                           Text(
                             chapter.pageRange!,
-                            style: AppTypography.labelSmall.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
+                            style: AppTypography.of(context).labelSmall!
+                                .copyWith(
+                                  color: AppColors.of(context).textSecondary,
+                                ),
                           ),
                           const SizedBox(width: 10),
                         ],
-                        const Icon(
+                        Icon(
                           Icons.topic_outlined,
                           size: 14,
-                          color: AppColors.textTertiary,
+                          color: AppColors.of(context).textTertiary,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           '${chapter.topicCount} Topics',
-                          style: AppTypography.labelSmall.copyWith(
-                            color: AppColors.textSecondary,
+                          style: AppTypography.of(context).labelSmall!.copyWith(
+                            color: AppColors.of(context).textSecondary,
                           ),
                         ),
                       ],
@@ -302,14 +304,14 @@ class _ChapterCard extends StatelessWidget {
             children: [
               Text(
                 'Chapter Mastery',
-                style: AppTypography.labelSmall.copyWith(
-                  color: AppColors.textSecondary,
+                style: AppTypography.of(context).labelSmall!.copyWith(
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
               Text(
                 '${chapter.progressPercentage}%',
-                style: AppTypography.labelSmall.copyWith(
-                  color: AppColors.primary,
+                style: AppTypography.of(context).labelSmall!.copyWith(
+                  color: AppColors.of(context).primaryAccent,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -320,7 +322,7 @@ class _ChapterCard extends StatelessWidget {
             borderRadius: AppSpacing.roundedFull,
             child: LinearProgressIndicator(
               value: chapter.progressPercentage / 100.0,
-              backgroundColor: AppColors.surfaceSubtle,
+              backgroundColor: AppColors.of(context).surfaceSubtle,
               valueColor: const AlwaysStoppedAnimation<Color>(
                 AppColors.primary,
               ),
@@ -343,9 +345,9 @@ class _ChapterCard extends StatelessWidget {
                   horizontal: 16,
                   vertical: 10,
                 ),
-                textStyle: AppTypography.labelMedium.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+                textStyle: AppTypography.of(
+                  context,
+                ).labelMedium!.copyWith(fontWeight: FontWeight.w600),
               ),
             ),
           ),

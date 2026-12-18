@@ -2,17 +2,37 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
+import 'package:summarizeai/app/theme/app_colors.dart';
 import 'package:summarizeai/features/documents/data/repositories/mock_documents_repository.dart';
 import 'package:summarizeai/features/documents/presentation/providers/documents_provider.dart';
 import 'package:summarizeai/features/study_plan/data/repositories/mock_study_plan_repository.dart';
+import 'package:summarizeai/features/study_plan/domain/models/study_plan_model.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_plan_provider.dart';
+import 'package:summarizeai/features/study_plan/presentation/providers/study_schedule_clock.dart';
 import 'package:summarizeai/features/study_plan/presentation/screens/study_plan_setup_screen.dart';
+
+class DraftStudyPlanRepository extends MockStudyPlanRepository {
+  @override
+  Future<StudyPlanModel?> getStudyPlanForDocument(String documentId) async =>
+      StudyPlanModel(
+        id: 'draft',
+        documentId: documentId,
+        documentTitle: 'Machine Learning Foundations.pdf',
+        wordCount: 740,
+        contentType: LearningMode.quiz,
+        maxNotifications: 3,
+      );
+}
 
 Widget wrapWithProviders(Widget child) {
   return ProviderScope(
     overrides: [
       documentsRepositoryProvider.overrideWithValue(MockDocumentsRepository()),
-      studyPlanRepositoryProvider.overrideWithValue(MockStudyPlanRepository()),
+      studyPlanRepositoryProvider.overrideWithValue(DraftStudyPlanRepository()),
+      studyRecommendationProvider.overrideWith((ref, key) async {
+        throw StateError('Recommendation is unavailable in this fixture.');
+      }),
+      studyClockProvider.overrideWithValue(() => DateTime(2032, 7, 2, 6)),
     ],
     child: MaterialApp(theme: AppTheme.lightTheme, home: child),
   );
@@ -20,6 +40,81 @@ Widget wrapWithProviders(Widget child) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('a new draft requires a content type before continuing', (tester) async {
+    await tester.pumpWidget(wrapWithProviders(const StudyPlanSetupScreen(initialStep: 1)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Step 2 of 7'), findsOneWidget);
+    await tester.tap(find.text('Quiz'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Step 3 of 7'), findsOneWidget);
+  });
+
+  testWidgets('switches single format, retains it on Back and resets incompatible settings', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(wrapWithProviders(const StudyPlanSetupScreen(documentId: 'doc-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(StudyPlanSetupScreen)));
+    final provider = studyPlanSetupNotifierProvider('doc-1');
+    final notifier = container.read(provider.notifier);
+    notifier.setQuizDifficulty('Hard');
+    notifier.setMaxNotifications(2);
+
+    void expectOnlySelected(LearningMode selected) {
+      expect(container.read(provider).contentType, selected);
+      for (final mode in LearningMode.values) {
+        final card = tester.widget<Semantics>(
+          find.byKey(ValueKey('study-format-${mode.name}')),
+        );
+        final decoration = (card.child! as Container).decoration! as BoxDecoration;
+        final border = decoration.border! as Border;
+        final expected = mode == selected;
+        expect(card.properties.selected, expected, reason: mode.label);
+        expect(decoration.color, expected ? AppColors.primaryLight : AppColors.surface);
+        expect(border.top.color, expected ? AppColors.primary : AppColors.border);
+        expect(border.top.width, expected ? 2 : 1);
+      }
+    }
+
+    for (final mode in LearningMode.values) {
+      await tester.tap(find.text(mode.label));
+      await tester.pumpAndSettle();
+      expectOnlySelected(mode);
+    }
+    await tester.tap(find.text('Key Points'));
+    await tester.pumpAndSettle();
+    expectOnlySelected(LearningMode.keyPoints);
+    expect(container.read(provider).quizDifficulty, 'Medium');
+    expect(container.read(provider).maxNotifications, 2);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expectOnlySelected(LearningMode.keyPoints);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('1 Week'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Key Point Settings'), findsOneWidget);
+    expect(find.text('Quiz Settings'), findsNothing);
+    expect(find.text('Flashcard Settings'), findsNothing);
+    expect(find.text('Summary Settings'), findsNothing);
+  });
 
   group('Study Plan Setup - Step 3 Study Period Tests', () {
     testWidgets('Step 3 renders title, workload context, recommendation card, presets and range summary', (tester) async {
@@ -47,12 +142,12 @@ void main() {
       );
 
       // Workload context
-      expect(find.textContaining('pages'), findsWidgets);
+      expect(find.textContaining('740 extracted words'), findsOneWidget);
 
       // Recommendation Card
-      expect(find.text('Recommended Study Period'), findsOneWidget);
-      // Since recommendation is applied by default, button shows 'Applied'
-      expect(find.text('Applied'), findsOneWidget);
+      expect(find.text('Recommended Study Plan'), findsOneWidget);
+      expect(find.text('Use Recommended'), findsOneWidget);
+      expect(find.text('Applied'), findsNothing);
 
       // Quick Duration Presets
       expect(find.textContaining('1 Day'), findsOneWidget);
@@ -61,7 +156,8 @@ void main() {
       expect(find.textContaining('1 Month'), findsOneWidget);
       expect(find.text('Custom'), findsOneWidget);
 
-      // Range summary below calendar
+      await tester.tap(find.textContaining('1 Week'));
+      await tester.pumpAndSettle();
       expect(find.text('Study period'), findsOneWidget);
 
       // Can proceed to Step 4
@@ -104,7 +200,7 @@ void main() {
       expect(find.text('1 day'), findsOneWidget);
     });
 
-    testWidgets('Full flow to Step 5 shows Maximum notifications per day and Step 7 shows Study Period', (tester) async {
+    testWidgets('Full flow shows the maximum notifications and study dates on review', (tester) async {
       await tester.pumpWidget(
         wrapWithProviders(const StudyPlanSetupScreen(documentId: 'doc-1')),
       );
@@ -116,6 +212,8 @@ void main() {
       // Step 2 -> 3
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('1 Week'));
+      await tester.pumpAndSettle();
       // Step 3 -> 4
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
@@ -126,7 +224,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Step 5 of 7'), findsOneWidget);
       expect(find.text('Maximum notifications per day'), findsOneWidget);
-      expect(find.textContaining('notifications/day ×'), findsOneWidget);
+      expect(find.textContaining('future sessions'), findsOneWidget);
 
       // Step 5 -> 6
       await tester.tap(find.text('Continue'));
@@ -138,7 +236,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Step 7 of 7'), findsOneWidget);
       expect(find.text('Schedule Preview'), findsOneWidget);
-      expect(find.text('Study Period'), findsOneWidget);
+      expect(find.text('Study Dates'), findsOneWidget);
       expect(find.text('Duration'), findsOneWidget);
     });
 

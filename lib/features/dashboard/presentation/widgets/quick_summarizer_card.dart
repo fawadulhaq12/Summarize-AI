@@ -97,10 +97,7 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
     setState(() => _isProcessing = false);
 
     // Navigate to unified Text Summarizer
-    context.pushNamed(
-      RouteNames.summarize,
-      extra: source,
-    );
+    context.pushNamed(RouteNames.summarize, extra: source);
   }
 
   void _handleUploadDocument() {
@@ -122,12 +119,14 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedLg,
         border: Border.all(
           color: _validationError != null
-              ? AppColors.error
-              : (_focusNode.hasFocus ? AppColors.primary : AppColors.border),
+              ? AppColors.of(context).error
+              : (_focusNode.hasFocus
+                    ? AppColors.primary
+                    : AppColors.of(context).border),
           width: _focusNode.hasFocus ? 1.5 : 1,
         ),
         boxShadow: [
@@ -172,10 +171,11 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
                         Flexible(
                           child: Text(
                             'Quick Summarizer',
-                            style: AppTypography.titleMedium.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
+                            style: AppTypography.of(context).titleMedium!
+                                .copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.of(context).textPrimary,
+                                ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -187,15 +187,15 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.primaryLight,
+                            color: AppColors.of(context).primaryLight,
                             borderRadius: AppSpacing.roundedFull,
                           ),
-                          child: const Text(
+                          child: Text(
                             'Instant',
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
+                              color: AppColors.of(context).primaryAccent,
                             ),
                           ),
                         ),
@@ -203,8 +203,8 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
                     ),
                     Text(
                       'Paste notes, an article, or meeting notes to get an instant summary',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                         fontSize: 12,
                       ),
                       maxLines: 1,
@@ -216,9 +216,9 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
               if (isNotEmpty)
                 IconButton(
                   onPressed: _clearInput,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.clear_rounded,
-                    color: AppColors.textTertiary,
+                    color: AppColors.of(context).textTertiary,
                     size: 20,
                   ),
                   tooltip: 'Clear text',
@@ -241,35 +241,37 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
             maxLength: _maxChars,
             keyboardType: TextInputType.multiline,
             textInputAction: TextInputAction.newline,
-            style: AppTypography.bodyMedium.copyWith(
-              color: AppColors.textPrimary,
+            style: AppTypography.of(context).bodyMedium!.copyWith(
+              color: AppColors.of(context).textPrimary,
               height: 1.4,
             ),
             decoration: InputDecoration(
               hintText:
                   'Paste raw text, lecture notes, or meeting transcripts here...\n\nExample: "The transformer architecture relies entirely on self-attention mechanisms..."',
-              hintStyle: AppTypography.bodyMedium.copyWith(
-                color: AppColors.textTertiary,
+              hintStyle: AppTypography.of(context).bodyMedium!.copyWith(
+                color: AppColors.of(context).textTertiary,
                 fontSize: 13,
               ),
               filled: true,
-              fillColor: AppColors.background.withValues(alpha: 0.6),
+              fillColor: AppColors.of(
+                context,
+              ).background.withValues(alpha: 0.6),
               border: OutlineInputBorder(
                 borderRadius: AppSpacing.roundedMd,
                 borderSide: BorderSide(
-                  color: AppColors.border.withValues(alpha: 0.7),
+                  color: AppColors.of(context).border.withValues(alpha: 0.7),
                 ),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: AppSpacing.roundedMd,
                 borderSide: BorderSide(
-                  color: AppColors.border.withValues(alpha: 0.7),
+                  color: AppColors.of(context).border.withValues(alpha: 0.7),
                 ),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: AppSpacing.roundedMd,
-                borderSide: const BorderSide(
-                  color: AppColors.primary,
+                borderSide: BorderSide(
+                  color: AppColors.of(context).primaryAccent,
                   width: 1.5,
                 ),
               ),
@@ -283,17 +285,17 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
             const SizedBox(height: 6),
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.info_outline_rounded,
                   size: 14,
-                  color: AppColors.error,
+                  color: AppColors.of(context).error,
                 ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     _validationError!,
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.error,
+                    style: AppTypography.of(context).bodySmall!.copyWith(
+                      color: AppColors.of(context).error,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -308,10 +310,10 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: AppColors.background.withValues(alpha: 0.5),
+              color: AppColors.of(context).background.withValues(alpha: 0.5),
               borderRadius: AppSpacing.roundedSm,
               border: Border.all(
-                color: AppColors.border.withValues(alpha: 0.5),
+                color: AppColors.of(context).border.withValues(alpha: 0.5),
               ),
             ),
             child: Wrap(
@@ -325,16 +327,16 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.tune_rounded,
                       size: 14,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                     ),
                     Text(
                       'Length:',
-                      style: AppTypography.labelSmall.copyWith(
+                      style: AppTypography.of(context).labelSmall!.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary,
+                        color: AppColors.of(context).textSecondary,
                         fontSize: 11,
                       ),
                     ),
@@ -349,10 +351,12 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
                       autoGenerateFlashcardsNotificationProvider,
                     );
                     ref
-                        .read(
-                          autoGenerateFlashcardsNotificationProvider.notifier,
-                        )
-                        .state = !current;
+                            .read(
+                              autoGenerateFlashcardsNotificationProvider
+                                  .notifier,
+                            )
+                            .state =
+                        !current;
                   },
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -366,22 +370,22 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
                             ref.watch(
                               autoGenerateFlashcardsNotificationProvider,
                             )
-                                ? AppColors.primary
-                                : AppColors.textTertiary,
+                            ? AppColors.of(context).primaryAccent
+                            : AppColors.of(context).textTertiary,
                       ),
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
                           'Notification Flashcards',
-                          style: AppTypography.labelSmall.copyWith(
+                          style: AppTypography.of(context).labelSmall!.copyWith(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color:
                                 ref.watch(
                                   autoGenerateFlashcardsNotificationProvider,
                                 )
-                                    ? AppColors.primary
-                                    : AppColors.textSecondary,
+                                ? AppColors.of(context).primaryAccent
+                                : AppColors.of(context).textSecondary,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -401,10 +405,10 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
 
               final counterWidget = Text(
                 '$charCount chars • ~$words words',
-                style: AppTypography.bodySmall.copyWith(
+                style: AppTypography.of(context).bodySmall!.copyWith(
                   color: charCount > _maxChars * 0.9
-                      ? AppColors.warning
-                      : AppColors.textSecondary,
+                      ? AppColors.of(context).warning
+                      : AppColors.of(context).textSecondary,
                   fontSize: 12,
                 ),
                 maxLines: 1,
@@ -416,8 +420,8 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
                 icon: const Icon(Icons.upload_file_rounded, size: 18),
                 label: const Text('Upload Document'),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  side: const BorderSide(color: AppColors.border),
+                  foregroundColor: AppColors.of(context).primaryAccent,
+                  side: BorderSide(color: AppColors.of(context).border),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 10,
@@ -469,10 +473,11 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
                         Flexible(
                           child: Text(
                             'Supports PDF, DOCX, TXT',
-                            style: AppTypography.labelSmall.copyWith(
-                              color: AppColors.textTertiary,
-                              fontSize: 11,
-                            ),
+                            style: AppTypography.of(context).labelSmall!
+                                .copyWith(
+                                  color: AppColors.of(context).textTertiary,
+                                  fontSize: 11,
+                                ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.end,
@@ -536,7 +541,9 @@ class _QuickSummarizerCardState extends ConsumerState<QuickSummarizerCard> {
           style: TextStyle(
             fontSize: 10,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? Colors.white : AppColors.textSecondary,
+            color: selected
+                ? Colors.white
+                : AppColors.of(context).textSecondary,
           ),
         ),
       ),

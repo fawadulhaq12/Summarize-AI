@@ -1,10 +1,16 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:summarizeai/app/theme/app_colors.dart';
+import 'package:summarizeai/app/theme/app_theme.dart';
+import 'package:summarizeai/app/router/route_names.dart';
 import 'package:summarizeai/core/constants/app_constants.dart';
+import 'package:summarizeai/core/network/dio_client.dart';
 import 'package:summarizeai/core/storage/storage_service.dart';
+import 'package:summarizeai/features/study_plan/data/repositories/api_study_plan_repository.dart';
 import 'package:summarizeai/features/study_plan/domain/models/review_event_model.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_plan_provider.dart';
 import 'package:summarizeai/features/study_plan/presentation/screens/revision_calendar_screen.dart';
@@ -32,16 +38,67 @@ void main() {
     return ProviderScope(
       overrides: [
         storageServiceProvider.overrideWithValue(storageService),
-        if (mockEvents != null)
-          calendarEventsProvider.overrideWith((ref) async => mockEvents),
+        calendarEventsProvider.overrideWith((ref) async => mockEvents ?? []),
       ],
-      child: const MaterialApp(
-        home: RevisionCalendarScreen(),
+      child: MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const RevisionCalendarScreen(),
       ),
     );
   }
 
   group('Study Planner Horizontal Date Strip Tests', () {
+    testWidgets('storage error is friendly and retry opens the real empty state', (tester) async {
+      final dio = Dio();
+      var requests = 0;
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+        expect(request.path, '/study-plans/events');
+        requests++;
+        if (requests == 1) {
+          handler.reject(DioException(
+            requestOptions: request,
+            type: DioExceptionType.badResponse,
+            response: Response(
+              requestOptions: request,
+              statusCode: 503,
+              data: {'detail': 'Study-plan storage is unavailable. Please try again.'},
+            ),
+          ));
+          return;
+        }
+        handler.resolve(Response(requestOptions: request, statusCode: 200, data: []));
+      }));
+      final repository = ApiStudyPlanRepository(DioClient(dio: dio));
+      final router = GoRouter(routes: [
+        GoRoute(path: '/', builder: (_, _) => const RevisionCalendarScreen()),
+        GoRoute(
+          path: '/create',
+          name: RouteNames.studyPlanSetup,
+          builder: (_, _) => const Scaffold(body: Text('Create wizard opened')),
+        ),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          calendarEventsProvider.overrideWith((_) => repository.getReviewEvents()),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Study Planner unavailable'), findsOneWidget);
+      expect(find.textContaining('Exception:'), findsNothing);
+      expect(find.text('No study plans yet.'), findsNothing);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+
+      expect(requests, 2);
+      expect(find.text('No study plans yet.'), findsOneWidget);
+      await tester.tap(find.text('Create Study Plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create wizard opened'), findsOneWidget);
+    });
+
     testWidgets(
       'Today date is automatically selected and auto-scrolled into view on screen open',
       (tester) async {

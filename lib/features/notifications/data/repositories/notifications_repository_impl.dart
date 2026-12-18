@@ -1,85 +1,58 @@
-import '../../../../app/router/route_paths.dart';
+import 'dart:convert';
+import '../../../../core/storage/storage_service.dart';
 import '../../domain/entities/notification_entity.dart';
 import '../../domain/repositories/notifications_repository.dart';
 
 class NotificationsRepositoryImpl implements NotificationsRepository {
-  List<NotificationEntity> _notifications = [
-    NotificationEntity(
-      id: 'notif_1',
-      title: 'Study Reminder: Machine Learning',
-      message:
-          'Time for your scheduled 20 MCQs review session on Neural Networks.',
-      type: NotificationType.study,
-      timestamp: DateTime.now().subtract(const Duration(minutes: 10)),
-      isRead: false,
-      actionRoute: '/documents/doc-1/mcq-generator',
-    ),
-    NotificationEntity(
-      id: 'notif_2',
-      title: 'Task Due Soon',
-      message: 'Biology Chapter 5 summary review is due today at 5:00 PM.',
-      type: NotificationType.task,
-      timestamp: DateTime.now().subtract(const Duration(hours: 1)),
-      isRead: false,
-      actionRoute: RoutePaths.tasks,
-    ),
-    NotificationEntity(
-      id: 'notif_3',
-      title: 'Document Summary Ready',
-      message:
-          'AI has finished summarizing "Machine Learning Notes.pdf" (12 pages).',
-      type: NotificationType.document,
-      timestamp: DateTime.now().subtract(const Duration(hours: 3)),
-      isRead: false,
-      actionRoute: RoutePaths.documents,
-    ),
-    NotificationEntity(
-      id: 'notif_4',
-      title: 'Weekly Learning Streak 🔥',
-      message:
-          'Congratulations! You have completed study sessions for 2 consecutive days.',
-      type: NotificationType.system,
-      timestamp: DateTime.now().subtract(const Duration(days: 1)),
-      isRead: true,
-      actionRoute: RoutePaths.home,
-    ),
-    NotificationEntity(
-      id: 'notif_5',
-      title: 'Plagiarism Scan Completed',
-      message:
-          'Document scan report for "AI Research Paper" finished with 18% similarity score.',
-      type: NotificationType.document,
-      timestamp: DateTime.now().subtract(const Duration(days: 2)),
-      isRead: true,
-      actionRoute: RoutePaths.plagiarism,
-    ),
-  ];
+  NotificationsRepositoryImpl({
+    required this.load,
+    required this.storage,
+    required this.owner,
+  });
+
+  final Future<List<NotificationEntity>> Function() load;
+  final StorageService storage;
+  final String? owner;
+
+  String _key(String state) => 'notification_history.$owner.$state';
+  Set<String> _read(String state) {
+    if (owner == null) return {};
+    final saved = storage.getString(_key(state));
+    return saved == null ? {} : Set<String>.from(jsonDecode(saved) as List);
+  }
+
+  Future<void> _save(String state, Set<String> ids) async {
+    if (owner == null) return;
+    if (!await storage.setString(_key(state), jsonEncode(ids.toList()))) {
+      throw StateError('Could not save notification history.');
+    }
+  }
 
   @override
   Future<List<NotificationEntity>> getNotifications() async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    return List.unmodifiable(_notifications);
-  }
-
-  @override
-  Future<void> markAsRead(String id) async {
-    _notifications = _notifications.map((n) {
-      if (n.id == id) {
-        return n.copyWith(isRead: true);
-      }
-      return n;
-    }).toList();
-  }
-
-  @override
-  Future<void> markAllAsRead() async {
-    _notifications = _notifications
-        .map((n) => n.copyWith(isRead: true))
+    if (owner == null) return [];
+    final read = _read('read');
+    final hidden = _read('hidden');
+    return (await load())
+        .where((item) => !hidden.contains(item.id))
+        .map(
+          (item) =>
+              item.copyWith(isRead: item.isRead || read.contains(item.id)),
+        )
         .toList();
   }
 
   @override
-  Future<void> deleteNotification(String id) async {
-    _notifications = _notifications.where((n) => n.id != id).toList();
-  }
+  Future<void> markAsRead(String id) async =>
+      _save('read', {..._read('read'), id});
+
+  @override
+  Future<void> markAllAsRead() async => _save('read', {
+    ..._read('read'),
+    ...(await getNotifications()).map((item) => item.id),
+  });
+
+  @override
+  Future<void> deleteNotification(String id) async =>
+      _save('hidden', {..._read('hidden'), id});
 }

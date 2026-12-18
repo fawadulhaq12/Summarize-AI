@@ -63,9 +63,9 @@ class McqPracticeScreen extends ConsumerWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: AppColors.of(context).surface,
                       borderRadius: AppSpacing.roundedFull,
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: AppColors.of(context).border),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -79,8 +79,8 @@ class McqPracticeScreen extends ConsumerWidget {
                                 : Icons.timer_off_outlined,
                             size: 16,
                             color: notifier.isTimerActive
-                                ? AppColors.primary
-                                : AppColors.textTertiary,
+                                ? AppColors.of(context).primaryAccent
+                                : AppColors.of(context).textTertiary,
                           ),
                           onPressed: () => notifier.toggleTimer(),
                           tooltip: 'Toggle Timer',
@@ -88,9 +88,9 @@ class McqPracticeScreen extends ConsumerWidget {
                         const SizedBox(width: 4),
                         Text(
                           session.formattedTimeSpent,
-                          style: AppTypography.labelLarge.copyWith(
+                          style: AppTypography.of(context).labelLarge!.copyWith(
                             fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
+                            color: AppColors.of(context).textPrimary,
                           ),
                         ),
                       ],
@@ -108,9 +108,11 @@ class McqPracticeScreen extends ConsumerWidget {
           ),
           bottomNavigationBar: Container(
             padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
-              border: Border(top: BorderSide(color: AppColors.border)),
+            decoration: BoxDecoration(
+              color: AppColors.of(context).surface,
+              border: Border(
+                top: BorderSide(color: AppColors.of(context).border),
+              ),
             ),
             child: Row(
               children: [
@@ -189,8 +191,8 @@ class McqPracticeScreen extends ConsumerWidget {
                       children: [
                         Text(
                           'Question ${session.currentIndex + 1} of ${session.totalQuestions}',
-                          style: AppTypography.titleSmall.copyWith(
-                            color: AppColors.primary,
+                          style: AppTypography.of(context).titleSmall!.copyWith(
+                            color: AppColors.of(context).primaryAccent,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -200,17 +202,20 @@ class McqPracticeScreen extends ConsumerWidget {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.surface,
+                            color: AppColors.of(context).surface,
                             borderRadius: AppSpacing.roundedSm,
-                            border: Border.all(color: AppColors.border),
+                            border: Border.all(
+                              color: AppColors.of(context).border,
+                            ),
                           ),
                           child: Text(
                             currentQuestion.conceptTitle,
-                            style: AppTypography.bodySmall.copyWith(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: AppTypography.of(context).bodySmall!
+                                .copyWith(
+                                  fontSize: 12,
+                                  color: AppColors.of(context).textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
                           ),
                         ),
                       ],
@@ -222,7 +227,7 @@ class McqPracticeScreen extends ConsumerWidget {
                         value:
                             (session.currentIndex + 1) / session.totalQuestions,
                         minHeight: 6,
-                        backgroundColor: AppColors.border,
+                        backgroundColor: AppColors.of(context).border,
                         valueColor: const AlwaysStoppedAnimation<Color>(
                           AppColors.primary,
                         ),
@@ -236,7 +241,7 @@ class McqPracticeScreen extends ConsumerWidget {
                       padding: const EdgeInsets.all(AppSpacing.lg),
                       child: Text(
                         currentQuestion.text,
-                        style: AppTypography.titleMedium.copyWith(
+                        style: AppTypography.of(context).titleMedium!.copyWith(
                           fontWeight: FontWeight.w600,
                           height: 1.4,
                         ),
@@ -264,15 +269,15 @@ class McqPracticeScreen extends ConsumerWidget {
                             padding: const EdgeInsets.all(AppSpacing.md),
                             decoration: BoxDecoration(
                               color: isSelected
-                                  ? AppColors.primaryLight.withValues(
-                                      alpha: 0.35,
-                                    )
-                                  : AppColors.surface,
+                                  ? AppColors.of(
+                                      context,
+                                    ).primaryLight.withValues(alpha: 0.35)
+                                  : AppColors.of(context).surface,
                               borderRadius: AppSpacing.roundedMd,
                               border: Border.all(
                                 color: isSelected
                                     ? AppColors.primary
-                                    : AppColors.border,
+                                    : AppColors.of(context).border,
                                 width: isSelected ? 2.0 : 1.0,
                               ),
                             ),
@@ -284,12 +289,12 @@ class McqPracticeScreen extends ConsumerWidget {
                                   decoration: BoxDecoration(
                                     color: isSelected
                                         ? AppColors.primary
-                                        : AppColors.background,
+                                        : AppColors.of(context).background,
                                     shape: BoxShape.circle,
                                     border: Border.all(
                                       color: isSelected
                                           ? AppColors.primary
-                                          : AppColors.border,
+                                          : AppColors.of(context).border,
                                     ),
                                   ),
                                   child: Center(
@@ -298,7 +303,9 @@ class McqPracticeScreen extends ConsumerWidget {
                                       style: TextStyle(
                                         color: isSelected
                                             ? Colors.white
-                                            : AppColors.textSecondary,
+                                            : AppColors.of(
+                                                context,
+                                              ).textSecondary,
                                         fontWeight: FontWeight.w700,
                                         fontSize: 14,
                                       ),
@@ -309,14 +316,19 @@ class McqPracticeScreen extends ConsumerWidget {
                                 Expanded(
                                   child: Text(
                                     optionText,
-                                    style: AppTypography.bodyMedium.copyWith(
-                                      fontWeight: isSelected
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                      color: isSelected
-                                          ? AppColors.primaryDark
-                                          : AppColors.textPrimary,
-                                    ),
+                                    style: AppTypography.of(context).bodyMedium!
+                                        .copyWith(
+                                          fontWeight: isSelected
+                                              ? FontWeight.w600
+                                              : FontWeight.w400,
+                                          color: isSelected
+                                              ? AppColors.of(
+                                                  context,
+                                                ).primaryDarkAccent
+                                              : AppColors.of(
+                                                  context,
+                                                ).textPrimary,
+                                        ),
                                   ),
                                 ),
                               ],
@@ -391,12 +403,13 @@ class McqPracticeScreen extends ConsumerWidget {
     );
 
     if (shouldSubmit == true) {
-      await notifier.submitQuiz();
-      if (context.mounted) {
-        context.pushNamed(
-          RouteNames.practiceResults,
-          pathParameters: {'sessionId': session.id},
-        );
+      try {
+        final saved = await notifier.submitQuiz();
+        if (saved && context.mounted) {
+          context.pushNamed(RouteNames.practiceResults, pathParameters: {'sessionId': session.id});
+        }
+      } catch (_) {
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not save your quiz. Please try again.')));
       }
     }
   }
@@ -422,14 +435,14 @@ class McqPracticeScreen extends ConsumerWidget {
               children: [
                 Text(
                   'Question Navigator',
-                  style: AppTypography.titleMedium.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: AppTypography.of(
+                    context,
+                  ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                 ),
                 Text(
                   '${session.answeredQuestionsCount}/${session.totalQuestions} Answered',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: AppTypography.of(context).bodySmall!.copyWith(
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ),
               ],
@@ -442,13 +455,13 @@ class McqPracticeScreen extends ConsumerWidget {
                 final isCurrent = session.currentIndex == i;
                 final isAnswered = session.userAnswers[i] != null;
 
-                Color bg = AppColors.background;
-                Color border = AppColors.border;
-                Color text = AppColors.textPrimary;
+                Color bg = AppColors.of(context).background;
+                Color border = AppColors.of(context).border;
+                Color text = AppColors.of(context).textPrimary;
 
                 if (isCurrent) {
                   border = AppColors.primary;
-                  bg = AppColors.primaryLight;
+                  bg = AppColors.of(context).primaryLight;
                   text = AppColors.primaryDark;
                 } else if (isAnswered) {
                   bg = AppColors.primary;

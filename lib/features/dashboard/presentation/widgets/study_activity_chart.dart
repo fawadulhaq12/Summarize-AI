@@ -19,9 +19,9 @@ class StudyActivityCard extends StatelessWidget {
             children: [
               Text(
                 'Study Activity',
-                style: AppTypography.titleMedium.copyWith(
+                style: AppTypography.of(context).titleMedium!.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                 ),
               ),
               Container(
@@ -30,13 +30,13 @@ class StudyActivityCard extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
+                  color: AppColors.of(context).primaryLight,
                   borderRadius: AppSpacing.roundedSm,
                 ),
                 child: Text(
                   'This Week',
-                  style: AppTypography.labelSmall.copyWith(
-                    color: AppColors.primary,
+                  style: AppTypography.of(context).labelSmall!.copyWith(
+                    color: AppColors.of(context).primaryAccent,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -97,9 +97,11 @@ class _ActivityBar extends StatelessWidget {
       children: [
         Text(
           hours,
-          style: AppTypography.labelSmall.copyWith(
+          style: AppTypography.of(context).labelSmall!.copyWith(
             fontSize: 10,
-            color: isHighlight ? AppColors.primary : AppColors.textTertiary,
+            color: isHighlight
+                ? AppColors.of(context).primaryAccent
+                : AppColors.of(context).textTertiary,
             fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
@@ -108,7 +110,9 @@ class _ActivityBar extends StatelessWidget {
           width: 22,
           height: 90 * fraction,
           decoration: BoxDecoration(
-            color: isHighlight ? AppColors.primary : const Color(0xFFE2E8F0),
+            color: isHighlight
+                ? AppColors.primary
+                : AppColors.of(context).tintedSurface(const Color(0xFFE2E8F0)),
             borderRadius: BorderRadius.circular(6),
             gradient: isHighlight ? AppColors.primaryGradient : null,
           ),
@@ -116,11 +120,11 @@ class _ActivityBar extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           day,
-          style: AppTypography.labelSmall.copyWith(
+          style: AppTypography.of(context).labelSmall!.copyWith(
             fontWeight: FontWeight.w600,
             color: isHighlight
-                ? AppColors.primaryDark
-                : AppColors.textSecondary,
+                ? AppColors.of(context).primaryDarkAccent
+                : AppColors.of(context).textSecondary,
           ),
         ),
       ],
@@ -140,9 +144,9 @@ class SubjectDistributionCard extends StatelessWidget {
         children: [
           Text(
             'Subject Distribution',
-            style: AppTypography.titleMedium.copyWith(
+            style: AppTypography.of(context).titleMedium!.copyWith(
               fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
+              color: AppColors.of(context).textPrimary,
             ),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -191,9 +195,9 @@ class _SubjectProgress extends StatelessWidget {
             Expanded(
               child: Text(
                 name,
-                style: AppTypography.titleSmall.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+                style: AppTypography.of(
+                  context,
+                ).titleSmall!.copyWith(fontWeight: FontWeight.w600),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -201,10 +205,9 @@ class _SubjectProgress extends StatelessWidget {
             const SizedBox(width: AppSpacing.xs),
             Text(
               '$percent%',
-              style: AppTypography.labelSmall.copyWith(
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
+              style: AppTypography.of(
+                context,
+              ).labelSmall!.copyWith(fontWeight: FontWeight.w700, color: color),
             ),
           ],
         ),
@@ -213,7 +216,9 @@ class _SubjectProgress extends StatelessWidget {
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
             value: percent / 100,
-            backgroundColor: const Color(0xFFF1F5F9),
+            backgroundColor: AppColors.of(
+              context,
+            ).tintedSurface(const Color(0xFFF1F5F9)),
             valueColor: AlwaysStoppedAnimation<Color>(color),
             minHeight: 8,
           ),

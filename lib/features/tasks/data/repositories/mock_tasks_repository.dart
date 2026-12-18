@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import '../../domain/models/task_model.dart';
 import '../../domain/repositories/tasks_repository.dart';
 
@@ -31,7 +30,7 @@ class MockTasksRepository implements TasksRepository {
         category: 'AI & ML Practice',
         priority: TaskPriority.high,
         dueDate: today,
-        reminderTime: const TimeOfDay(hour: 14, minute: 0),
+        reminderAt: DateTime(today.year, today.month, today.day, 14),
         isCompleted: false,
       ),
       TaskModel(
@@ -62,16 +61,19 @@ class MockTasksRepository implements TasksRepository {
   }
 
   @override
-  Future<void> addTask(TaskModel task) async {
+  Future<TaskModel> addTask(TaskModel task) async {
+    final existing = _tasks.where((item) => item.id == task.id).firstOrNull;
+    if (existing != null) return existing;
     _tasks.insert(0, task);
+    return task;
   }
 
   @override
-  Future<void> updateTask(TaskModel task) async {
+  Future<TaskModel> updateTask(TaskModel task) async {
     final idx = _tasks.indexWhere((t) => t.id == task.id);
-    if (idx != -1) {
-      _tasks[idx] = task;
-    }
+    if (idx == -1) throw StateError('Task not found');
+    _tasks[idx] = task;
+    return task;
   }
 
   @override
@@ -80,10 +82,23 @@ class MockTasksRepository implements TasksRepository {
   }
 
   @override
-  Future<void> toggleTaskCompleted(String taskId) async {
+  Future<TaskModel> setTaskCompleted(String taskId, bool isCompleted) async {
     final idx = _tasks.indexWhere((t) => t.id == taskId);
-    if (idx != -1) {
-      _tasks[idx] = _tasks[idx].copyWith(isCompleted: !_tasks[idx].isCompleted);
-    }
+    if (idx == -1) throw StateError('Task not found');
+    final previous = _tasks[idx];
+    if (previous.isCompleted == isCompleted) return previous;
+    return _tasks[idx] = TaskModel(
+      id: previous.id,
+      title: previous.title,
+      description: previous.description,
+      category: previous.assignedCategory,
+      priority: previous.priority,
+      dueDate: previous.dueDate,
+      dueAt: previous.dueAt,
+      reminderAt: previous.reminderAt,
+      createdAt: previous.createdAt,
+      isCompleted: isCompleted,
+      completedAt: isCompleted ? DateTime.now() : null,
+    );
   }
 }

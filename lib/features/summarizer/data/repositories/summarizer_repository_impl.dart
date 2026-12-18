@@ -6,16 +6,10 @@ import '../../../../core/network/dio_client.dart';
 import '../../domain/models/summary_model.dart';
 import '../../domain/models/summary_source.dart';
 import '../../domain/repositories/summarizer_repository.dart';
-import 'mock_summarizer_repository.dart';
 
 class SummarizerRepositoryImpl implements SummarizerRepository {
   final DioClient _dioClient;
-  final MockSummarizerRepository _mockFallback;
-
-  SummarizerRepositoryImpl(
-    this._dioClient, {
-    MockSummarizerRepository? mockFallback,
-  }) : _mockFallback = mockFallback ?? MockSummarizerRepository();
+  SummarizerRepositoryImpl(this._dioClient);
 
   @override
   Future<SummaryModel> generateSummary({
@@ -78,6 +72,8 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
         );
       } else if (webUrl != null && webUrl.trim().isNotEmpty) {
         formData.fields.add(MapEntry('url', webUrl.trim()));
+      } else if (sourceType == SummarySourceType.document && RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(documentId) && rawText != null) {
+        formData.fields.add(MapEntry('source_document_id', documentId));
       } else if (rawText != null && rawText.trim().isNotEmpty) {
         final trimmed = rawText.trim();
         final isHttpUrl = (trimmed.startsWith('http://') || trimmed.startsWith('https://')) &&
@@ -89,8 +85,7 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
           formData.fields.add(MapEntry('raw_text', trimmed));
         }
       } else {
-        // Fallback to title as context if no payload is provided
-        formData.fields.add(MapEntry('raw_text', documentTitle));
+        formData.fields.add(MapEntry('source_summary_id', documentId));
       }
 
       developer.log(
@@ -109,22 +104,22 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
       );
 
       if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
-        final parsed = SummaryModel.fromJson(response.data as Map<String, dynamic>);
-        SummaryType resolvedType = type;
-        if (type == SummaryType.simpleExplanation && !parsed.focusAreas.contains('simple_explanation')) {
-          resolvedType = parsed.summaryLength == SummaryLength.short
-              ? SummaryType.shortSummary
-              : parsed.summaryLength == SummaryLength.long
-                  ? SummaryType.detailedSummary
-                  : SummaryType.studyNotes;
+        final data = response.data as Map<String, dynamic>;
+        final id = data['id'];
+        final overview = data['overview'];
+        if (id is! String || id.trim().isEmpty ||
+            overview is! String || overview.trim().isEmpty ||
+            data['key_points'] is! List) {
+          throw const FormatException(
+            'The server returned an incomplete summary. Please try again.',
+          );
         }
+        final parsed = SummaryModel.fromJson(data);
         final summary = parsed.copyWith(
-          summaryType: resolvedType,
+          summaryType: type,
           difficulty: difficulty,
           scope: scope,
         );
-        // Cache in mock fallback so immediate offline lookups hit local memory
-        await _mockFallback.saveSummary(summary);
         return summary;
       }
       throw Exception('Server returned unexpected status code: ${response.statusCode}');
@@ -139,8 +134,15 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
       if (e is DioException) {
         String? serverError;
         final resData = e.response?.data;
-        if (resData is Map && resData.containsKey('detail')) {
-          serverError = resData['detail']?.toString();
+        if (e.response?.statusCode == 401 || e.response?.statusCode == 403) {
+          serverError = 'Your session could not be verified. Sign in again and retry.';
+        } else if (resData is Map && resData['detail'] is String) {
+          serverError = resData['detail'] as String;
+        } else if (e.type == DioExceptionType.receiveTimeout ||
+            e.type == DioExceptionType.sendTimeout) {
+          serverError = 'Summary generation timed out. Please try again.';
+        } else if (e.response == null) {
+          serverError = 'Could not reach the summarization server. Check your connection and retry.';
         } else if (resData is String && resData.isNotEmpty) {
           serverError = resData;
         } else if (e.message != null && e.message!.isNotEmpty) {
@@ -168,18 +170,16 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
         final list = (response.data as List)
             .map((item) => SummaryModel.fromJson(Map<String, dynamic>.from(item as Map)))
             .toList();
-        if (list.isNotEmpty) {
-          return list;
-        }
+        return list;
       }
+      throw const FormatException('Unexpected response while loading summaries.');
     } catch (e) {
       developer.log(
-        'Could not fetch remote summaries, falling back to local cache: $e',
+        'Could not fetch remote summaries',
         name: 'SummarizerRepositoryImpl',
       );
+      rethrow;
     }
-
-    return _mockFallback.getRecentSummaries();
   }
 
   @override
@@ -189,22 +189,24 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
       if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
         return SummaryModel.fromJson(response.data as Map<String, dynamic>);
       }
-    } catch (_) {}
-
-    return _mockFallback.getSummaryForDocument(documentId);
+      throw const FormatException('Unexpected summary response from the server.');
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) {
+        return null;
+      }
+      throw Exception(error.message ?? 'Unable to load this summary. Please try again.');
+    }
   }
 
   @override
   Future<void> saveSummary(SummaryModel summary) async {
-    await _mockFallback.saveSummary(summary);
+    if (await getSummaryForDocument(summary.id) == null) {
+      throw StateError('This summary has not been saved by the server.');
+    }
   }
 
   @override
   Future<bool> toggleSaveSummary(String summaryId) async {
-    if (summaryId.startsWith('sum-demo-')) {
-      return _mockFallback.toggleSaveSummary(summaryId);
-    }
-
     try {
       final response = await _dioClient.dio.post(
         '${ApiEndpoints.summaries}/$summaryId/toggle-save',
@@ -212,19 +214,6 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
       if (response.statusCode == 200 && response.data is Map) {
         final data = Map<String, dynamic>.from(response.data as Map);
         final bool newSaved = data['is_saved'] == true;
-        // Keep local cache aligned with server state
-        final cached = await _mockFallback.getSummaryForDocument(summaryId);
-        if (cached != null) {
-          await _mockFallback.saveSummary(cached.copyWith(isSaved: newSaved));
-        } else {
-          final recents = await _mockFallback.getRecentSummaries();
-          for (final item in recents) {
-            if (item.id == summaryId) {
-              await _mockFallback.saveSummary(item.copyWith(isSaved: newSaved));
-              break;
-            }
-          }
-        }
         return newSaved;
       }
       throw Exception('Unexpected server response while updating saved state.');
@@ -244,10 +233,6 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
 
   @override
   Future<void> deleteSummary(String summaryId) async {
-    try {
-      await _dioClient.dio.delete('${ApiEndpoints.summaries}/$summaryId');
-    } catch (_) {}
-
-    await _mockFallback.deleteSummary(summaryId);
+    await _dioClient.dio.delete('${ApiEndpoints.summaries}/$summaryId');
   }
 }

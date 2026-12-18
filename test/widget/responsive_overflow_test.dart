@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
 import 'package:summarizeai/core/storage/storage_service.dart';
+import 'package:summarizeai/core/storage/secure_storage_service.dart';
 import 'package:summarizeai/features/authentication/presentation/screens/login_screen.dart';
 import 'package:summarizeai/features/authentication/presentation/screens/signup_screen.dart';
 import 'package:summarizeai/features/dashboard/domain/entities/dashboard_entities.dart';
@@ -103,6 +104,7 @@ void main() {
   Widget wrapScreen(Widget screen) {
     return ProviderScope(
       overrides: [
+      secureStorageServiceProvider.overrideWithValue(SecureStorageService(useFallback: true)),
         storageServiceProvider.overrideWithValue(storage),
         dashboardRepositoryProvider.overrideWithValue(
           MockResponsiveDashboardRepo(),
@@ -212,7 +214,7 @@ void main() {
 
         await tester.pumpWidget(wrapScreen(const NotificationsScreen()));
         await tester.pumpAndSettle();
-        expect(find.text('Notifications'), findsOneWidget);
+        expect(find.text('Notifications (1)'), findsOneWidget);
       },
     );
   }

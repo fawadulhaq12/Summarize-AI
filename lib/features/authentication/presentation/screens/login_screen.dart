@@ -11,6 +11,7 @@ import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_text_field.dart';
+import '../auth_form_validators.dart';
 import '../providers/auth_provider.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -44,50 +45,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (!_formKey.currentState!.validate()) return;
     final emailText = _emailController.text.trim();
     final passwordText = _passwordController.text;
-
-    if (emailText.isEmpty) {
-      context.showSnackBar('Please enter your email address.', isError: true);
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    final emailRegex = RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
-    if (!emailRegex.hasMatch(emailText)) {
-      context.showSnackBar(
-        'Please enter a valid email address in proper format (e.g., name@example.com).',
-        isError: true,
-      );
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    if (passwordText.isEmpty) {
-      context.showSnackBar('Please enter your password.', isError: true);
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    if (passwordText.length < 6) {
-      context.showSnackBar(
-        'Please enter your password (minimum 6 characters).',
-        isError: true,
-      );
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
     try {
       await ref
           .read(authNotifierProvider.notifier)
-          .login(
-            email: emailText.toLowerCase(),
-            password: passwordText,
-          );
+          .login(email: emailText.toLowerCase(), password: passwordText);
 
       if (mounted) {
         context.goNamed(RouteNames.home);
@@ -142,7 +108,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<void> _handleGoogleSignIn() async {
     setState(() => _isLoading = true);
     try {
-      final providers = await ref.read(authNotifierProvider.notifier).getAvailableOAuthProviders();
+      final providers = await ref
+          .read(authNotifierProvider.notifier)
+          .getAvailableOAuthProviders();
       if (providers['google'] != true) {
         if (mounted) {
           context.showSnackBar(
@@ -174,7 +142,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<void> _handleAppleSignIn() async {
     setState(() => _isLoading = true);
     try {
-      final providers = await ref.read(authNotifierProvider.notifier).getAvailableOAuthProviders();
+      final providers = await ref
+          .read(authNotifierProvider.notifier)
+          .getAvailableOAuthProviders();
       if (providers['apple'] != true) {
         if (mounted) {
           context.showSnackBar(
@@ -229,31 +199,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       color: AppColors.primary.withValues(alpha: 0.1),
                       borderRadius: AppSpacing.roundedSm,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.lock_reset_rounded,
-                      color: AppColors.primary,
+                      color: AppColors.of(context).primaryAccent,
                       size: 24,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Text(
                     'Reset Password',
-                    style: AppTypography.titleLarge.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ],
               ),
               content: Form(
                 key: formKey,
+                autovalidateMode: AutovalidateMode.onUnfocus,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
                       'Enter your registered email address and we will send you password reset instructions.',
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodyMedium!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
@@ -262,20 +233,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       hint: 'you@example.com',
                       controller: resetEmailController,
                       keyboardType: TextInputType.emailAddress,
-                      prefixIcon: const Icon(
+                      prefixIcon: Icon(
                         Icons.email_outlined,
-                        color: AppColors.textSecondary,
+                        color: AppColors.of(context).textSecondary,
                         size: 20,
                       ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter your email';
-                        }
-                        if (!value.contains('@')) {
-                          return 'Enter a valid email address';
-                        }
-                        return null;
-                      },
+                      validator: AuthFormValidators.email,
                     ),
                   ],
                 ),
@@ -291,8 +254,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       : () => Navigator.of(dialogContext).pop(),
                   child: Text(
                     'Cancel',
-                    style: AppTypography.labelLarge.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).labelLarge!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                     ),
                   ),
                 ),
@@ -314,7 +277,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             await ref
                                 .read(authNotifierProvider.notifier)
                                 .sendPasswordResetEmail(
-                                  resetEmailController.text.trim().toLowerCase(),
+                                  resetEmailController.text
+                                      .trim()
+                                      .toLowerCase(),
                                   redirectTo: kIsWeb
                                       ? Uri.base.origin
                                       : 'io.supabase.recallai://reset-callback/',
@@ -354,10 +319,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   ),
                                 );
                               } else {
-                                context.showSnackBar(
-                                  errText,
-                                  isError: true,
-                                );
+                                context.showSnackBar(errText, isError: true);
                               }
                             }
                           }
@@ -407,31 +369,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       color: AppColors.primary.withValues(alpha: 0.1),
                       borderRadius: AppSpacing.roundedSm,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.lock_outline_rounded,
-                      color: AppColors.primary,
+                      color: AppColors.of(context).primaryAccent,
                       size: 24,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Text(
                     'Create New Password',
-                    style: AppTypography.titleLarge.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ],
               ),
               content: Form(
                 key: formKey,
+                autovalidateMode: AutovalidateMode.onUnfocus,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
                       'Enter your new password below to reset your account credentials.',
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodyMedium!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
@@ -440,44 +403,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       hint: '••••••••',
                       controller: newPasswordController,
                       isPassword: true,
-                      prefixIcon: const Icon(
+                      prefixIcon: Icon(
                         Icons.lock_outline,
-                        color: AppColors.textSecondary,
+                        color: AppColors.of(context).textSecondary,
                         size: 20,
                       ),
-                      validator: (value) {
-                        final val = value ?? '';
-                        final hasLetters = RegExp(r'[A-Za-z]').hasMatch(val);
-                        final hasNumbers = RegExp(r'[0-9]').hasMatch(val);
-                        if (val != val.trim() ||
-                            val.length < 8 ||
-                            !hasLetters ||
-                            !hasNumbers) {
-                          return 'Password must be at least 8 characters long and include both letters and numbers.';
-                        }
-                        return null;
-                      },
+                      validator: AuthFormValidators.newPassword,
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     AppTextField(
                       label: 'Confirm New Password',
                       hint: '••••••••',
                       controller: confirmPasswordController,
+                      revalidateWhen: newPasswordController,
                       isPassword: true,
-                      prefixIcon: const Icon(
+                      prefixIcon: Icon(
                         Icons.lock_outline,
-                        color: AppColors.textSecondary,
+                        color: AppColors.of(context).textSecondary,
                         size: 20,
                       ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please confirm your new password';
-                        }
-                        if (value != newPasswordController.text) {
-                          return 'Passwords do not match';
-                        }
-                        return null;
-                      },
+                      validator: (value) => AuthFormValidators.confirmPassword(
+                        value,
+                        newPasswordController.text,
+                      ),
                     ),
                   ],
                 ),
@@ -491,13 +439,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   onPressed: isSubmitting
                       ? null
                       : () {
-                          ref.read(isPasswordRecoveryProvider.notifier).state = false;
+                          ref.read(isPasswordRecoveryProvider.notifier).state =
+                              false;
                           Navigator.of(dialogContext).pop();
                         },
                   child: Text(
                     'Cancel',
-                    style: AppTypography.labelLarge.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).labelLarge!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                     ),
                   ),
                 ),
@@ -521,8 +470,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 .updatePasswordWithoutCurrentPassword(
                                   newPasswordController.text,
                                 );
-                            await ref.read(authNotifierProvider.notifier).signOut();
-                            ref.read(isPasswordRecoveryProvider.notifier).state = false;
+                            await ref
+                                .read(authNotifierProvider.notifier)
+                                .signOut();
+                            ref
+                                    .read(isPasswordRecoveryProvider.notifier)
+                                    .state =
+                                false;
                             if (dialogContext.mounted) {
                               Navigator.of(dialogContext).pop();
                             }
@@ -536,10 +490,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             isRequestPending = false;
                             setDialogState(() => isSubmitting = false);
                             if (mounted) {
-                              context.showSnackBar(
-                                e.toString(),
-                                isError: true,
-                              );
+                              context.showSnackBar(e.toString(), isError: true);
                             }
                           }
                         },
@@ -581,7 +532,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             constraints: const BoxConstraints(maxWidth: 420),
             child: Form(
               key: _formKey,
-              autovalidateMode: AutovalidateMode.onUserInteraction,
+              autovalidateMode: AutovalidateMode.onUnfocus,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -607,16 +558,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   // Heading & Subtitle
                   Text(
                     'Welcome Back',
-                    style: AppTypography.headlineLarge.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).headlineLarge!.copyWith(fontWeight: FontWeight.w800),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Sign in to continue to RecallAI',
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).bodyMedium!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                     ),
                     textAlign: TextAlign.center,
                   ),
@@ -628,21 +579,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     hint: 'Enter your email',
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.email_outlined,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                       size: 20,
                     ),
-                    validator: (value) {
-                      final trimmed = value?.trim().toLowerCase() ?? '';
-                      final emailRegex = RegExp(
-                        r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
-                      );
-                      if (trimmed.isEmpty || !emailRegex.hasMatch(trimmed)) {
-                        return 'Please enter a valid email address in proper format (e.g., name@example.com).';
-                      }
-                      return null;
-                    },
+                    validator: AuthFormValidators.email,
                   ),
                   const SizedBox(height: AppSpacing.md),
 
@@ -652,17 +594,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     hint: 'Enter your password',
                     controller: _passwordController,
                     isPassword: true,
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.lock_outline_rounded,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                       size: 20,
                     ),
-                    validator: (value) {
-                      if (value == null || value.length < 6) {
-                        return 'Please enter your password (minimum 6 characters).';
-                      }
-                      return null;
-                    },
+                    validator: AuthFormValidators.signInPassword,
                   ),
                   const SizedBox(height: AppSpacing.xs),
 
@@ -673,8 +610,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       onPressed: _handleForgotPassword,
                       child: Text(
                         'Forgot Password?',
-                        style: AppTypography.titleSmall.copyWith(
-                          color: AppColors.primary,
+                        style: AppTypography.of(context).titleSmall!.copyWith(
+                          color: AppColors.of(context).primaryAccent,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -693,19 +630,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   // "or continue with" Divider
                   Row(
                     children: [
-                      const Expanded(child: Divider(color: AppColors.border)),
+                      Expanded(
+                        child: Divider(color: AppColors.of(context).border),
+                      ),
                       Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.md,
                         ),
                         child: Text(
                           'or continue with',
-                          style: AppTypography.labelSmall.copyWith(
-                            color: AppColors.textTertiary,
+                          style: AppTypography.of(context).labelSmall!.copyWith(
+                            color: AppColors.of(context).textTertiary,
                           ),
                         ),
                       ),
-                      const Expanded(child: Divider(color: AppColors.border)),
+                      Expanded(
+                        child: Divider(color: AppColors.of(context).border),
+                      ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.lg),
@@ -739,16 +680,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     children: [
                       Text(
                         "Don't have an account? ",
-                        style: AppTypography.bodyMedium.copyWith(
-                          color: AppColors.textSecondary,
+                        style: AppTypography.of(context).bodyMedium!.copyWith(
+                          color: AppColors.of(context).textSecondary,
                         ),
                       ),
                       GestureDetector(
                         onTap: () => context.goNamed(RouteNames.signup),
                         child: Text(
                           'Sign Up',
-                          style: AppTypography.titleSmall.copyWith(
-                            color: AppColors.primary,
+                          style: AppTypography.of(context).titleSmall!.copyWith(
+                            color: AppColors.of(context).primaryAccent,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -784,21 +725,21 @@ class _SocialButton extends StatelessWidget {
       child: Container(
         height: 48,
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: AppColors.of(context).surface,
           borderRadius: AppSpacing.roundedMd,
-          border: Border.all(color: AppColors.border, width: 1.2),
+          border: Border.all(color: AppColors.of(context).border, width: 1.2),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 22, color: AppColors.textPrimary),
+            Icon(icon, size: 22, color: AppColors.of(context).textPrimary),
             const SizedBox(width: 8),
             Flexible(
               child: Text(
                 label,
-                style: AppTypography.titleSmall.copyWith(
-                  color: AppColors.textPrimary,
+                style: AppTypography.of(context).titleSmall!.copyWith(
+                  color: AppColors.of(context).textPrimary,
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
                 ),

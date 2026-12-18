@@ -1,0 +1,997 @@
+import json
+import logging
+import sqlite3
+from collections import OrderedDict
+from datetime import date, datetime, timedelta, timezone
+from threading import BoundedSemaphore, Lock
+from time import monotonic
+from typing import Annotated, Literal
+from uuid import UUID, uuid5, NAMESPACE_URL
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Response, UploadFile
+from pydantic import AwareDatetime, BaseModel
+from postgrest.exceptions import APIError
+
+from app.core.security import get_current_user
+from app.core.supabase_client import get_supabase_admin_client
+from app.schemas.study_plan import CreateStudyPlan, PlanStatus, StudyConfig, StudyProgress, StudyDeliveryPreferences
+from app.schemas.study_recommendation import StudyRecommendationRequest, StudyRecommendationResponse
+from app.services.extractor_service import extractor_service
+from app.services.study_material import (
+    build_sessions, fail, reminder_expiration, schedule, schedule_cutoff, schedule_zone, sections_from_text,
+    _local_instant, item_fingerprint,
+)
+from app.services.summary_service import summary_storage_service
+from app.services.study_recommendations import recommend_study, source_analysis
+from app.services import study_creation_jobs, study_notification_grants
+from app.services.study_performance import assessment, recommended_difficulty, daily_statistics, notification_priority, should_yield_daily_capacity
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+timing_log = logging.getLogger("uvicorn.error.study_planner")
+STORAGE_ERROR = "Study-plan storage is unavailable. Please try again."
+NON_CONTENT_FIELDS = {"weekdays", "start_date", "end_date", "timezone", "window_start",
+                      "window_end", "interval", "interval_unit", "frequency", "reminders", "difficulty_locked"}
+_draft_lock = Lock()
+_schedule_drafts = OrderedDict()
+_creation_capacity = BoundedSemaphore(2)
+
+
+def content_settings(config):
+    return {key: value for key, value in config.items() if key not in NON_CONTENT_FIELDS}
+
+
+def generate_scheduled_content(user_id, generation_id, config, sections, slots, previous_sessions=()):
+    # Retain generated material across schedule-only retries before the plan is saved.
+    key = (user_id, generation_id)
+    settings = content_settings(config.model_dump(mode="json", exclude={"id"}))
+    with _draft_lock:
+        draft = _schedule_drafts.get(key)
+        if draft is not None and draft[0] <= monotonic():
+            _schedule_drafts.pop(key)
+            draft = None
+    prior = draft[2] if draft and draft[1] == settings else []
+    reusable = prior if len(prior) == len(slots) else []
+    sessions = [
+        {**item, "at": instant.isoformat()}
+        for item, (instant, _) in zip(reusable, slots)
+    ]
+    if len(sessions) < len(slots):
+        namespace = uuid5(generation_id, f"additional/{len(sessions)}") if sessions else generation_id
+        sessions += build_sessions(namespace, config, sections, slots[len(sessions):],
+                                   previous_sessions=[*previous_sessions, *prior])
+    with _draft_lock:
+        _schedule_drafts[key] = (monotonic() + 3600, settings, sessions)
+        _schedule_drafts.move_to_end(key)
+        if len(_schedule_drafts) > 32:
+            _schedule_drafts.popitem(last=False)
+    return sessions
+
+
+def clear_schedule_draft(user_id, generation_id):
+    with _draft_lock:
+        _schedule_drafts.pop((user_id, generation_id), None)
+
+
+def validate_generated_schedule(sessions, config):
+    now = utc_now()
+    cutoff = schedule_cutoff(now)
+    generated = [(datetime.fromisoformat(item["at"]), item["mode"]) for item in sessions]
+    if any(instant <= cutoff for instant, _ in generated):
+        fail("A notification is now too close to its scheduled time. Choose a later window and retry. "
+             "Generated content is kept for a schedule-only retry.", 409)
+    try:
+        available = set(schedule(config.model_copy(update={"device_time": None}), now, require_confirmation=True))
+    except HTTPException as error:
+        fail(f"{error.detail} Generated content is kept for a schedule-only retry.", 409)
+    if len(generated) != len(set(generated)) or not set(generated).issubset(available):
+        fail("The generated sessions no longer match the selected schedule. Review the window and retry. "
+             "Generated content is kept for a schedule-only retry.", 409)
+
+
+def owner(user=Depends(get_current_user)) -> str:
+    return str(UUID(str(user.get("id") or user.get("sub"))))
+
+
+Owner = Annotated[str, Depends(owner)]
+
+
+def database():
+    try:
+        return get_supabase_admin_client()
+    except Exception as error:
+        storage_failure(error, "connect", "supabase")
+
+
+def storage_failure(error: Exception, operation: str, table: str):
+    # Upstream exception messages can contain request data or connection details.
+    code = getattr(error, "code", None)
+    safe_code = code if isinstance(code, str) and code.isascii() and code.isalnum() and len(code) <= 8 else "-"
+    logger.warning("Study plan storage failed: operation=%s table=%s error_type=%s code=%s",
+                   operation, table, type(error).__name__, safe_code)
+    if safe_code == "PGRST205" and table in {"study_plans", "study_sources"}:
+        logger.warning("Study Planner tables are missing from the Data API schema cache. "
+                       "Verify backend/migrations/001_study_planner.sql in the configured Supabase project.")
+    fail(STORAGE_ERROR, 503)
+
+
+def execute(query, *, table: str, operation: str, allow_duplicate: bool = False):
+    started = monotonic()
+    try:
+        data = query.execute().data
+        if not isinstance(data, list):
+            raise TypeError("Unexpected storage response")
+        return data
+    except APIError as error:
+        if allow_duplicate and error.code == "23505":
+            return []
+        storage_failure(error, operation, table)
+    except Exception as error:
+        storage_failure(error, operation, table)
+    finally:
+        timing_log.info("study_storage operation=%s table=%s elapsed_ms=%d",
+                        operation, table, (monotonic() - started) * 1000)
+
+
+def row(table, user_id, record_id):
+    query = database().table(table).select("*").eq("user_id", user_id).eq("id", str(record_id)).limit(1)
+    data = execute(query, table=table, operation="select")
+    return data[0] if data else None
+
+
+def insert(table, payload):
+    return execute(database().table(table).insert(payload), table=table, operation="insert", allow_duplicate=True)
+
+
+def plan(user_id, plan_id):
+    data = row("study_plans", user_id, plan_id)
+    if data is None or data["status"] == "deleted":
+        fail("This study plan is unavailable.", 404)
+    return data
+
+
+def update(data, changes):
+    query = (database().table("study_plans").update({**changes, "revision": data["revision"] + 1})
+             .eq("user_id", data["user_id"]).eq("id", data["id"]).eq("revision", data["revision"]))
+    result = execute(query, table="study_plans", operation="update")
+    if not result:
+        fail("The plan changed while you were working. Refresh and try again.", 409)
+    return result[0]
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
+
+
+def saved_content_type(config):
+    legacy = config.get("modes")
+    return config.get("content_type") or (legacy[0] if isinstance(legacy, list) and len(legacy) == 1 else None)
+
+
+def event(data, session, now):
+    progress = data["progress"].get(session["id"], {})
+    instant = datetime.fromisoformat(session["at"])
+    zone = schedule_zone(data["config"].get("timezone", "UTC"))
+    local = instant.astimezone(zone)
+    config = data["config"]
+    minute = local.hour * 60 + local.minute
+    within_plan = (not config.get("start_date") or local.date() >= date.fromisoformat(config["start_date"])) and (
+        not config.get("end_date") or local.date() <= date.fromisoformat(config["end_date"])) and (
+        not config.get("weekdays") or local.isoweekday() in config["weekdays"]) and (
+        config.get("window_start") is None or minute > config["window_start"]) and (
+        config.get("window_end") is None or minute <= config["window_end"])
+    expiry = reminder_expiration(instant, zone)
+    window_end = data["config"].get("window_end")
+    delivery_deadline = expiry
+    if window_end is not None:
+        local_end = instant.astimezone(zone).replace(
+            hour=window_end // 60, minute=window_end % 60, second=0, microsecond=0, fold=0,
+        )
+        delivery_deadline = min(expiry, local_end.astimezone(timezone.utc) + timedelta(minutes=1))
+    past = instant <= now
+    suppression = progress.get("delivery_status")
+    status = ("completed" if progress.get("completed") else
+              "cancelled" if data["status"] == "deleted" else
+              suppression if suppression in {"paused", "cancelled", "failed", "suppressed"} or (suppression == "deferred" and not past) else
+              "paused" if data["status"] == "paused" and (not past or progress.get("paused_at") or not data.get("progress")) else
+              "missed" if now >= delivery_deadline else "scheduled" if not past else "pending")
+    return {key: value for key, value in session.items() if key != "items"} | {
+        "status": status, "plan_id": data["id"], "source_id": data["source_id"],
+        "title": data["title"], "plan_status": data["status"],
+        "score": progress.get("score"), "out_of": progress.get("out_of"),
+        "recorded_at": progress.get("recorded_at"),
+        "delivery_reason": progress.get("delivery_reason"),
+        "expires_at": expiry.isoformat(), "delivery_deadline": delivery_deadline.isoformat(),
+        "reminders": within_plan and data["config"]["reminders"] and saved_content_type(data["config"]) == session["mode"],
+    }
+
+
+def plan_response(data):
+    now = utc_now()
+    return {"id": data["id"], "title": data["title"], "status": data["status"],
+            "config": data["config"], "events": [event(data, item, now) for item in data["sessions"]]}
+
+
+def source_response(source):
+    return {"id": source["id"], "title": source["title"], "word_count": source_analysis(source).word_count,
+            "topics": [{"id": section["id"], "label": section["label"]} for section in source["sections"]]}
+
+
+@router.post("/sources")
+def prepare_source(
+    user_id: Owner,
+    file: UploadFile | None = File(None),
+    raw_text: str | None = Form(None),
+    document_id: UUID | None = Form(None),
+    summary_id: UUID | None = Form(None),
+):
+    if sum(value is not None for value in (file, raw_text, document_id)) != 1:
+        fail("Provide one source document or pasted text.")
+    if document_id:
+        existing = row("study_sources", user_id, document_id)
+        if existing:
+            return source_response(existing)
+        summary = summary_storage_service.get_summary_by_id(user_id, str(summary_id)) if summary_id else None
+        text = summary_storage_service.get_document_text(user_id, str(document_id), require_complete=True)
+        if not text:
+            fail("The full original source is unavailable. Select the original document to continue.", 404)
+        text = extractor_service.validate_content_length(text)
+        title = summary.title if summary and summary.document_id == str(document_id) else "Study material"
+        source_id = str(document_id)
+    else:
+        if file:
+            if file.size is not None and file.size > 50 * 1024 * 1024:
+                fail("The document exceeds the 50 MB upload limit.", 413)
+            text, title, kind = extractor_service.extract_from_upload(file, preserve_structure=True)
+        else:
+            text, title = extractor_service.extract_from_raw_text(raw_text)
+        source_id = str(uuid5(NAMESPACE_URL, f"{user_id}/{title}/{text}"))
+        if file:
+            insert("documents", {"id": source_id, "user_id": user_id, "title": (file.filename or title).split("/")[-1].split("\\")[-1],
+                                 "type": kind, "source_type": "document", "word_count": extractor_service.count_words(text),
+                                 "size_bytes": len(text.encode("utf-8")), "status": "ready", "extracted_text": text})
+        existing = row("study_sources", user_id, source_id)
+        if existing:
+            return source_response(existing)
+    prepared = {"id": source_id, "user_id": user_id, "title": title,
+                "word_count": extractor_service.count_words(text), "sections": sections_from_text(text)}
+    inserted = insert("study_sources", prepared)
+    if inserted:
+        return source_response(inserted[0])
+    # A retry can race with the first upload. Only an owner-scoped stored
+    # record can be returned as ready when the insert didn't return a row.
+    saved = row("study_sources", user_id, source_id)
+    if saved is None:
+        fail("Could not save this study material. Please retry.", 409)
+    return source_response(saved)
+
+
+@router.get("/sources/{source_id}")
+def get_source(source_id: UUID, user_id: Owner):
+    source = row("study_sources", user_id, source_id)
+    if source is None:
+        fail("The original study source is unavailable.", 404)
+    return source_response(source)
+
+
+@router.post("/sources/{source_id}/recommendation", response_model=StudyRecommendationResponse)
+def get_recommendation(
+    source_id: UUID, request: StudyRecommendationRequest, user_id: Owner,
+):
+    source = row("study_sources", user_id, source_id)
+    if source is None:
+        fail("The original study source is unavailable.", 404)
+    query = (database().table("study_plans").select("config").eq("user_id", user_id)
+             .neq("status", "deleted").order("created_at", desc=True).limit(1))
+    prior = execute(query, table="study_plans", operation="recommendation preferences")
+    return recommend_study(source, request, utc_now, prior[0]["config"] if prior else None)
+
+
+@router.post("")
+def create(config: CreateStudyPlan, user_id: Owner):
+    return plan_response(create_plan(config, user_id))
+
+
+def create_plan(config, user_id, *, stage=None, checkpoint=()):
+    started = monotonic()
+    values = config.model_dump(mode="json", exclude={"id"}, exclude_none=True)
+    previous = row("study_plans", user_id, config.id)
+    if previous:
+        if previous["config"] != values or previous["status"] == "deleted":
+            fail("This submission ID already belongs to another plan configuration.", 409)
+        return previous
+    source = row("study_sources", user_id, config.source_id)
+    if source is None:
+        fail("The original study source is unavailable.", 404)
+    slots = schedule(config, utc_now(), require_confirmation=True)
+    timing_log.info("study_creation validated mode=%s sessions=%d elapsed_ms=%d",
+                    config.content_type, len(slots), (monotonic() - started) * 1000)
+    prepared_at = monotonic()
+    if stage is None:
+        sessions = generate_scheduled_content(user_id, config.id, config, source["sections"], slots)
+    elif checkpoint and len(checkpoint) == len(slots):
+        stage("organizing")
+        sessions = [{**item, "at": instant.isoformat()} for item, (instant, _) in zip(checkpoint, slots)]
+    else:
+        stage("preparing")
+        sessions = build_sessions(config.id, config, source["sections"], slots, previous_sessions=checkpoint,
+                                  on_organizing=lambda: stage("organizing"))
+    if stage is not None:
+        stage("organizing", sessions=sessions)
+    validate_generated_schedule(sessions, config)
+    timing_log.info("study_creation organized mode=%s sessions=%d elapsed_ms=%d",
+                    config.content_type, len(sessions), (monotonic() - prepared_at) * 1000)
+    if stage is not None:
+        stage("saving")
+    inserted = insert("study_plans", {"id": str(config.id), "user_id": user_id, "source_id": source["id"],
+                                      "title": source["title"], "config": values, "sessions": sessions})
+    saved = inserted[0] if inserted else plan(user_id, config.id)
+    if saved["config"] != values:
+        fail("This submission ID already belongs to another plan configuration.", 409)
+    clear_schedule_draft(user_id, config.id)
+    timing_log.info("study_creation saved mode=%s sessions=%d elapsed_ms=%d",
+                    config.content_type, len(sessions), (monotonic() - started) * 1000)
+    return saved
+
+
+def run_creation_job(user_id, plan_id):
+    if not _creation_capacity.acquire(blocking=False):
+        return
+    job = None
+    try:
+        job = study_creation_jobs.claim(user_id, plan_id)
+        if job is None:
+            return
+
+        def stage(name, **kwargs):
+            if not study_creation_jobs.set_stage(job, name, **kwargs):
+                fail("Study plan preparation was interrupted. Please retry.", 503)
+
+        config = CreateStudyPlan.model_validate_json(job["request"])
+        create_plan(config, user_id, stage=stage,
+                    checkpoint=json.loads(job["sessions"]) if job["sessions"] else ())
+        stage("completed")
+    except Exception as error:
+        try:
+            if job is not None:
+                known = isinstance(error, HTTPException) and isinstance(error.detail, str)
+                study_creation_jobs.set_stage(
+                    job, "failed",
+                    error=error.detail if known else "We couldn’t prepare your study plan. Please retry.",
+                    error_code=error.status_code if known else 503,
+                )
+        except sqlite3.Error:
+            logger.warning("study_creation could not store a failure status")
+        logger.warning("study_creation interrupted error_type=%s status=%s",
+                       type(error).__name__, getattr(error, "status_code", "-"))
+    finally:
+        _creation_capacity.release()
+
+
+def creation_status(job, user_id, plan_id, tasks):
+    stage = job["stage"]
+    if study_creation_jobs.can_start(job):
+        tasks.add_task(run_creation_job, user_id, plan_id)
+    return {
+        "stage": stage,
+        **({"events": plan_response(plan(user_id, plan_id))["events"]} if stage == "completed" else {}),
+        **({"error": job["error"], "error_code": job["error_code"]} if stage == "failed" else {}),
+    }
+
+
+@router.post("/creation-jobs", status_code=202)
+def start_creation(config: CreateStudyPlan, user_id: Owner, tasks: BackgroundTasks, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    if config.device_time is not None and abs(config.device_time - utc_now()).total_seconds() > 300:
+        fail("Your device clock differs from the server. Set the device date and time automatically and retry.")
+    values = config.model_dump(mode="json", exclude={"id"}, exclude_none=True)
+    request = config.model_dump(mode="json") | {"confirmed_slots": config.confirmed_slots}
+    plan_id = str(config.id)
+    try:
+        job = study_creation_jobs.enqueue(user_id, plan_id, request, values, content_settings)
+    except sqlite3.Error as error:
+        storage_failure(error, "enqueue", "study_creation")
+    if job is None:
+        fail("This submission is already being processed with different settings.", 409)
+    return creation_status(job, user_id, plan_id, tasks)
+
+
+@router.get("/creation-jobs/{plan_id}")
+def get_creation(plan_id: UUID, user_id: Owner, tasks: BackgroundTasks, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        job = study_creation_jobs.get(user_id, str(plan_id))
+    except sqlite3.Error as error:
+        storage_failure(error, "status", "study_creation")
+    if job is None:
+        fail("This study plan submission is unavailable.", 404)
+    return creation_status(job, user_id, str(plan_id), tasks)
+
+
+@router.get("/events")
+def events(user_id: Owner, response: Response, notification_material: bool = False):
+    data = user_plans(user_id)
+    now = utc_now()
+    delivery = delivery_records(user_id) if data else {}
+    if notification_material:
+        response.headers["Cache-Control"] = "no-store"
+    result = []
+    for plan_row in data:
+        for session in plan_row["sessions"]:
+            entry = delivery_event(plan_row, session, now, delivery)
+            if notification_material:
+                entry["educational_priority"] = notification_priority(plan_row, session, now)
+            if (notification_material and plan_row["status"] == "active" and entry["reminders"]
+                    and entry["status"] in {"scheduled", "pending", "deferred", "delivered"} and datetime.fromisoformat(entry["expires_at"]) > now):
+                entry["notification"] = notification_payload(user_id, plan_row, session, entry["expires_at"])
+            result.append(entry)
+    return sorted(result, key=lambda entry: (entry["at"], -entry.get("educational_priority", 0)))
+
+
+def notification_payload(user_id, data, session, expires_at):
+    fields = {
+        "quiz": {"id", "question", "options", "correct", "explanation"},
+        "flashcards": {"id", "front", "back"},
+        "summary": {"id", "title", "paragraphs"},
+        "keyPoints": {"id", "point"},
+    }[session["mode"]]
+    quiz_type = session.get("quiz_type", data["config"].get("quiz_type"))
+    return {
+        "owner": user_id,
+        "grant": study_notification_grants.issue(user_id, data["id"], session["id"], session["at"], expires_at),
+        "deliveryGrant": study_notification_grants.issue(user_id, data["id"], session["id"], session["at"], expires_at, purpose="delivery-android"),
+        "multipleAnswers": quiz_type == "Multiple-Answer Multiple Choice",
+        "items": [{key: value for key, value in item.items() if key in fields} for item in session["items"]],
+        "progress": {key: value for key, value in data["progress"].get(session["id"], {}).items()
+                     if key in {"answers", "reviewed"}},
+    }
+
+
+def user_plans(user_id: str, *, include_deleted=False):
+    query = database().table("study_plans").select("*").eq("user_id", user_id)
+    if not include_deleted:
+        query = query.neq("status", "deleted")
+    return execute(query, table="study_plans", operation="select")
+
+
+def delivery_preferences(user_id):
+    rows = execute(database().table("study_delivery_preferences").select("*").eq("user_id", user_id).limit(1),
+                   table="study_delivery_preferences", operation="select")
+    defaults = StudyDeliveryPreferences().model_dump()
+    return {key: rows[0].get(key, value) if rows else value for key, value in defaults.items()}
+
+
+@router.get("/delivery/preferences")
+def get_delivery_preferences(user_id: Owner):
+    return delivery_preferences(user_id)
+
+
+@router.put("/delivery/preferences")
+def set_delivery_preferences(request: StudyDeliveryPreferences, user_id: Owner):
+    schedule_zone(request.timezone)
+    values = request.model_dump()
+    execute(database().table("study_delivery_preferences").upsert({"user_id": user_id, **values}),
+            table="study_delivery_preferences", operation="upsert")
+    return values
+
+
+@router.patch("/delivery/preferences/enabled")
+def set_delivery_enabled(user_id: Owner, enabled: bool):
+    execute(database().table("study_delivery_preferences").upsert({"user_id": user_id, "enabled": enabled}, default_to_null=False),
+            table="study_delivery_preferences", operation="upsert")
+    return {"enabled": enabled}
+
+
+@router.patch("/delivery/preferences/timezone")
+def update_delivery_timezone(user_id: Owner, timezone_id: str, initial_enabled: bool = True):
+    schedule_zone(timezone_id)
+    values = delivery_preferences(user_id)
+    execute(database().table("study_delivery_preferences").upsert({"user_id": user_id, **values, "enabled": initial_enabled}, ignore_duplicates=True),
+            table="study_delivery_preferences", operation="initialize")
+    rows = execute(database().table("study_delivery_preferences").update({"timezone": timezone_id}).eq("user_id", user_id),
+                   table="study_delivery_preferences", operation="timezone")
+    return {"enabled": rows[0]["enabled"] if rows else values["enabled"]}
+
+
+def reserve_delivery(data, session):
+    now = utc_now()
+    entry = event(data, session, now)
+    if not entry["reminders"]:
+        return "inactive"
+    deadline = min(datetime.fromisoformat(entry["delivery_deadline"]),
+                   datetime.fromisoformat(session["at"]) + timedelta(minutes=2))
+    preferences = delivery_preferences(data["user_id"])
+    if preferences["daily_limit"] is not None and now < deadline:
+        records = delivery_records(data["user_id"])
+        if should_yield_daily_capacity(data["id"], user_plans(data["user_id"]), records, preferences, now,
+                                       schedule_zone(preferences["timezone"])):
+            insert("study_delivery_log", {"user_id": data["user_id"], "plan_id": data["id"], "session_id": session["id"],
+                                          "scheduled_at": session["at"], "state": "suppressed", "reason": "fairness"})
+            defer_restricted_session(data, session, "fairness")
+            return "fairness"
+    try:
+        result = database().rpc("reserve_study_delivery", {
+            "p_owner": data["user_id"], "p_plan": data["id"], "p_session": session["id"],
+            "p_due": session["at"], "p_deadline": deadline.isoformat(),
+            "p_zone": data["config"].get("timezone", "UTC"),
+        }).execute().data
+    except Exception as error:
+        storage_failure(error, "reserve", "study_delivery_log")
+    if result in {"quiet_hours", "daily_limit"}:
+        defer_restricted_session(data, session, result)
+    return result
+
+
+@router.post("/{plan_id}/sessions/{session_id}/delivery")
+def claim_delivery(plan_id: UUID, session_id: UUID, platform: Literal["web", "android"] = "web",
+                   grant: Annotated[str, Header(alias="X-Study-Progress-Grant")] = ""):
+    data, session = active_notification(plan_id, session_id, grant, purpose=f"delivery-{platform}")
+    decision = reserve_delivery(data, session)
+    if decision == "allowed":
+        return {"allowed": True, **({"material": notification_payload(data["user_id"], data, session,
+                event(data, session, utc_now())["expires_at"])} if platform == "android" else {})}
+    if platform == "android" and decision in {"quiet_hours", "daily_limit", "fairness"}:
+        updated = plan(data["user_id"], plan_id)
+        item = locate(updated, session_id)
+        if item["at"] != session["at"]:
+            entry = event(updated, item, utc_now())
+            return {"allowed": False, "replacement": {"at": int(datetime.fromisoformat(item["at"]).timestamp()*1000),
+                    "expires_at": int(datetime.fromisoformat(entry["expires_at"]).timestamp()*1000),
+                    "delivery_deadline": int(datetime.fromisoformat(entry["delivery_deadline"]).timestamp()*1000),
+                    "material": notification_payload(data["user_id"], updated, item, entry["expires_at"])}}
+    return {"allowed": False}
+
+
+@router.post("/{plan_id}/sessions/{session_id}/delivery-result")
+def report_delivery(plan_id: UUID, session_id: UUID, presented: bool, platform: Literal["web", "android"] = "web",
+                    grant: Annotated[str, Header(alias="X-Study-Progress-Grant")] = ""):
+    user_id, due = study_notification_grants.verify(grant, plan_id, session_id, utc_now(), purpose=f"delivery-{platform}")
+    execute(database().table("study_delivery_log").update({"state": "presented" if presented else "failed"})
+            .eq("user_id", user_id).eq("plan_id", str(plan_id)).eq("session_id", str(session_id))
+            .gte("scheduled_at", datetime.fromtimestamp(due, timezone.utc).isoformat())
+            .lt("scheduled_at", datetime.fromtimestamp(due + 1, timezone.utc).isoformat()).eq("state", "reserved"),
+            table="study_delivery_log", operation="presentation")
+    return {"ok": True}
+
+
+def delivery_records(user_id):
+    result = []
+    while True:
+        batch = execute(database().table("study_delivery_log").select("*").eq("user_id", user_id)
+                        .order("scheduled_at").order("session_id").range(len(result), len(result) + 499),
+                        table="study_delivery_log", operation="select")
+        result += batch
+        if len(batch) < 500:
+            break
+    return {(item["plan_id"], item["session_id"], datetime.fromisoformat(item["scheduled_at"])): item for item in result}
+
+
+def delivery_event(data, session, now, records):
+    entry = event(data, session, now)
+    record = records.get((data["id"], session["id"], datetime.fromisoformat(session["at"])) )
+    if record:
+        entry["delivery_state"] = record["state"]
+        entry["delivery_reason"] = record.get("reason")
+        if entry["status"] not in {"completed", "cancelled", "paused"}:
+            if record["state"] == "suppressed":
+                entry["status"] = "suppressed"
+            elif record["state"] == "failed":
+                entry["status"] = "failed"
+            elif record["state"] == "presented" and now < datetime.fromisoformat(entry["expires_at"]):
+                entry["status"] = "delivered"
+    return entry
+
+
+@router.get("/learning/progress")
+def learning_progress(user_id: Owner, day: date | None = None, timezone_id: str = "UTC"):
+    now = utc_now()
+    zone = schedule_zone(timezone_id)
+    plans = user_plans(user_id, include_deleted=True)
+    records = delivery_records(user_id)
+    statistics = daily_statistics(plans, day or now.astimezone(zone).date(), zone, now,
+                                 lambda plan, item, instant: delivery_event(plan, item, instant, records)["status"])
+    weak = []
+    for data in plans:
+        if data["status"] == "deleted":
+            continue
+        evidence = assessment(data, now)
+        for topic in evidence:
+            if topic["weak"]:
+                matching = [item for item in data["sessions"] if any(
+                    (question.get("reference") or question.get("topic")) == topic["topic"] for question in item["items"])]
+                next_session = next((item for item in matching if datetime.fromisoformat(item["at"]) > now), matching[-1] if matching else None)
+                weak.append({**topic, "title": data["title"], "plan_id": data["id"],
+                             "session_id": next_session["id"] if next_session else None,
+                             "difficulty": recommended_difficulty(data, evidence)})
+    return {"daily": statistics, "weak_topics": weak}
+
+
+def revise_future_material(user_id, plan_id):
+    """Best-effort adaptation after durable progress; a failure leaves the valid plan intact."""
+    try:
+        preferences = delivery_preferences(user_id)
+        if not (preferences["smart_revision"] or preferences["adaptive_difficulty"]):
+            return
+        current = plan(user_id, plan_id)
+        if current["status"] != "active" or saved_content_type(current["config"]) != "quiz":
+            return
+        now = utc_now()
+        evidence = assessment(current, now)
+        future = [item for item in current["sessions"] if item["mode"] == "quiz"
+                  and datetime.fromisoformat(item["at"]) > now + timedelta(minutes=5)
+                  and not current["progress"].get(item["id"], {}).get("answers")]
+        if not future or not evidence:
+            return
+        # Prefer an already prepared alternative assignment, preserving total coverage.
+        first = future[0]
+        weak = {topic["topic"] for topic in evidence if topic["weak"]
+                and datetime.fromisoformat(topic["next_revision"]) <= datetime.fromisoformat(first["at"])}
+        def weight(session):
+            return sum((item.get("reference") or item.get("topic")) in weak for item in session["items"])
+        strongest = max(future, key=weight) if preferences["smart_revision"] else first
+        replacements = {}
+        if strongest is not first and weight(strongest) > weight(first):
+            for target, source in ((first, strongest), (strongest, first)):
+                replacements[target["id"]] = {**target, "items": [
+                    {**item, "id": str(uuid5(UUID(target["id"]), str(index)))}
+                    for index, item in enumerate(source["items"])]}
+        target = replacements.get(first["id"], first)
+        difficulty = recommended_difficulty(current, evidence) if preferences["adaptive_difficulty"] else current["config"]["quiz_difficulty"]
+        if difficulty != current["config"]["quiz_difficulty"] and any(item.get("difficulty") != difficulty for item in target["items"]):
+            source = row("study_sources", user_id, current["source_id"])
+            if source:
+                references = {item.get("reference") for item in target["items"]}
+                config = StudyConfig.model_validate(current["config"])
+                selected = [section["id"] for section in source["sections"]
+                            if section["id"] in config.topics and section["label"] in references]
+                if selected:
+                    adapted = config.model_copy(update={"topics": selected, "quiz_difficulty": difficulty})
+                    generated = build_sessions(uuid5(UUID(current["id"]), f'adaptive/{current["revision"]}'), adapted,
+                                               source["sections"], [(datetime.fromisoformat(target["at"]), "quiz")])[0]
+                    old_questions = {item_fingerprint("quiz", item) for item in target["items"]}
+                    if (datetime.fromisoformat(target["at"]) > schedule_cutoff(utc_now())
+                            and any(item_fingerprint("quiz", item) not in old_questions for item in generated["items"])):
+                        replacements[target["id"]] = {**target, "items": [
+                            {**item, "id": str(uuid5(UUID(target["id"]), str(index)))}
+                            for index, item in enumerate(generated["items"])], "adaptive_difficulty": difficulty}
+        if replacements:
+            update(current, {"sessions": [replacements.get(item["id"], item) for item in current["sessions"]]})
+    except Exception as error:
+        logger.info("Study revision retained existing assignment: %s", type(error).__name__)
+
+
+def notification_history(data, now, records=None):
+    for item in data["sessions"]:
+        progress = data["progress"].get(item["id"], {})
+        historical = records and any(key[0] == data["id"] and key[1] == item["id"] for key in records)
+        if (data["config"]["reminders"] or historical) and not progress.get("notification_hidden"):
+            yield {**event(data, item, now), "read": bool(progress.get("notification_read")) or datetime.fromisoformat(item["at"]) > now}
+
+
+@router.get("/history")
+def history(user_id: Owner):
+    rows = user_plans(user_id, include_deleted=True)
+    now = utc_now()
+    records = delivery_records(user_id)
+    entries = []
+    for data in rows:
+        for item in notification_history(data, now, records):
+            session = locate(data, item["id"])
+            entries.append({**item, **delivery_event(data, session, now, records)})
+    return sorted(entries, key=lambda item: item["at"], reverse=True)
+
+
+@router.patch("/history")
+def mark_history_read(user_id: Owner):
+    rows = user_plans(user_id, include_deleted=True)
+    now = utc_now()
+    records = delivery_records(user_id)
+    for data in rows:
+        unread = [item["id"] for item in notification_history(data, now, records) if not item["read"]]
+        if unread:
+            progress = {**data["progress"], **{
+                key: {**data["progress"].get(key, {}), "notification_read": True} for key in unread
+            }}
+            update(data, {"progress": progress})
+    return {"ok": True}
+
+
+@router.patch("/{plan_id}/history/{session_id}")
+def update_history(plan_id: UUID, session_id: UUID, user_id: Owner, hide: bool = False):
+    data = row("study_plans", user_id, plan_id)
+    if data is None:
+        fail("This study plan is unavailable.", 404)
+    sid = str(session_id)
+    if not any(item["id"] == sid for item in notification_history(data, utc_now(), delivery_records(user_id))):
+        fail("This reminder is unavailable.", 404)
+    field = "notification_hidden" if hide else "notification_read"
+    progress = {**data["progress"], sid: {**data["progress"].get(sid, {}), field: True}}
+    update(data, {"progress": progress})
+    return {"ok": True}
+
+
+@router.get("/{plan_id}")
+def get_plan(plan_id: UUID, user_id: Owner):
+    return plan_response(plan(user_id, plan_id))
+
+
+@router.put("/{plan_id}")
+def edit(plan_id: UUID, config: StudyConfig, user_id: Owner):
+    current = plan(user_id, plan_id)
+    values = config.model_dump(mode="json", exclude_none=True)
+    if values == current["config"]:
+        return plan_response(current)
+    if config.source_id != UUID(current["source_id"]):
+        fail("Create a new plan to change the source material.")
+    now = utc_now()
+    slots = schedule(config, now, require_confirmation=True)
+    history = [item for item in current["sessions"] if datetime.fromisoformat(item["at"]) <= now
+               or any(current["progress"].get(item["id"], {}).get(key) for key in ("answers", "reviewed", "completed"))]
+    # Keep future content for schedule-only changes and generate missing slots.
+    reusable = content_settings(values) == content_settings(current["config"])
+    if config.difficulty_locked and config.quiz_difficulty != "Mixed" and config.content_type == "quiz":
+        reusable = reusable and all(item.get("difficulty") == config.quiz_difficulty
+                                    for session in current["sessions"] if session not in history for item in session["items"])
+    available = [item for item in current["sessions"]
+                 if reusable and item["mode"] == config.content_type and item not in history]
+    occupied = {datetime.fromisoformat(item["at"]) for item in history}
+    zone = schedule_zone(config.timezone)
+    from collections import Counter
+    historical_days = Counter(instant.astimezone(zone).date() for instant in occupied)
+    requested_days = Counter(instant.astimezone(zone).date() for instant, _ in slots if instant not in occupied)
+    if any(historical_days[day] + count > config.frequency for day, count in requested_days.items()):
+        fail("Existing sessions and the proposed schedule exceed this plan’s daily notification limit. Choose a later date or fewer available sessions.", 409)
+    future, missing = [], []
+    for instant, mode in slots:
+        if instant in occupied:
+            continue
+        if available:
+            future.append({**available.pop(0), "at": instant.isoformat()})
+        else:
+            missing.append((instant, mode))
+    revision_id = uuid5(plan_id, str(current["revision"] + 1))
+    if missing:
+        source = row("study_sources", user_id, config.source_id)
+        if source is None:
+            fail("The original study source is unavailable.", 404)
+        saved_quizzes = []
+        if reusable and config.content_type == "quiz":
+            saved_quizzes = [
+                session for session in history
+                if session["mode"] == "quiz"
+                and session.get("quiz_type") == config.quiz_type
+                and all(config.quiz_difficulty == "Mixed" or item.get("difficulty") == config.quiz_difficulty
+                        for item in session["items"])
+            ]
+        future += generate_scheduled_content(user_id, revision_id, config, source["sections"], missing,
+                                             previous_sessions=[*future, *saved_quizzes])
+    validate_generated_schedule(future, config)
+    all_sessions = sorted(history + future, key=lambda item: item["at"])
+    retained_ids = {item["id"] for item in history}
+    saved_progress = {key: value for key, value in current["progress"].items() if key in retained_ids}
+    saved = update(current, {"config": values, "sessions": all_sessions, "progress": saved_progress})
+    clear_schedule_draft(user_id, revision_id)
+    return plan_response(saved)
+
+
+@router.patch("/{plan_id}/status")
+def change_status(plan_id: UUID, request: PlanStatus, user_id: Owner):
+    current = plan(user_id, plan_id)
+    if request.status != current["status"]:
+        now = utc_now()
+        progress = {key: dict(value) for key, value in current["progress"].items()}
+        future = [item for item in current["sessions"] if datetime.fromisoformat(item["at"]) > now
+                  and not progress.get(item["id"], {}).get("completed")]
+        if request.status == "active" and not future:
+            fail("This plan has no future sessions. Edit the schedule to resume.")
+        if request.status == "active" and not request.confirm_remaining:
+            elapsed = sum(progress.get(item["id"], {}).get("delivery_status") == "paused"
+                          and datetime.fromisoformat(item["at"]) <= now for item in current["sessions"])
+            if elapsed:
+                fail(f"{elapsed} paused sessions have elapsed. {len(future)} future sessions remain. Confirm the remaining schedule or edit the plan.", 409)
+        for item in current["sessions"]:
+            sid = item["id"]
+            entry = progress.get(sid, {})
+            if entry.get("completed"):
+                continue
+            if request.status in {"paused", "deleted"} and item in future:
+                progress[sid] = {**entry, "delivery_status": "paused" if request.status == "paused" else "cancelled",
+                                 "paused_at": now.isoformat()}
+            elif request.status == "active" and item in future and entry.get("delivery_status") == "paused":
+                progress[sid] = {key: value for key, value in entry.items()
+                                 if key not in {"delivery_status", "paused_at"}}
+        current = update(current, {"status": request.status, "progress": progress})
+    return plan_response(current)
+
+
+def locate(data, session_id):
+    session = next((item for item in data["sessions"] if item["id"] == str(session_id)), None)
+    if session is None:
+        fail("This study session is unavailable.", 404)
+    return session
+
+
+def reschedule_options(data, session, now, allowed=lambda _: True):
+    if data["status"] != "active" or event(data, session, now)["status"] == "completed":
+        return []
+    config = data["config"]
+    zone = schedule_zone(config.get("timezone", "UTC"))
+    start = max(date.fromisoformat(config["start_date"]), now.astimezone(zone).date())
+    end = date.fromisoformat(config["end_date"])
+    occupied = [datetime.fromisoformat(item["at"]) for item in data["sessions"] if item["id"] != session["id"]]
+    interval = config["interval"]
+    result = []
+    for offset in range(max(0, (end - start).days + 1)):
+        day = start + timedelta(days=offset)
+        if day.isoweekday() not in config["weekdays"]:
+            continue
+        daily = [instant for instant in occupied if instant.astimezone(zone).date() == day]
+        if len(daily) >= config["frequency"]:
+            continue
+        for minute in range(config["window_start"] + interval, config["window_end"] + 1, interval):
+            instant = _local_instant(day, minute, zone)
+            if (instant and instant > schedule_cutoff(now) and allowed(instant)
+                    and all(abs(instant - other) >= timedelta(minutes=interval) for other in daily)):
+                result.append(instant)
+                if len(result) == 30:
+                    return result
+    return result
+
+
+def policy_reschedule_options(data, session, now, reason=None):
+    from collections import Counter
+    preferences = delivery_preferences(data["user_id"])
+    if not preferences["enabled"] or not data["config"]["reminders"]:
+        return []
+    zone = schedule_zone(preferences["timezone"])
+    limit = preferences["daily_limit"]
+    counts = Counter()
+    if limit is not None:
+        for plan_row in user_plans(data["user_id"]):
+            if plan_row["status"] != "active" or not plan_row["config"]["reminders"]:
+                continue
+            for item in plan_row["sessions"]:
+                instant = datetime.fromisoformat(item["at"])
+                if item["id"] != session["id"] and instant > now and not plan_row["progress"].get(item["id"], {}).get("completed"):
+                    counts[instant.astimezone(zone).date()] += 1
+        for record in delivery_records(data["user_id"]).values():
+            if record["state"] != "suppressed":
+                counts[datetime.fromisoformat(record["attempted_at"]).astimezone(zone).date()] += 1
+    def allowed(instant):
+        local = instant.astimezone(zone)
+        minute = local.hour * 60 + local.minute
+        start, end = preferences["quiet_start"], preferences["quiet_end"]
+        quiet = preferences["quiet_enabled"] and (start <= minute < end if start < end else minute >= start or minute < end)
+        return (not quiet and not (reason == "daily_limit" and local.date() == now.astimezone(zone).date())
+                and (limit is None or counts[local.date()] < limit))
+    return reschedule_options(data, session, now, allowed)
+
+
+def defer_restricted_session(data, session, reason):
+    """Use free, valid original-period capacity only; otherwise retain the missed material."""
+    try:
+        current = plan(data["user_id"], data["id"])
+        live = locate(current, session["id"])
+        if live["at"] != session["at"] or current["status"] != "active":
+            return
+        now = utc_now()
+        for instant in policy_reschedule_options(current, live, now, reason):
+            updated_item = {**live, "at": instant.isoformat(), "original_at": live.get("original_at", live["at"])}
+            progress = {**current["progress"], live["id"]: {**current["progress"].get(live["id"], {}), "delivery_status": "deferred", "delivery_reason": reason}}
+            update(current, {"sessions": sorted([updated_item if item["id"] == live["id"] else item for item in current["sessions"]], key=lambda item: item["at"]), "progress": progress})
+            return
+    except Exception as error:
+        logger.info("Study deferral retained original history: %s", type(error).__name__)
+
+
+class RescheduleRequest(BaseModel):
+    at: AwareDatetime
+
+
+@router.get("/{plan_id}/sessions/{session_id}/reschedule")
+def get_reschedule_options(plan_id: UUID, session_id: UUID, user_id: Owner):
+    data = plan(user_id, plan_id)
+    return [instant.isoformat() for instant in policy_reschedule_options(data, locate(data, session_id), utc_now())]
+
+
+@router.post("/{plan_id}/sessions/{session_id}/reschedule")
+def reschedule_session(plan_id: UUID, session_id: UUID, request: RescheduleRequest, user_id: Owner):
+    data = plan(user_id, plan_id)
+    session = locate(data, session_id)
+    if request.at not in policy_reschedule_options(data, session, utc_now()):
+        fail("That time no longer fits this plan. Choose another time or revise the schedule.", 409)
+    progress = {key: dict(value) for key, value in data["progress"].items()}
+    previous = progress.get(session["id"], {})
+    progress[session["id"]] = {key: value for key, value in previous.items()
+                               if key not in {"delivery_status", "delivery_reason", "paused_at", "notification_read", "notification_hidden"}}
+    updated_session = {**session, "at": request.at.isoformat(), "original_at": session.get("original_at", session["at"])}
+    updated = update(data, {"sessions": sorted([updated_session if item["id"] == session["id"] else item
+                                                for item in data["sessions"]], key=lambda item: item["at"]),
+                            "progress": progress})
+    return session_response(updated, updated_session)
+
+
+def session_response(data, session):
+    progress = data["progress"].get(session["id"], {})
+    items = [{key: value for key, value in item.items() if key not in {"learning_units", "learning_claims"}}
+             for item in session["items"]]
+    if session["mode"] == "quiz" and not progress.get("completed"):
+        items = [{key: value for key, value in item.items() if key not in {"correct", "explanation", "evidence"}}
+                 for item in items]
+    return {**event(data, session, utc_now()), "items": items, "progress": progress}
+
+
+@router.get("/{plan_id}/sessions/{session_id}")
+def get_session(plan_id: UUID, session_id: UUID, user_id: Owner):
+    data = plan(user_id, plan_id)
+    return session_response(data, locate(data, session_id))
+
+
+@router.put("/{plan_id}/sessions/{session_id}/progress")
+def save_progress(plan_id: UUID, session_id: UUID, request: StudyProgress, user_id: Owner, tasks: BackgroundTasks):
+    data = plan(user_id, plan_id)
+    session = locate(data, session_id)
+    saved = record_progress(data, session, request)
+    if session["mode"] == "quiz" and not data["progress"].get(session["id"], {}).get("completed") and saved["progress"].get(session["id"], {}).get("completed"):
+        tasks.add_task(revise_future_material, user_id, plan_id)
+    return session_response(saved, session)
+
+
+@router.put("/{plan_id}/sessions/{session_id}/notification-progress", status_code=204)
+def save_notification_progress(plan_id: UUID, session_id: UUID, request: StudyProgress, tasks: BackgroundTasks,
+                               grant: Annotated[str, Header(alias="X-Study-Progress-Grant")] = ""):
+    data, session = active_notification(plan_id, session_id, grant)
+    saved = record_progress(data, session, request, from_notification=True)
+    if session["mode"] == "quiz" and not data["progress"].get(session["id"], {}).get("completed") and saved["progress"].get(session["id"], {}).get("completed"):
+        tasks.add_task(revise_future_material, data["user_id"], plan_id)
+    return Response(status_code=204)
+
+
+def active_notification(plan_id, session_id, grant, *, purpose="progress"):
+    user_id, due = study_notification_grants.verify(grant, plan_id, session_id, utc_now(), purpose=purpose)
+    data = plan(user_id, plan_id)
+    session = locate(data, session_id)
+    if (utc_now().timestamp() < datetime.fromisoformat(session["at"]).timestamp()
+            or int(datetime.fromisoformat(session["at"]).timestamp()) != due
+            or data["status"] != "active" or not data["config"]["reminders"]
+            or saved_content_type(data["config"]) != session["mode"]):
+        fail("This study notification is no longer active.", 410)
+    return data, session
+
+
+def record_progress(data, session, request: StudyProgress, *, from_notification=False):
+    session_id = session["id"]
+    previous = data["progress"].get(session_id, {})
+    if previous.get("completed"):
+        return data
+    item_ids = {item["id"] for item in session["items"]}
+    if session["mode"] == "quiz":
+        submitted = set(request.answers)
+        if (not submitted or not submitted <= item_ids or request.reviewed
+                or (not from_notification and submitted != item_ids)):
+            fail("Answer every question before submitting.")
+        for item in session["items"]:
+            if item["id"] not in submitted:
+                continue
+            answers = request.answers[item["id"]]
+            multiple = session.get("quiz_type", data["config"].get("quiz_type")) == "Multiple-Answer Multiple Choice"
+            if (not answers or len(answers) != len(set(answers)) or (not multiple and len(answers) != 1)
+                    or not set(answers) <= set(range(len(item["options"])))):
+                fail("Select valid answer options.")
+        # Preserve already accepted answers across notification and in-app retries.
+        answers = {**request.answers, **previous.get("answers", {})}
+        score = sum(set(answers.get(item["id"], [])) == set(item["correct"]) for item in session["items"])
+        progress = {"completed": set(answers) == item_ids, "score": score, "answers": answers, "out_of": len(item_ids)}
+    else:
+        if not set(request.reviewed) <= item_ids or not request.reviewed or request.answers:
+            fail("Review at least one item before saving.")
+        reviewed = set(previous.get("reviewed", [])) | set(request.reviewed)
+        progress = {"completed": reviewed == item_ids, "reviewed": sorted(reviewed)}
+    if all(previous.get(key) == value for key, value in progress.items()):
+        return data
+    recorded = utc_now().isoformat()
+    timestamps = dict(previous.get("item_recorded_at", {}))
+    for item_id in progress.get("answers", progress.get("reviewed", [])):
+        timestamps.setdefault(item_id, recorded)
+    progress = {**previous, **progress, "recorded_at": recorded, "item_recorded_at": timestamps}
+    return update(data, {"progress": {**data["progress"], session_id: progress}})

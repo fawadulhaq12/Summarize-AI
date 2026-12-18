@@ -37,6 +37,49 @@ class GeneratedSummaryScreen extends ConsumerStatefulWidget {
 class _GeneratedSummaryScreenState
     extends ConsumerState<GeneratedSummaryScreen> {
   bool _isExporting = false;
+  bool _isRegenerating = false;
+  String? _regeneratedSummaryId;
+
+  Future<void> _regenerate(SummaryModel summary, SummarySource? source) async {
+    if (_isRegenerating ||
+        ref.read(summaryGenerationNotifierProvider).isLoading) {
+      return;
+    }
+    setState(() => _isRegenerating = true);
+    final result = await ref
+        .read(summaryGenerationNotifierProvider.notifier)
+        .generate(
+          documentId: summary.id,
+          documentTitle: source?.title ?? summary.documentTitle,
+          type: summary.summaryType,
+          length: summary.summaryLength,
+          difficulty: summary.difficulty,
+          scope: summary.scope,
+          sourceType: source?.type ?? summary.sourceType,
+          rawText: source?.rawText,
+          fileBytes: source?.fileBytes,
+          fileName: source?.fileName,
+          webUrl: source?.webUrl,
+          focusOptions: summary.focusAreas,
+        );
+    if (!mounted) return;
+    if (result != null && source != null) {
+      ref
+          .read(summarySourceRegistryProvider.notifier)
+          .register(source, summaryId: result.id);
+    }
+    setState(() {
+      _isRegenerating = false;
+      _regeneratedSummaryId = result?.id ?? _regeneratedSummaryId;
+    });
+    if (result == null) {
+      context.showSnackBar(
+        ref.read(summaryGenerationNotifierProvider).error ??
+            'Unable to regenerate the summary. Please try again.',
+        isError: true,
+      );
+    }
+  }
 
   Future<void> _handleToggleSave(SummaryModel summary) async {
     try {
@@ -104,9 +147,7 @@ class _GeneratedSummaryScreenState
         return;
       }
       if (result.isSuccess) {
-        context.showSnackBar(
-          'Exported ${result.fileName ?? fileName}',
-        );
+        context.showSnackBar('Exported ${result.fileName ?? fileName}');
       } else {
         context.showSnackBar(
           result.errorMessage ?? 'Unable to export summary file.',
@@ -132,10 +173,7 @@ class _GeneratedSummaryScreenState
       context.showSnackBar('Key takeaways copied to clipboard.');
     } catch (_) {
       if (!mounted) return;
-      context.showSnackBar(
-        'Unable to copy key takeaways.',
-        isError: true,
-      );
+      context.showSnackBar('Unable to copy key takeaways.', isError: true);
     }
   }
 
@@ -144,44 +182,28 @@ class _GeneratedSummaryScreenState
     final docAsync = ref.watch(documentDetailsProvider(widget.documentId));
     final genState = ref.watch(summaryGenerationNotifierProvider);
     final palette = _SummaryPalette.of(context);
+    final summaryId = _regeneratedSummaryId ?? widget.documentId;
+    final currentSource = ref.watch(currentSummarySourceProvider);
+    final source =
+        widget.initialSource ??
+        ref.watch(summarySourceRegistryProvider)[summaryId] ??
+        (currentSource?.id == widget.documentId ? currentSource : null) ??
+        (docAsync.valueOrNull == null
+            ? null
+            : SummarySource.fromDocument(docAsync.valueOrNull!));
 
-    // Resolve source
-    SummarySource? source = widget.initialSource;
-    source ??= ref.watch(currentSummarySourceProvider);
-    if (source != null && source.id != widget.documentId) {
-      source = null;
-    }
-    source ??= ref.watch(summarySourceRegistryProvider)[widget.documentId];
-
-    final isPasted = widget.documentId.startsWith('text-');
-    if (source == null && isPasted) {
-      source = SummarySource.fromPastedText(
-        id: widget.documentId,
-        text: 'Pasted study notes',
-      );
-    } else if (source == null && docAsync.value != null) {
-      source = SummarySource.fromDocument(docAsync.value!);
-    }
-
-    // Use live state summary when it matches this route's documentId/summaryId;
-    // otherwise load persisted summary from documentSummaryProvider when reopened.
-    final SummaryModel? matchingStateSummary = genState.summary != null &&
-            (genState.summary!.documentId == widget.documentId ||
-                genState.summary!.id == widget.documentId ||
-                widget.documentId.isEmpty)
-        ? genState.summary
+    final active = genState.summary;
+    final matchingStateSummary =
+        active != null &&
+            (active.id == summaryId || active.documentId == summaryId)
+        ? active
         : null;
-
-    final AsyncValue<SummaryModel?>? persistedAsync =
-        matchingStateSummary == null && !genState.isLoading && genState.error == null
-            ? ref.watch(documentSummaryProvider(widget.documentId))
-            : null;
-
-    final SummaryModel? summary =
-        matchingStateSummary ?? persistedAsync?.valueOrNull;
-
-    final bool isLoadingBody =
-        genState.isLoading || (persistedAsync?.isLoading ?? false);
+    final persistedAsync = matchingStateSummary == null
+        ? ref.watch(documentSummaryProvider(summaryId))
+        : null;
+    final summary = matchingStateSummary ?? persistedAsync?.valueOrNull;
+    final isLoadingBody =
+        _isRegenerating || (persistedAsync?.isLoading ?? false);
 
     final screenWidth = MediaQuery.sizeOf(context).width;
     final horizontalPadding = screenWidth < 600 ? AppSpacing.md : AppSpacing.lg;
@@ -203,7 +225,7 @@ class _GeneratedSummaryScreenState
                 child: Text(
                   'Generated Summary',
                   maxLines: 1,
-                  style: AppTypography.titleLarge.copyWith(
+                  style: AppTypography.of(context).titleLarge!.copyWith(
                     fontSize: screenWidth < 360 ? 16.5 : 17.5,
                     fontWeight: FontWeight.w700,
                     color: palette.textPrimary,
@@ -217,16 +239,19 @@ class _GeneratedSummaryScreenState
             ? null
             : [
                 _HeaderActionButton(
-                  tooltip:
-                      summary.isSaved ? 'Remove from Saved' : 'Save Summary',
-                  semanticLabel:
-                      summary.isSaved ? 'Remove from Saved' : 'Save Summary',
+                  tooltip: summary.isSaved
+                      ? 'Remove from Saved'
+                      : 'Save Summary',
+                  semanticLabel: summary.isSaved
+                      ? 'Remove from Saved'
+                      : 'Save Summary',
                   isLoading: genState.isSaving,
                   icon: summary.isSaved
                       ? Icons.bookmark_rounded
                       : Icons.bookmark_border_rounded,
-                  color:
-                      summary.isSaved ? palette.primary : palette.textPrimary,
+                  color: summary.isSaved
+                      ? palette.primary
+                      : palette.textPrimary,
                   onPressed: genState.isSaving
                       ? null
                       : () => _handleToggleSave(summary),
@@ -257,193 +282,133 @@ class _GeneratedSummaryScreenState
                 message: 'SummarizeAI is synthesizing your summary...',
               ),
             )
-          : genState.error != null
-              ? AppErrorView(
-                  message: genState.error!,
-                  onRetry: () {
-                    final activeLength =
-                        ref.read(selectedSummaryLengthProvider);
-                    final activeDifficulty =
-                        ref.read(selectedStudyDifficultyProvider);
-                    final extractConcepts =
-                        ref.read(extractKeyConceptsProvider);
-                    final extractFormulas = ref.read(extractFormulasProvider);
-                    final extractExamPoints =
-                        ref.read(extractExamPointsProvider);
-                    final extractSimpleExplanation =
-                        ref.read(extractSimpleExplanationProvider);
-                    final extractStepByStepExplanation =
-                        ref.read(extractStepByStepExplanationProvider);
+          : persistedAsync?.hasError == true
+          ? AppErrorView(
+              message: persistedAsync!.error.toString().replaceFirst(
+                RegExp(r'^Exception:\s*'),
+                '',
+              ),
+              onRetry: () => ref.invalidate(documentSummaryProvider(summaryId)),
+            )
+          : summary == null
+          ? AppEmptyState(
+              icon: Icons.article_outlined,
+              title: 'No Summary Generated',
+              message:
+                  'Configure your summary options to generate AI insights.',
+              actionLabel: 'Configure Summary',
+              actionWidth: 224,
+              onAction: () => context.pushNamed(
+                RouteNames.summaryOptions,
+                pathParameters: {'id': source?.id ?? widget.documentId},
+                extra: source,
+              ),
+            )
+          : Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.symmetric(
+                  horizontal: horizontalPadding,
+                  vertical: AppSpacing.md,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 850),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 1. Clean Document Information Header
+                      _buildDocumentHeaderCard(summary, source, palette),
 
-                    final List<String> activeFocus = [];
-                    if (extractConcepts) activeFocus.add('key_definitions');
-                    if (extractFormulas) activeFocus.add('formulas_math');
-                    if (extractExamPoints) activeFocus.add('exam_high_yield');
-                    if (extractSimpleExplanation) {
-                      activeFocus.add('simple_explanation');
-                    }
-                    if (extractStepByStepExplanation) {
-                      activeFocus.add('step_by_step');
-                    }
+                      const SizedBox(height: AppSpacing.lg),
 
-                    final SummaryType activeType =
-                        activeLength == SummaryLength.short
-                            ? SummaryType.shortSummary
-                            : activeLength == SummaryLength.long
-                                ? SummaryType.detailedSummary
-                                : SummaryType.studyNotes;
+                      // 2. Neutral Executive Overview Card
+                      _buildOverviewCard(summary, palette),
 
-                    ref
-                        .read(summaryGenerationNotifierProvider.notifier)
-                        .generate(
-                          documentId: source?.id ?? widget.documentId,
-                          documentTitle: source?.title ?? 'Study Notes',
-                          type: activeType,
-                          length: activeLength,
-                          difficulty: activeDifficulty,
-                          sourceType:
-                              source?.type ?? SummarySourceType.document,
-                          rawText: source?.rawText,
-                          fileBytes: source?.fileBytes,
-                          fileName: source?.fileName,
-                          webUrl: source?.webUrl,
-                          focusOptions: activeFocus,
-                        );
-                  },
-                )
-              : summary == null
-                  ? AppEmptyState(
-                      icon: Icons.article_outlined,
-                      title: 'No Summary Generated',
-                      message:
-                          'Configure your summary options to generate AI insights.',
-                      actionLabel: 'Configure Summary',
-                      onAction: () => Navigator.of(context).pop(),
-                    )
-                  : Center(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: horizontalPadding,
-                          vertical: AppSpacing.md,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 850),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // 1. Clean Document Information Header
-                              _buildDocumentHeaderCard(
-                                summary,
-                                source,
-                                palette,
-                              ),
+                      // 3. Core Takeaways & Findings
+                      if (summary.keyPoints.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        _buildKeyPointsSection(summary, palette),
+                      ],
 
-                              const SizedBox(height: AppSpacing.lg),
-
-                              // 2. Neutral Executive Overview Card
-                              _buildOverviewCard(summary, palette),
-
-                              // 3. Core Takeaways & Findings
-                              if (summary.keyPoints.isNotEmpty) ...[
-                                const SizedBox(height: AppSpacing.lg),
-                                _buildKeyPointsSection(
-                                  summary,
-                                  palette,
-                                ),
-                              ],
-
-                              // 4. Focus Section: Key Definitions (ONLY if selected)
-                              if (summary.focusAreas
-                                  .contains('key_definitions')) ...[
-                                const SizedBox(height: AppSpacing.lg),
-                                if (summary.definitions.isNotEmpty)
-                                  _buildDefinitionsSection(summary, palette)
-                                else
-                                  _buildNonApplicableFocusCard(
-                                    icon: Icons.menu_book_rounded,
-                                    title: 'Key Definitions',
-                                    message:
-                                        'No distinct specialized definitions found in the provided source material.',
-                                    palette: palette,
-                                  ),
-                              ],
-
-                              // 5. Focus Section: Formulas & Math (ONLY if selected)
-                              if (summary.focusAreas
-                                  .contains('formulas_math')) ...[
-                                const SizedBox(height: AppSpacing.lg),
-                                if (summary.formulas.isNotEmpty)
-                                  _buildFormulasSection(summary, palette)
-                                else
-                                  _buildNonApplicableFocusCard(
-                                    icon: Icons.calculate_outlined,
-                                    title: 'Formulas & Math',
-                                    message:
-                                        'No mathematical formulas or quantitative relationships found in the provided source material.',
-                                    palette: palette,
-                                  ),
-                              ],
-
-                              // 6. Focus Section: Exam High-Yield Points (ONLY if selected AND non-empty)
-                              if (summary.focusAreas
-                                      .contains('exam_high_yield') &&
-                                  summary.examPoints.isNotEmpty) ...[
-                                const SizedBox(height: AppSpacing.lg),
-                                _buildExamPointsSection(summary, palette),
-                              ],
-
-                              // 7. Focus Section: Simple Explanation (ONLY if selected AND non-empty)
-                              if (summary.focusAreas
-                                      .contains('simple_explanation') &&
-                                  summary.simpleExplanation != null &&
-                                  summary.simpleExplanation!
-                                      .trim()
-                                      .isNotEmpty) ...[
-                                const SizedBox(height: AppSpacing.lg),
-                                _buildSimpleExplanationSection(
-                                  summary,
-                                  palette,
-                                ),
-                              ],
-
-                              // 8. Focus Section: Step-by-Step Explanation (ONLY if selected AND non-empty)
-                              if (summary.focusAreas.contains('step_by_step') &&
-                                  summary.stepByStep.isNotEmpty) ...[
-                                const SizedBox(height: AppSpacing.lg),
-                                _buildStepByStepSection(summary, palette),
-                              ],
-
-                              // 9. Source References (when available)
-                              if (summary.sourceReferences.isNotEmpty) ...[
-                                const SizedBox(height: AppSpacing.lg),
-                                _buildSourceReferencesSection(summary, palette),
-                              ],
-
-                              const SizedBox(height: AppSpacing.xl),
-
-                              // 10. Action Row (Regenerate & Save)
-                              _buildActionButtonsRow(
-                                summary: summary,
-                                source: source,
-                                isLoading: genState.isLoading,
-                                isSaving: genState.isSaving,
-                                palette: palette,
-                              ),
-
-                              const SizedBox(height: AppSpacing.xl),
-
-                              // 11. Suggested Next Actions (ONLY 2 Workflows)
-                              _buildSuggestedNextActions(
-                                summary,
-                                palette,
-                              ),
-
-                              const SizedBox(height: AppSpacing.xl),
-                            ],
+                      // 4. Focus Section: Key Definitions (ONLY if selected)
+                      if (summary.focusAreas.contains('key_definitions')) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        if (summary.definitions.isNotEmpty)
+                          _buildDefinitionsSection(summary, palette)
+                        else
+                          _buildNonApplicableFocusCard(
+                            icon: Icons.menu_book_rounded,
+                            title: 'Key Definitions',
+                            message:
+                                'No distinct specialized definitions found in the provided source material.',
+                            palette: palette,
                           ),
-                        ),
+                      ],
+
+                      // 5. Focus Section: Formulas & Math (ONLY if selected)
+                      if (summary.focusAreas.contains('formulas_math')) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        if (summary.formulas.isNotEmpty)
+                          _buildFormulasSection(summary, palette)
+                        else
+                          _buildNonApplicableFocusCard(
+                            icon: Icons.calculate_outlined,
+                            title: 'Formulas & Math',
+                            message:
+                                'No mathematical formulas or quantitative relationships found in the provided source material.',
+                            palette: palette,
+                          ),
+                      ],
+
+                      // 6. Focus Section: Exam High-Yield Points (ONLY if selected AND non-empty)
+                      if (summary.focusAreas.contains('exam_high_yield') &&
+                          summary.examPoints.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        _buildExamPointsSection(summary, palette),
+                      ],
+
+                      // 7. Focus Section: Simple Explanation (ONLY if selected AND non-empty)
+                      if (summary.focusAreas.contains('simple_explanation') &&
+                          summary.simpleExplanation != null &&
+                          summary.simpleExplanation!.trim().isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        _buildSimpleExplanationSection(summary, palette),
+                      ],
+
+                      // 8. Focus Section: Step-by-Step Explanation (ONLY if selected AND non-empty)
+                      if (summary.focusAreas.contains('step_by_step') &&
+                          summary.stepByStep.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        _buildStepByStepSection(summary, palette),
+                      ],
+
+                      // 9. Source References (when available)
+                      if (summary.sourceReferences.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        _buildSourceReferencesSection(summary, palette),
+                      ],
+
+                      const SizedBox(height: AppSpacing.xl),
+
+                      // 10. Action Row (Regenerate & Save)
+                      _buildActionButtonsRow(
+                        summary: summary,
+                        source: source,
+                        isLoading: genState.isLoading,
+                        isSaving: genState.isSaving,
+                        palette: palette,
                       ),
-                    ),
+
+                      const SizedBox(height: AppSpacing.xl),
+
+                      // 11. Suggested Next Actions (ONLY 2 Workflows)
+                      _buildSuggestedNextActions(summary, palette),
+
+                      const SizedBox(height: AppSpacing.xl),
+                    ],
+                  ),
+                ),
+              ),
+            ),
     );
   }
 
@@ -468,8 +433,8 @@ class _GeneratedSummaryScreenState
     final IconData sourceIcon = isPptx
         ? Icons.slideshow_rounded
         : (isPdf
-            ? Icons.picture_as_pdf_rounded
-            : (isUrl ? Icons.language_rounded : Icons.description_outlined));
+              ? Icons.picture_as_pdf_rounded
+              : (isUrl ? Icons.language_rounded : Icons.description_outlined));
 
     final int readMinutes = SummaryExportFormatter.estimateReadingMinutes(
       summary,
@@ -493,11 +458,7 @@ class _GeneratedSummaryScreenState
               color: palette.primarySoft,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(
-              sourceIcon,
-              color: palette.primaryDark,
-              size: 20,
-            ),
+            child: Icon(sourceIcon, color: palette.primaryDark, size: 20),
           ),
           const SizedBox(width: AppSpacing.sm + 2),
           Expanded(
@@ -517,7 +478,7 @@ class _GeneratedSummaryScreenState
                       child: Text(
                         'AI-generated study notes',
                         textAlign: TextAlign.start,
-                        style: AppTypography.labelSmall.copyWith(
+                        style: AppTypography.of(context).labelSmall!.copyWith(
                           color: palette.primaryDark,
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -530,7 +491,7 @@ class _GeneratedSummaryScreenState
                 Text(
                   title,
                   textAlign: TextAlign.start,
-                  style: AppTypography.titleLarge.copyWith(
+                  style: AppTypography.of(context).titleLarge!.copyWith(
                     fontWeight: FontWeight.w700,
                     fontSize: 17.5,
                     height: 1.32,
@@ -578,7 +539,7 @@ class _GeneratedSummaryScreenState
           child: SelectableText(
             summary.content.trim(),
             textAlign: TextAlign.start,
-            style: AppTypography.bodyLarge.copyWith(
+            style: AppTypography.of(context).bodyLarge!.copyWith(
               color: palette.textPrimary,
               fontSize: 15,
               height: 1.58,
@@ -655,7 +616,7 @@ class _GeneratedSummaryScreenState
                       child: SelectableText(
                         entry.value.trim(),
                         textAlign: TextAlign.start,
-                        style: AppTypography.bodyLarge.copyWith(
+                        style: AppTypography.of(context).bodyLarge!.copyWith(
                           color: palette.textPrimary,
                           fontSize: 14.5,
                           height: 1.55,
@@ -708,7 +669,7 @@ class _GeneratedSummaryScreenState
                     SelectableText(
                       def.term.trim(),
                       textAlign: TextAlign.start,
-                      style: AppTypography.titleSmall.copyWith(
+                      style: AppTypography.of(context).titleSmall!.copyWith(
                         fontWeight: FontWeight.w700,
                         color: palette.primaryDark,
                         fontSize: 15,
@@ -719,7 +680,7 @@ class _GeneratedSummaryScreenState
                     SelectableText(
                       def.definition.trim(),
                       textAlign: TextAlign.start,
-                      style: AppTypography.bodyLarge.copyWith(
+                      style: AppTypography.of(context).bodyLarge!.copyWith(
                         color: palette.textPrimary,
                         fontSize: 14.5,
                         height: 1.55,
@@ -795,7 +756,7 @@ class _GeneratedSummaryScreenState
                       SelectableText(
                         item.explanation.trim(),
                         textAlign: TextAlign.start,
-                        style: AppTypography.bodyLarge.copyWith(
+                        style: AppTypography.of(context).bodyLarge!.copyWith(
                           color: palette.textSecondary,
                           fontSize: 14.5,
                           height: 1.5,
@@ -858,7 +819,7 @@ class _GeneratedSummaryScreenState
                       child: SelectableText(
                         point.trim(),
                         textAlign: TextAlign.start,
-                        style: AppTypography.bodyLarge.copyWith(
+                        style: AppTypography.of(context).bodyLarge!.copyWith(
                           color: palette.textPrimary,
                           fontSize: 14.5,
                           height: 1.55,
@@ -903,7 +864,7 @@ class _GeneratedSummaryScreenState
           child: SelectableText(
             summary.simpleExplanation!.trim(),
             textAlign: TextAlign.start,
-            style: AppTypography.bodyLarge.copyWith(
+            style: AppTypography.of(context).bodyLarge!.copyWith(
               color: palette.textPrimary,
               fontSize: 15,
               height: 1.58,
@@ -971,7 +932,7 @@ class _GeneratedSummaryScreenState
                       child: SelectableText(
                         step,
                         textAlign: TextAlign.start,
-                        style: AppTypography.bodyLarge.copyWith(
+                        style: AppTypography.of(context).bodyLarge!.copyWith(
                           color: palette.textPrimary,
                           fontSize: 14.5,
                           height: 1.55,
@@ -1033,7 +994,7 @@ class _GeneratedSummaryScreenState
                       child: SelectableText(
                         r.trim(),
                         textAlign: TextAlign.start,
-                        style: AppTypography.bodyMedium.copyWith(
+                        style: AppTypography.of(context).bodyMedium!.copyWith(
                           color: palette.textSecondary,
                           fontSize: 13.5,
                           height: 1.45,
@@ -1082,7 +1043,7 @@ class _GeneratedSummaryScreenState
                 Text(
                   title,
                   textAlign: TextAlign.start,
-                  style: AppTypography.titleSmall.copyWith(
+                  style: AppTypography.of(context).titleSmall!.copyWith(
                     fontWeight: FontWeight.w700,
                     fontSize: 14.5,
                     color: palette.textPrimary,
@@ -1092,7 +1053,7 @@ class _GeneratedSummaryScreenState
                 Text(
                   message,
                   textAlign: TextAlign.start,
-                  style: AppTypography.bodyMedium.copyWith(
+                  style: AppTypography.of(context).bodyMedium!.copyWith(
                     color: palette.textSecondary,
                     fontSize: 13.5,
                     height: 1.45,
@@ -1119,25 +1080,7 @@ class _GeneratedSummaryScreenState
       height: 50,
       width: double.infinity,
       child: OutlinedButton(
-        onPressed: isLoading
-            ? null
-            : () {
-                final raw = source?.rawText ??
-                    (summary.content.isNotEmpty ? summary.content : null);
-                ref.read(summaryGenerationNotifierProvider.notifier).generate(
-                      documentId: source?.id ?? widget.documentId,
-                      documentTitle: source?.title ?? summary.documentTitle,
-                      type: summary.summaryType,
-                      length: summary.summaryLength,
-                      difficulty: summary.difficulty,
-                      sourceType: source?.type ?? summary.sourceType,
-                      rawText: raw,
-                      fileBytes: source?.fileBytes,
-                      fileName: source?.fileName,
-                      webUrl: source?.webUrl,
-                      focusOptions: summary.focusAreas,
-                    );
-              },
+        onPressed: isLoading ? null : () => _regenerate(summary, source),
         style: OutlinedButton.styleFrom(
           backgroundColor: palette.surface,
           foregroundColor: palette.textPrimary,
@@ -1165,7 +1108,7 @@ class _GeneratedSummaryScreenState
                       'Regenerate',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.titleSmall.copyWith(
+                      style: AppTypography.of(context).titleSmall!.copyWith(
                         color: palette.textPrimary,
                         fontWeight: FontWeight.w600,
                         fontSize: 14.5,
@@ -1189,7 +1132,7 @@ class _GeneratedSummaryScreenState
                       'Regenerate',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.titleSmall.copyWith(
+                      style: AppTypography.of(context).titleSmall!.copyWith(
                         color: palette.textPrimary,
                         fontWeight: FontWeight.w600,
                         fontSize: 14.5,
@@ -1201,9 +1144,12 @@ class _GeneratedSummaryScreenState
       ),
     );
 
-    final Color saveBg =
-        summary.isSaved ? palette.primaryDark : palette.primary;
-    final Color saveFg = palette.isDark ? AppColors.darkBackground : Colors.white;
+    final Color saveBg = summary.isSaved
+        ? palette.primaryDark
+        : palette.primary;
+    final Color saveFg = palette.isDark
+        ? AppColors.darkBackground
+        : Colors.white;
 
     final saveButton = SizedBox(
       height: 50,
@@ -1244,7 +1190,7 @@ class _GeneratedSummaryScreenState
                         summary.isSaved ? 'Updating...' : 'Saving...',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.titleSmall.copyWith(
+                        style: AppTypography.of(context).titleSmall!.copyWith(
                           color: saveFg,
                           fontWeight: FontWeight.w600,
                           fontSize: 14.5,
@@ -1270,7 +1216,7 @@ class _GeneratedSummaryScreenState
                         summary.isSaved ? 'Saved' : 'Save Summary',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.titleSmall.copyWith(
+                        style: AppTypography.of(context).titleSmall!.copyWith(
                           color: saveFg,
                           fontWeight: FontWeight.w600,
                           fontSize: 14.5,
@@ -1319,7 +1265,7 @@ class _GeneratedSummaryScreenState
         Text(
           'Suggested Next Actions',
           textAlign: TextAlign.start,
-          style: AppTypography.titleMedium.copyWith(
+          style: AppTypography.of(context).titleMedium!.copyWith(
             fontWeight: FontWeight.w700,
             fontSize: 16,
             color: palette.textPrimary,
@@ -1340,6 +1286,7 @@ class _GeneratedSummaryScreenState
               RouteNames.studyPlanSetup,
               queryParameters: {
                 if (summary.documentId.isNotEmpty) 'id': summary.documentId,
+                'summaryId': summary.id,
                 'step': '1',
               },
               extra: {
@@ -1409,7 +1356,7 @@ class _GeneratedSummaryScreenState
               Text(
                 title,
                 textAlign: TextAlign.start,
-                style: AppTypography.titleMedium.copyWith(
+                style: AppTypography.of(context).titleMedium!.copyWith(
                   fontWeight: FontWeight.w700,
                   fontSize: 16,
                   color: palette.textPrimary,
@@ -1418,7 +1365,7 @@ class _GeneratedSummaryScreenState
               if (countText != null && countText.isNotEmpty)
                 Text(
                   '· $countText',
-                  style: AppTypography.bodySmall.copyWith(
+                  style: AppTypography.of(context).bodySmall!.copyWith(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: palette.textTertiary,
@@ -1509,10 +1456,7 @@ class _HeaderActionButton extends StatelessWidget {
             ? SizedBox(
                 width: 18,
                 height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: color,
-                ),
+                child: CircularProgressIndicator(strokeWidth: 2, color: color),
               )
             : Icon(icon, size: 21, color: color),
       ),
@@ -1533,7 +1477,7 @@ class _MetadataInlineText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textStyle = AppTypography.bodySmall.copyWith(
+    final textStyle = AppTypography.of(context).bodySmall!.copyWith(
       color: color,
       fontSize: 12.5,
       fontWeight: FontWeight.w500,
@@ -1595,24 +1539,20 @@ class _SummaryPalette {
   });
 
   factory _SummaryPalette.of(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = AppColors.of(context);
     return _SummaryPalette(
-      isDark: isDark,
-      background: isDark ? AppColors.darkBackground : AppColors.background,
-      surface: isDark ? AppColors.darkSurface : AppColors.surface,
-      surfaceSubtle:
-          isDark ? AppColors.darkSurfaceSubtle : AppColors.surfaceSubtle,
-      border: isDark ? AppColors.darkBorder : AppColors.border,
-      primary: isDark ? AppColors.darkPrimary : AppColors.primary,
-      primaryDark: isDark ? AppColors.darkPrimaryDark : AppColors.primaryDark,
-      primarySoft:
-          isDark ? AppColors.darkPrimaryContainer : AppColors.primaryLight,
-      textPrimary: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-      textSecondary:
-          isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-      textTertiary:
-          isDark ? AppColors.darkTextTertiary : AppColors.textTertiary,
-      shadows: isDark ? null : AppSpacing.subtleShadow,
+      isDark: colors.isDark,
+      background: colors.background,
+      surface: colors.surface,
+      surfaceSubtle: colors.surfaceSubtle,
+      border: colors.border,
+      primary: colors.primaryAccent,
+      primaryDark: colors.primaryDarkAccent,
+      primarySoft: colors.primaryLight,
+      textPrimary: colors.textPrimary,
+      textSecondary: colors.textSecondary,
+      textTertiary: colors.textTertiary,
+      shadows: colors.isDark ? null : AppSpacing.subtleShadow,
     );
   }
 }

@@ -12,6 +12,9 @@ import '../widgets/continue_activity_card.dart';
 import '../widgets/dashboard_header.dart';
 import '../widgets/learning_hero_card.dart';
 import '../widgets/primary_feature_card.dart';
+import '../../../study_plan/presentation/providers/study_plan_provider.dart';
+import '../../../study_plan/domain/models/review_event_model.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
 
 /// Summarize AI Home Dashboard
 ///
@@ -25,7 +28,16 @@ class DashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final colors = Theme.of(context).colorScheme;
     final dashboardAsync = ref.watch(dashboardDataProvider);
+    final user = ref.watch(authNotifierProvider).valueOrNull;
+    final eventsState = ref.watch(calendarEventsProvider);
+    final events = eventsState.valueOrNull ?? const <ReviewEventModel>[];
+    final active = events.where((event) => event.planStatus == 'active' && event.status != ReviewSessionStatus.completed).toList()
+      ..sort((a, b) => a.scheduledDateTime.compareTo(b.scheduledDateTime));
+    final next = active.firstOrNull;
+    final planEvents = next == null ? const <ReviewEventModel>[] : events.where((event) => event.planId == next.planId).toList();
+    final progress = planEvents.isEmpty ? 0.0 : planEvents.where((event) => event.status == ReviewSessionStatus.completed).length / planEvents.length;
 
     return AppScaffold(
       body: dashboardAsync.when(
@@ -37,14 +49,11 @@ class DashboardScreen extends ConsumerWidget {
         ),
         data: (data) {
           return RefreshIndicator(
-            color: AppColors.primaryDark,
+            color: AppColors.strongAccent(colors),
             onRefresh: () => ref.read(dashboardDataProvider.notifier).refresh(),
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 18,
-                vertical: 14,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 860),
@@ -54,17 +63,8 @@ class DashboardScreen extends ConsumerWidget {
                       // 1. Header (Top Actions: Notifications, Profile; Greeting & Streak)
                       DashboardHeader(
                         userName: data.userName,
-                        avatarUrl: data.avatarUrl,
-                        streakDays: int.tryParse(
-                              data.overviewMetrics
-                                  .where((m) =>
-                                      m.id == 'om_streak' ||
-                                      m.subtitle.toLowerCase().contains('streak'))
-                                  .firstOrNull
-                                  ?.value ??
-                                  '5',
-                            ) ??
-                            5,
+                        avatarUrl: user?.avatarUrl ?? '',
+                        streakDays: _studyStreak(events, DateTime.now()),
                       ),
                       const SizedBox(height: 18),
 
@@ -78,9 +78,9 @@ class DashboardScreen extends ConsumerWidget {
                       // 3. Section Header: Quick Actions (Enhanced Clarity)
                       Text(
                         'Quick Actions',
-                        style: AppTypography.titleMedium.copyWith(
+                        style: AppTypography.of(context).titleMedium!.copyWith(
                           fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
+                          color: colors.onSurface,
                           fontSize: 18,
                           letterSpacing: -0.3,
                         ),
@@ -94,7 +94,6 @@ class DashboardScreen extends ConsumerWidget {
                             child: PrimaryFeatureCard(
                               title: 'Summary',
                               icon: Icons.auto_stories_rounded,
-                              accentColor: AppColors.primaryDark,
                               onTap: () =>
                                   context.pushNamed(RouteNames.summarize),
                             ),
@@ -104,7 +103,6 @@ class DashboardScreen extends ConsumerWidget {
                             child: PrimaryFeatureCard(
                               title: 'Study Planner',
                               icon: Icons.calendar_month_rounded,
-                              accentColor: AppColors.primaryDark,
                               onTap: () => context.goNamed(RouteNames.study),
                             ),
                           ),
@@ -113,7 +111,6 @@ class DashboardScreen extends ConsumerWidget {
                             child: PrimaryFeatureCard(
                               title: 'Task Manager',
                               icon: Icons.checklist_rounded,
-                              accentColor: AppColors.primaryDark,
                               onTap: () => context.goNamed(RouteNames.tasks),
                             ),
                           ),
@@ -122,7 +119,14 @@ class DashboardScreen extends ConsumerWidget {
                       const SizedBox(height: 22),
 
                       // 5. Lightweight Secondary Area: Continue Studying
-                      const ContinueActivityCard(),
+                      if (next == null)
+                        ContinueActivityCard(
+                          title: eventsState.isLoading ? 'Loading study plans…' : eventsState.hasError ? 'Study plans unavailable' : 'No study plan yet',
+                          subtitle: eventsState.isLoading ? 'Checking your scheduled sessions' : eventsState.hasError ? 'Tap to retry in Study Planner' : 'Create a plan to start revising',
+                        )
+                      else
+                        ContinueActivityCard(title: next.documentTitle, subtitle: next.mode.label,
+                          progress: progress, onTap: () => context.goNamed(RouteNames.study)),
                       const SizedBox(height: 36),
                     ],
                   ),
@@ -133,5 +137,19 @@ class DashboardScreen extends ConsumerWidget {
         },
       ),
     );
+  }
+
+  int _studyStreak(List<ReviewEventModel> events, DateTime now) {
+    DateTime day(DateTime value) => DateTime.utc(value.year, value.month, value.day);
+    final completed = events.where((event) => event.status == ReviewSessionStatus.completed)
+      .map((event) => day(event.scheduledDateTime.toLocal())).toSet();
+    var cursor = day(now);
+    if (!completed.contains(cursor)) cursor = cursor.subtract(const Duration(days: 1));
+    var streak = 0;
+    while (completed.contains(cursor)) {
+      streak++;
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+    return streak;
   }
 }

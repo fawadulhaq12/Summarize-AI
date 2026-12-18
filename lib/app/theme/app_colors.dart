@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 class AppColors {
   AppColors._();
 
+  static AppPalette of(BuildContext context) =>
+      AppPalette(Theme.of(context).brightness);
+
   // Primary Palette (Olive / Deep Sage)
   static const Color primary = Color(0xFF50732A);
   static const Color primaryDark = Color(0xFF2E4417);
@@ -68,6 +71,15 @@ class AppColors {
     end: Alignment.bottomRight,
   );
 
+  static const LinearGradient darkHeroGradient = LinearGradient(
+    colors: [darkPrimaryContainer, darkSurface, darkSurfaceElevated],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static Color strongAccent(ColorScheme colors) =>
+      colors.brightness == Brightness.dark ? colors.primary : primaryDark;
+
   static const LinearGradient splashGradient = LinearGradient(
     colors: [Color(0xFF6C8D3F), Color(0xFF4E6B2C), Color(0xFF2B3A19)],
     begin: Alignment.topCenter,
@@ -79,4 +91,64 @@ class AppColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
+}
+
+/// Colors for controls and surfaces that follow the current app theme.
+class AppPalette {
+  const AppPalette(this.brightness);
+
+  final Brightness brightness;
+  bool get isDark => brightness == Brightness.dark;
+
+  Color get background =>
+      isDark ? AppColors.darkBackground : AppColors.background;
+  Color get surface => isDark ? AppColors.darkSurface : AppColors.surface;
+  Color get surfaceSubtle =>
+      isDark ? AppColors.darkSurfaceSubtle : AppColors.surfaceSubtle;
+  Color get surfaceElevated =>
+      isDark ? AppColors.darkSurfaceElevated : AppColors.surfaceElevated;
+  Color get border => isDark ? AppColors.darkBorder : AppColors.border;
+  Color get borderFocus =>
+      isDark ? AppColors.darkBorderFocus : AppColors.borderFocus;
+  Color get textPrimary =>
+      isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
+  Color get textSecondary =>
+      isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+  Color get textTertiary =>
+      isDark ? AppColors.darkTextSecondary : AppColors.textTertiary;
+  Color get primaryLight =>
+      isDark ? AppColors.darkPrimaryContainer : AppColors.primaryLight;
+  Color get primaryTint =>
+      isDark ? AppColors.darkSurfaceSubtle : AppColors.primaryTint;
+  Color get secondaryLight =>
+      isDark ? AppColors.darkSurfaceSubtle : AppColors.secondaryLight;
+  Color get primaryAccent => isDark ? AppColors.darkPrimary : AppColors.primary;
+  Color get primaryDarkAccent =>
+      isDark ? AppColors.darkPrimaryDark : AppColors.primaryDark;
+  Color get secondaryAccent =>
+      isDark ? AppColors.darkPrimaryDark : AppColors.secondary;
+  Color get success => isDark ? AppColors.darkPrimaryDark : AppColors.success;
+  Color get successLight =>
+      isDark ? AppColors.darkPrimaryContainer : AppColors.successLight;
+  Color get warning => isDark ? const Color(0xFFF2B662) : AppColors.warning;
+  Color get warningLight =>
+      isDark ? const Color(0xFF3E301A) : AppColors.warningLight;
+  Color get error => isDark ? AppColors.darkError : AppColors.error;
+  Color get errorLight =>
+      isDark ? AppColors.darkErrorLight : AppColors.errorLight;
+  Color get info => isDark ? AppColors.darkPrimary : AppColors.info;
+  Color get infoLight =>
+      isDark ? AppColors.darkSurfaceElevated : AppColors.infoLight;
+
+  Color foreground(Color lightColor) {
+    if (!isDark || lightColor.computeLuminance() >= 0.36) return lightColor;
+    return Color.lerp(lightColor, AppColors.darkTextPrimary, 0.62)!;
+  }
+
+  Color tintedSurface(Color lightColor) {
+    if (!isDark) return lightColor;
+    return Color.lerp(surface, lightColor, 0.12)!;
+  }
+
+  Color outline(Color lightColor) => isDark ? border : lightColor;
 }

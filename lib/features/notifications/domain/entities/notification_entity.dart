@@ -10,6 +10,9 @@ class NotificationEntity {
   final DateTime timestamp;
   final bool isRead;
   final String? actionRoute;
+  final String? studyStatus;
+  final String? studyMode;
+  final String? documentId;
 
   const NotificationEntity({
     required this.id,
@@ -19,6 +22,9 @@ class NotificationEntity {
     required this.timestamp,
     this.isRead = false,
     this.actionRoute,
+    this.studyStatus,
+    this.studyMode,
+    this.documentId,
   });
 
   NotificationEntity copyWith({
@@ -38,6 +44,9 @@ class NotificationEntity {
       timestamp: timestamp ?? this.timestamp,
       isRead: isRead ?? this.isRead,
       actionRoute: actionRoute ?? this.actionRoute,
+      studyStatus: studyStatus,
+      studyMode: studyMode,
+      documentId: documentId,
     );
   }
 }

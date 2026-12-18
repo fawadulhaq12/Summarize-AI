@@ -39,12 +39,12 @@ class ProfileTypeScreen extends ConsumerWidget {
                     width: 56,
                     height: 56,
                     decoration: BoxDecoration(
-                      color: AppColors.primaryLight,
+                      color: AppColors.of(context).primaryLight,
                       borderRadius: AppSpacing.roundedMd,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.tune_rounded,
-                      color: AppColors.primary,
+                      color: AppColors.of(context).primaryAccent,
                       size: 30,
                     ),
                   ),
@@ -54,16 +54,16 @@ class ProfileTypeScreen extends ConsumerWidget {
                 // Heading & Subtitle
                 Text(
                   'Select Profile Type',
-                  style: AppTypography.headlineLarge.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: AppTypography.of(
+                    context,
+                  ).headlineLarge!.copyWith(fontWeight: FontWeight.w800),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   'Customize your RecallAI workflow and study algorithms',
-                  style: AppTypography.bodyMedium.copyWith(
-                    color: AppColors.textSecondary,
+                  style: AppTypography.of(context).bodyMedium!.copyWith(
+                    color: AppColors.of(context).textSecondary,
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -74,7 +74,9 @@ class ProfileTypeScreen extends ConsumerWidget {
                   title: 'Student',
                   badge: 'ACADEMIC FOCUS',
                   icon: Icons.school_rounded,
-                  iconColor: const Color(0xFF4355F5),
+                  iconColor: AppColors.of(
+                    context,
+                  ).foreground(const Color(0xFF4355F5)),
                   isSelected: selectedType == ProfileType.student,
                   onTap: () {
                     ref.read(selectedProfileTypeProvider.notifier).state =
@@ -94,7 +96,9 @@ class ProfileTypeScreen extends ConsumerWidget {
                   title: 'Professional',
                   badge: 'PRODUCTIVITY FOCUS',
                   icon: Icons.business_center_rounded,
-                  iconColor: const Color(0xFF0284C7),
+                  iconColor: AppColors.of(
+                    context,
+                  ).foreground(const Color(0xFF0284C7)),
                   isSelected: selectedType == ProfileType.professional,
                   onTap: () {
                     ref.read(selectedProfileTypeProvider.notifier).state =
@@ -167,9 +171,13 @@ class _ProfileOptionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppCard(
       onTap: onTap,
-      borderColor: isSelected ? AppColors.primary : AppColors.border,
+      borderColor: isSelected
+          ? AppColors.primary
+          : AppColors.of(context).border,
       borderWidth: isSelected ? 2.0 : 1.0,
-      backgroundColor: isSelected ? const Color(0xFFF6F8FF) : AppColors.surface,
+      backgroundColor: isSelected
+          ? AppColors.of(context).tintedSurface(const Color(0xFFF6F8FF))
+          : AppColors.of(context).surface,
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -181,13 +189,17 @@ class _ProfileOptionCard extends StatelessWidget {
                 height: 48,
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? AppColors.primaryLight
-                      : const Color(0xFFF1F5F9),
+                      ? AppColors.of(context).primaryLight
+                      : AppColors.of(
+                          context,
+                        ).tintedSurface(const Color(0xFFF1F5F9)),
                   borderRadius: AppSpacing.roundedSm,
                 ),
                 child: Icon(
                   icon,
-                  color: isSelected ? AppColors.primary : iconColor,
+                  color: isSelected
+                      ? AppColors.of(context).primaryAccent
+                      : iconColor,
                   size: 28,
                 ),
               ),
@@ -198,10 +210,10 @@ class _ProfileOptionCard extends StatelessWidget {
                   children: [
                     Text(
                       badge,
-                      style: AppTypography.labelSmall.copyWith(
+                      style: AppTypography.of(context).labelSmall!.copyWith(
                         color: isSelected
-                            ? AppColors.primary
-                            : AppColors.textTertiary,
+                            ? AppColors.of(context).primaryAccent
+                            : AppColors.of(context).textTertiary,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.5,
                       ),
@@ -209,11 +221,11 @@ class _ProfileOptionCard extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       title,
-                      style: AppTypography.titleLarge.copyWith(
+                      style: AppTypography.of(context).titleLarge!.copyWith(
                         fontWeight: FontWeight.w800,
                         color: isSelected
-                            ? AppColors.primaryDark
-                            : AppColors.textPrimary,
+                            ? AppColors.of(context).primaryDarkAccent
+                            : AppColors.of(context).textPrimary,
                       ),
                     ),
                   ],
@@ -225,7 +237,9 @@ class _ProfileOptionCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: isSelected ? AppColors.primary : AppColors.border,
+                    color: isSelected
+                        ? AppColors.primary
+                        : AppColors.of(context).border,
                     width: 2,
                   ),
                   color: isSelected ? AppColors.primary : Colors.transparent,
@@ -237,7 +251,7 @@ class _ProfileOptionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          const Divider(color: AppColors.border),
+          Divider(color: AppColors.of(context).border),
           const SizedBox(height: AppSpacing.sm),
           ...features.map(
             (feat) => Padding(
@@ -247,16 +261,18 @@ class _ProfileOptionCard extends StatelessWidget {
                   Icon(
                     Icons.check_circle_rounded,
                     size: 16,
-                    color: isSelected ? AppColors.primary : AppColors.success,
+                    color: isSelected
+                        ? AppColors.of(context).primaryAccent
+                        : AppColors.of(context).success,
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
                       feat,
-                      style: AppTypography.bodySmall.copyWith(
+                      style: AppTypography.of(context).bodySmall!.copyWith(
                         color: isSelected
-                            ? AppColors.textPrimary
-                            : AppColors.textSecondary,
+                            ? AppColors.of(context).textPrimary
+                            : AppColors.of(context).textSecondary,
                         fontWeight: isSelected
                             ? FontWeight.w500
                             : FontWeight.w400,

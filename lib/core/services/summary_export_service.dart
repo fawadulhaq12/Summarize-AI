@@ -21,6 +21,15 @@ class SummaryExportResult {
 class SummaryExportService {
   const SummaryExportService();
 
+  Future<SummaryExportResult> exportText({required String content, required String fileName}) async {
+    try {
+      return await platform_export.exportPlatformFile(content: content, fileName: fileName,
+        mimeType: 'text/plain;charset=utf-8', allowedExtensions: const ['txt']);
+    } catch (_) {
+      return const SummaryExportResult(errorMessage: 'Unable to save document text. Please try again.');
+    }
+  }
+
   /// Exports text content (such as Markdown) to a real downloadable/saveable file.
   Future<SummaryExportResult> exportMarkdown({
     required String content,

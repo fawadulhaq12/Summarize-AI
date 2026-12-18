@@ -59,9 +59,9 @@ class ContinueStudyingSection extends StatelessWidget {
             Expanded(
               child: Text(
                 'Continue Studying',
-                style: AppTypography.titleMedium.copyWith(
+                style: AppTypography.of(context).titleMedium!.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -86,9 +86,9 @@ class ContinueStudyingSection extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedLg,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
         boxShadow: AppSpacing.subtleShadow,
       ),
       child: Column(
@@ -109,7 +109,7 @@ class ContinueStudyingSection extends StatelessWidget {
                   ),
                   child: Text(
                     item.subject,
-                    style: AppTypography.labelSmall.copyWith(
+                    style: AppTypography.of(context).labelSmall!.copyWith(
                       color: item.color,
                       fontWeight: FontWeight.w700,
                     ),
@@ -121,8 +121,8 @@ class ContinueStudyingSection extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 '${item.progress}% Completed',
-                style: AppTypography.labelSmall.copyWith(
-                  color: AppColors.textSecondary,
+                style: AppTypography.of(context).labelSmall!.copyWith(
+                  color: AppColors.of(context).textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -131,16 +131,16 @@ class ContinueStudyingSection extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             item.chapter,
-            style: AppTypography.titleSmall.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+            style: AppTypography.of(
+              context,
+            ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 2),
           Text(
             item.topic,
-            style: AppTypography.bodySmall.copyWith(
-              color: AppColors.textSecondary,
-            ),
+            style: AppTypography.of(
+              context,
+            ).bodySmall!.copyWith(color: AppColors.of(context).textSecondary),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -149,7 +149,7 @@ class ContinueStudyingSection extends StatelessWidget {
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: item.progress / 100.0,
-              backgroundColor: AppColors.border,
+              backgroundColor: AppColors.of(context).border,
               valueColor: AlwaysStoppedAnimation<Color>(item.color),
               minHeight: 6,
             ),
@@ -170,7 +170,7 @@ class ContinueStudyingSection extends StatelessWidget {
                 icon: const Icon(Icons.menu_book_rounded, size: 14),
                 label: const Text('Read Summary'),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.textPrimary,
+                  foregroundColor: AppColors.of(context).textPrimary,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 4,

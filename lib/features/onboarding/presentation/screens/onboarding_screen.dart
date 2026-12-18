@@ -20,7 +20,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
 
-  final List<_OnboardingItem> _pages = const [
+  final List<_OnboardingItem> _pages = [
     _OnboardingItem(
       title: 'Summarize Documents',
       subtitle:
@@ -104,7 +104,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               borderRadius: BorderRadius.circular(9),
                               boxShadow: [
                                 BoxShadow(
-                                  color: AppColors.primary.withValues(alpha: 0.22),
+                                  color: AppColors.primary.withValues(
+                                    alpha: 0.22,
+                                  ),
                                   blurRadius: 8,
                                   offset: const Offset(0, 2),
                                 ),
@@ -120,12 +122,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           Flexible(
                             child: Text(
                               'RecallAI',
-                              style: AppTypography.titleMedium.copyWith(
-                                color: AppColors.primaryDark,
-                                fontWeight: FontWeight.w800,
-                                fontSize: isNarrow ? 15 : 17,
-                                letterSpacing: -0.4,
-                              ),
+                              style: AppTypography.of(context).titleMedium!
+                                  .copyWith(
+                                    color: AppColors.of(
+                                      context,
+                                    ).primaryDarkAccent,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: isNarrow ? 15 : 17,
+                                    letterSpacing: -0.4,
+                                  ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -139,7 +144,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       child: TextButton(
                         onPressed: _finishOnboarding,
                         style: TextButton.styleFrom(
-                          foregroundColor: AppColors.textSecondary,
+                          foregroundColor: AppColors.of(context).textSecondary,
                           minimumSize: const Size(44, 40),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -151,8 +156,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         ),
                         child: Text(
                           'Skip',
-                          style: AppTypography.titleSmall.copyWith(
-                            color: AppColors.textSecondary,
+                          style: AppTypography.of(context).titleSmall!.copyWith(
+                            color: AppColors.of(context).textSecondary,
                             fontWeight: FontWeight.w600,
                             fontSize: 14,
                           ),
@@ -172,7 +177,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     setState(() {
                       _currentPage = index;
                     });
-                    ref.read(onboardingPageIndexProvider.notifier).state = index;
+                    ref.read(onboardingPageIndexProvider.notifier).state =
+                        index;
                   },
                   itemBuilder: (context, index) {
                     final item = _pages[index];
@@ -187,8 +193,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         final spacing = isCompactHeight
                             ? AppSpacing.sm
                             : (isNarrow ? AppSpacing.md : AppSpacing.lg);
-                        final slidePadding =
-                            isNarrow ? AppSpacing.md : AppSpacing.xl;
+                        final slidePadding = isNarrow
+                            ? AppSpacing.md
+                            : AppSpacing.xl;
 
                         return Center(
                           child: SingleChildScrollView(
@@ -204,11 +211,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   width: outerCircleSize,
                                   height: outerCircleSize,
                                   decoration: BoxDecoration(
-                                    color: item.lightColor,
+                                    color: AppColors.of(
+                                      context,
+                                    ).tintedSurface(item.lightColor),
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: item.accentColor
-                                          .withValues(alpha: 0.18),
+                                      color: item.accentColor.withValues(
+                                        alpha: 0.18,
+                                      ),
                                       width: 1.5,
                                     ),
                                   ),
@@ -217,12 +227,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                       width: innerCircleSize,
                                       height: innerCircleSize,
                                       decoration: BoxDecoration(
-                                        color: item.accentColor,
+                                        color: AppColors.of(
+                                          context,
+                                        ).foreground(item.accentColor),
                                         shape: BoxShape.circle,
                                         boxShadow: [
                                           BoxShadow(
-                                            color: item.accentColor
-                                                .withValues(alpha: 0.28),
+                                            color: item.accentColor.withValues(
+                                              alpha: 0.28,
+                                            ),
                                             blurRadius: 22,
                                             offset: const Offset(0, 8),
                                           ),
@@ -243,15 +256,22 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   fit: BoxFit.scaleDown,
                                   child: Text(
                                     item.title,
-                                    style: (isCompactHeight
-                                            ? AppTypography.titleLarge
-                                            : AppTypography.headlineLarge)
-                                        .copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.textPrimary,
-                                      letterSpacing: -0.4,
-                                      height: 1.25,
-                                    ),
+                                    style:
+                                        (isCompactHeight
+                                                ? AppTypography.of(
+                                                    context,
+                                                  ).titleLarge!
+                                                : AppTypography.of(
+                                                    context,
+                                                  ).headlineLarge!)
+                                            .copyWith(
+                                              fontWeight: FontWeight.w800,
+                                              color: AppColors.of(
+                                                context,
+                                              ).textPrimary,
+                                              letterSpacing: -0.4,
+                                              height: 1.25,
+                                            ),
                                     textAlign: TextAlign.center,
                                   ),
                                 ),
@@ -259,17 +279,22 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
                                 // Description
                                 ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 360),
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 360,
+                                  ),
                                   child: Text(
                                     item.subtitle,
-                                    style: AppTypography.bodyMedium.copyWith(
-                                      color: AppColors.textSecondary,
-                                      fontSize: isCompactHeight
-                                          ? 13.0
-                                          : (isNarrow ? 13.5 : 15),
-                                      height: 1.45,
-                                      fontWeight: FontWeight.w400,
-                                    ),
+                                    style: AppTypography.of(context).bodyMedium!
+                                        .copyWith(
+                                          color: AppColors.of(
+                                            context,
+                                          ).textSecondary,
+                                          fontSize: isCompactHeight
+                                              ? 13.0
+                                              : (isNarrow ? 13.5 : 15),
+                                          height: 1.45,
+                                          fontWeight: FontWeight.w400,
+                                        ),
                                     textAlign: TextAlign.center,
                                   ),
                                 ),
@@ -285,7 +310,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
               // Bottom Navigation & Indicators
               Padding(
-                padding: EdgeInsets.all(isNarrow ? AppSpacing.md : AppSpacing.lg),
+                padding: EdgeInsets.all(
+                  isNarrow ? AppSpacing.md : AppSpacing.lg,
+                ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 420),
                   child: Column(
@@ -306,13 +333,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             decoration: BoxDecoration(
                               color: _currentPage == index
                                   ? AppColors.primary
-                                  : AppColors.border,
+                                  : AppColors.of(context).border,
                               borderRadius: BorderRadius.circular(4),
                             ),
                           ),
                         ),
                       ),
-                      SizedBox(height: isNarrow ? AppSpacing.md : AppSpacing.lg),
+                      SizedBox(
+                        height: isNarrow ? AppSpacing.md : AppSpacing.lg,
+                      ),
 
                       // Controls Row: Back and Next / Get Started
                       Row(
@@ -331,13 +360,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 },
                               ),
                             ),
-                            SizedBox(width: isNarrow ? AppSpacing.xs : AppSpacing.md),
+                            SizedBox(
+                              width: isNarrow ? AppSpacing.xs : AppSpacing.md,
+                            ),
                           ],
                           Expanded(
                             flex: 2,
                             child: AppButton(
                               label: isLastPage ? 'Get Started' : 'Next',
-                              icon: isLastPage ? Icons.arrow_forward_rounded : null,
+                              icon: isLastPage
+                                  ? Icons.arrow_forward_rounded
+                                  : null,
                               height: isNarrow ? 48 : 52,
                               backgroundColor: AppColors.primary,
                               textColor: Colors.white,
@@ -383,4 +416,3 @@ class _OnboardingItem {
     required this.lightColor,
   });
 }
-

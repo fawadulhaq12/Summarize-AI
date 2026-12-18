@@ -1,8 +1,17 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:summarizeai/app/router/route_names.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
+import 'package:summarizeai/core/network/dio_client.dart';
+import 'package:summarizeai/features/summarizer/data/repositories/summarizer_repository_impl.dart';
+import 'package:summarizeai/features/summarizer/domain/models/summary_source.dart';
 import 'package:summarizeai/features/summarizer/presentation/providers/summary_provider.dart';
+import 'package:summarizeai/features/summarizer/presentation/screens/generated_summary_screen.dart';
 import 'package:summarizeai/features/summarizer/presentation/screens/summary_workspace_screen.dart';
 
 Widget createSummaryWorkspaceTestWidget() {
@@ -15,6 +24,92 @@ Widget createSummaryWorkspaceTestWidget() {
 }
 
 void main() {
+  testWidgets('Displays the exact backend summary for an uploaded document', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final dio = Dio();
+    final repository = SummarizerRepositoryImpl(DioClient(dio: dio));
+    var requests = 0;
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      final form = request.data as FormData;
+      expect(form.files.single.value.filename, 'lecture.pdf');
+      requests++;
+      if (requests == 1) {
+        handler.reject(DioException(
+          requestOptions: request,
+          type: DioExceptionType.connectionError,
+        ));
+        return;
+      }
+      handler.resolve(Response(
+        requestOptions: request,
+        statusCode: 200,
+        data: {
+          'id': 'server-summary-id',
+          'document_id': 'server-document-id',
+          'title': 'Lecture',
+          'overview': 'Actual response from the summary endpoint.',
+          'key_points': ['Lecture finding'],
+          'source_type': 'document',
+          'length_mode': 'medium',
+          'created_at': '2026-12-01T00:00:00Z',
+        },
+      ));
+    }));
+    final source = SummarySource(
+      id: 'file-local-upload',
+      type: SummarySourceType.document,
+      title: 'lecture.pdf',
+      fileName: 'lecture.pdf',
+      fileBytes: Uint8List.fromList([37, 80, 68, 70]),
+      characterCount: 4,
+      wordCount: 0,
+      createdAt: DateTime(2026),
+    );
+    String? resultId;
+    final router = GoRouter(routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => SummaryWorkspaceScreen(initialSource: source),
+      ),
+      GoRoute(
+        path: '/summary/:id',
+        name: RouteNames.generatedSummary,
+        builder: (_, state) {
+          resultId = state.pathParameters['id'];
+          return GeneratedSummaryScreen(
+            documentId: resultId!,
+            initialSource: state.extra as SummarySource,
+          );
+        },
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        summarizerRepositoryProvider.overrideWithValue(repository),
+        recentSummariesProvider.overrideWith((_) async => []),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Generate Summary'));
+    await tester.pumpAndSettle();
+
+    expect(resultId, isNull);
+    expect(find.textContaining('Could not reach the summarization server'), findsOneWidget);
+    await tester.tap(find.text('Generate Summary'));
+    await tester.pumpAndSettle();
+
+    expect(requests, 2);
+    expect(resultId, 'server-summary-id');
+    expect(find.text('Actual response from the summary endpoint.'), findsOneWidget);
+    expect(find.text('No Summary Generated'), findsNothing);
+  });
+
   group('SummaryWorkspaceScreen UI/UX Refinement Tests', () {
     testWidgets('Renders all primary sections in the new information flow', (
       tester,

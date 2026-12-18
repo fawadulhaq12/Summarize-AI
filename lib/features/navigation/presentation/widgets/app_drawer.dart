@@ -20,7 +20,7 @@ class AppDrawer extends ConsumerWidget {
     final currentRoute = GoRouterState.of(context).uri.path;
 
     return Drawer(
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.of(context).surface,
       surfaceTintColor: Colors.transparent,
       child: SafeArea(
         child: Column(
@@ -28,9 +28,12 @@ class AppDrawer extends ConsumerWidget {
             // Drawer Header with User Profile
             Container(
               padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(
-                  bottom: BorderSide(color: AppColors.border, width: 1),
+                  bottom: BorderSide(
+                    color: AppColors.of(context).border,
+                    width: 1,
+                  ),
                 ),
               ),
               child: Column(
@@ -55,8 +58,8 @@ class AppDrawer extends ConsumerWidget {
                       Expanded(
                         child: Text(
                           'Summarize AI',
-                          style: AppTypography.titleLarge.copyWith(
-                            color: AppColors.primary,
+                          style: AppTypography.of(context).titleLarge!.copyWith(
+                            color: AppColors.of(context).primaryAccent,
                             fontWeight: FontWeight.w800,
                           ),
                           maxLines: 1,
@@ -70,14 +73,14 @@ class AppDrawer extends ConsumerWidget {
                     children: [
                       CircleAvatar(
                         radius: 24,
-                        backgroundColor: AppColors.primaryLight,
+                        backgroundColor: AppColors.of(context).primaryLight,
                         backgroundImage: user?.avatarUrl != null
                             ? CachedNetworkImageProvider(user!.avatarUrl!)
                             : null,
                         child: user?.avatarUrl == null
-                            ? const Icon(
+                            ? Icon(
                                 Icons.person,
-                                color: AppColors.primary,
+                                color: AppColors.of(context).primaryAccent,
                                 size: 26,
                               )
                             : null,
@@ -89,18 +92,18 @@ class AppDrawer extends ConsumerWidget {
                           children: [
                             Text(
                               user?.fullName ?? 'Alex Johnson',
-                              style: AppTypography.titleMedium.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+                              style: AppTypography.of(context).titleMedium!
+                                  .copyWith(fontWeight: FontWeight.w700),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 2),
                             Text(
                               user?.email ?? 'alex.johnson@example.com',
-                              style: AppTypography.bodySmall.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
+                              style: AppTypography.of(context).bodySmall!
+                                  .copyWith(
+                                    color: AppColors.of(context).textSecondary,
+                                  ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -111,17 +114,20 @@ class AppDrawer extends ConsumerWidget {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.primaryLight,
+                                color: AppColors.of(context).primaryLight,
                                 borderRadius: AppSpacing.roundedSm,
                               ),
                               child: Text(
                                 (user?.profileType?.name ?? 'student')
                                     .toUpperCase(),
-                                style: AppTypography.labelSmall.copyWith(
-                                  color: AppColors.primary,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 10,
-                                ),
+                                style: AppTypography.of(context).labelSmall!
+                                    .copyWith(
+                                      color: AppColors.of(
+                                        context,
+                                      ).primaryAccent,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 10,
+                                    ),
                               ),
                             ),
                           ],
@@ -172,9 +178,9 @@ class AppDrawer extends ConsumerWidget {
                     badgeCount: unreadNotifs,
                     onTap: () => _navigate(context, RouteNames.notifications),
                   ),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                    child: Divider(color: AppColors.border),
+                    child: Divider(color: AppColors.of(context).border),
                   ),
                   _DrawerTile(
                     icon: Icons.settings_outlined,
@@ -189,15 +195,18 @@ class AppDrawer extends ConsumerWidget {
             // Sign Out Option at Bottom
             Container(
               padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(
-                  top: BorderSide(color: AppColors.border, width: 1),
+                  top: BorderSide(
+                    color: AppColors.of(context).border,
+                    width: 1,
+                  ),
                 ),
               ),
               child: _DrawerTile(
                 icon: Icons.logout_rounded,
                 label: 'Sign Out',
-                color: AppColors.error,
+                color: AppColors.of(context).error,
                 isSelected: false,
                 onTap: () async {
                   final navigator = Navigator.of(context);
@@ -217,7 +226,7 @@ class AppDrawer extends ConsumerWidget {
                         TextButton(
                           onPressed: () => Navigator.of(dialogCtx).pop(true),
                           style: TextButton.styleFrom(
-                            foregroundColor: AppColors.error,
+                            foregroundColor: AppColors.of(context).error,
                           ),
                           child: const Text('Sign Out'),
                         ),
@@ -266,12 +275,14 @@ class _DrawerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activeColor = color ?? AppColors.primary;
-    final inactiveColor = color ?? AppColors.textSecondary;
+    final inactiveColor = color ?? AppColors.of(context).textSecondary;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 4),
       decoration: BoxDecoration(
-        color: isSelected ? AppColors.primaryLight : Colors.transparent,
+        color: isSelected
+            ? AppColors.of(context).primaryLight
+            : Colors.transparent,
         borderRadius: AppSpacing.roundedMd,
       ),
       child: ListTile(
@@ -285,7 +296,7 @@ class _DrawerTile extends StatelessWidget {
         ),
         title: Text(
           label,
-          style: AppTypography.titleSmall.copyWith(
+          style: AppTypography.of(context).titleSmall!.copyWith(
             color: isSelected ? activeColor : inactiveColor,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
           ),

@@ -10,7 +10,9 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/services/document_picker_service.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
+import '../../../../core/widgets/field_validation.dart';
 import '../../../authentication/domain/entities/user_entity.dart';
+import '../../../authentication/presentation/auth_form_validators.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -50,9 +52,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         },
         actions: [
           IconButton(
-            icon: const Icon(
+            icon: Icon(
               Icons.settings_outlined,
-              color: AppColors.textPrimary,
+              color: AppColors.of(context).textPrimary,
               size: 22,
             ),
             tooltip: 'Settings',
@@ -100,7 +102,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         style: GoogleFonts.inter(
           fontSize: 13,
           fontWeight: FontWeight.w700,
-          color: AppColors.textTertiary,
+          color: AppColors.of(context).textTertiary,
           letterSpacing: 0.6,
         ),
       ),
@@ -114,14 +116,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final avatarUrl = user?.avatarUrl ?? _defaultAvatarUrl;
     final fullName = user?.fullName ?? 'Alex Johnson';
     final email = user?.email ?? 'alex.johnson@example.com';
-    final profileType =
-        (user?.profileType?.name ?? 'student').toUpperCase();
+    final profileType = (user?.profileType?.name ?? 'student').toUpperCase();
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.border, width: 1.0),
+        border: Border.all(color: AppColors.of(context).border, width: 1.0),
         boxShadow: AppSpacing.cardShadow,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
@@ -145,9 +146,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       Container(
                         width: 86,
                         height: 86,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: AppColors.primaryLight,
+                          color: AppColors.of(context).primaryLight,
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: _buildAvatarImage(avatarUrl, size: 86),
@@ -181,7 +182,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             color: AppColors.primary,
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: AppColors.surface,
+                              color: AppColors.of(context).surface,
                               width: 2.5,
                             ),
                             boxShadow: [
@@ -215,7 +216,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             style: GoogleFonts.inter(
               fontSize: 20,
               fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
+              color: AppColors.of(context).textPrimary,
               letterSpacing: -0.3,
             ),
             textAlign: TextAlign.center,
@@ -230,7 +231,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             style: GoogleFonts.inter(
               fontSize: 14,
               fontWeight: FontWeight.w400,
-              color: AppColors.textSecondary,
+              color: AppColors.of(context).textSecondary,
             ),
             textAlign: TextAlign.center,
             maxLines: 1,
@@ -242,7 +243,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
             decoration: BoxDecoration(
-              color: AppColors.primaryLight,
+              color: AppColors.of(context).primaryLight,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
@@ -250,7 +251,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               style: GoogleFonts.inter(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: AppColors.primary,
+                color: AppColors.of(context).primaryAccent,
                 letterSpacing: 0.4,
               ),
             ),
@@ -259,21 +260,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
           // Edit Profile Button
           OutlinedButton.icon(
-            icon: const Icon(
+            icon: Icon(
               Icons.edit_outlined,
               size: 16,
-              color: AppColors.primary,
+              color: AppColors.of(context).primaryAccent,
             ),
             label: Text(
               'Edit Profile',
               style: GoogleFonts.inter(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: AppColors.primary,
+                color: AppColors.of(context).primaryAccent,
               ),
             ),
             style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: AppColors.border, width: 1.2),
+              side: BorderSide(color: AppColors.of(context).border, width: 1.2),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -295,9 +296,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.border, width: 1.0),
+        border: Border.all(color: AppColors.of(context).border, width: 1.0),
         boxShadow: AppSpacing.cardShadow,
       ),
       clipBehavior: Clip.antiAlias,
@@ -310,10 +311,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             value: fullName,
             onTap: () => _showEditProfileModal(context, user),
           ),
-          const Divider(
+          Divider(
             height: 1,
             thickness: 1,
-            color: AppColors.border,
+            color: AppColors.of(context).border,
             indent: 18,
             endIndent: 18,
           ),
@@ -325,10 +326,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             value: email,
             onTap: () => _showEditProfileModal(context, user),
           ),
-          const Divider(
+          Divider(
             height: 1,
             thickness: 1,
-            color: AppColors.border,
+            color: AppColors.of(context).border,
             indent: 18,
             endIndent: 18,
           ),
@@ -359,16 +360,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       child: InkWell(
         onTap: onTap,
         hoverColor: const Color(0xFFF9FCF5),
-        splashColor: AppColors.primaryLight.withValues(alpha: 0.35),
+        splashColor: AppColors.of(context).primaryLight.withValues(alpha: 0.35),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           child: Row(
             children: [
-              Icon(
-                icon,
-                color: AppColors.textPrimary,
-                size: 22,
-              ),
+              Icon(icon, color: AppColors.of(context).textPrimary, size: 22),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -380,7 +377,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       style: GoogleFonts.inter(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.textSecondary,
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -390,8 +387,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                         color: isValueEmpty
-                            ? AppColors.primary
-                            : AppColors.textPrimary,
+                            ? AppColors.of(context).primaryAccent
+                            : AppColors.of(context).textPrimary,
                         letterSpacing: -0.1,
                       ),
                       maxLines: 1,
@@ -401,10 +398,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
               if (showChevron)
-                const Icon(
+                Icon(
                   Icons.arrow_forward_ios_rounded,
                   size: 14,
-                  color: AppColors.textSecondary,
+                  color: AppColors.of(context).textSecondary,
                 ),
             ],
           ),
@@ -419,9 +416,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget _buildSecurityCard(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.border, width: 1.0),
+        border: Border.all(color: AppColors.of(context).border, width: 1.0),
         boxShadow: AppSpacing.cardShadow,
       ),
       clipBehavior: Clip.antiAlias,
@@ -430,14 +427,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         child: InkWell(
           onTap: () => _showChangePasswordModal(context),
           hoverColor: const Color(0xFFF9FCF5),
-          splashColor: AppColors.primaryLight.withValues(alpha: 0.35),
+          splashColor: AppColors.of(
+            context,
+          ).primaryLight.withValues(alpha: 0.35),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.lock_outline_rounded,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                   size: 22,
                 ),
                 const SizedBox(width: 14),
@@ -451,7 +450,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         style: GoogleFonts.inter(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
+                          color: AppColors.of(context).textPrimary,
                           letterSpacing: -0.1,
                         ),
                       ),
@@ -461,16 +460,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         style: GoogleFonts.inter(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w400,
-                          color: AppColors.textSecondary,
+                          color: AppColors.of(context).textSecondary,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const Icon(
+                Icon(
                   Icons.arrow_forward_ios_rounded,
                   size: 14,
-                  color: AppColors.textSecondary,
+                  color: AppColors.of(context).textSecondary,
                 ),
               ],
             ),
@@ -496,7 +495,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           height: size,
           errorBuilder: (_, __, ___) => Icon(
             Icons.person,
-            color: AppColors.primary,
+            color: AppColors.of(context).primaryAccent,
             size: size * 0.5,
           ),
         );
@@ -509,18 +508,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       width: size,
       height: size,
       placeholder: (context, url) => Container(
-        color: AppColors.primaryLight,
+        color: AppColors.of(context).primaryLight,
         child: Icon(
           Icons.person,
-          color: AppColors.primary,
+          color: AppColors.of(context).primaryAccent,
           size: size * 0.5,
         ),
       ),
       errorWidget: (context, url, error) => Container(
-        color: AppColors.primaryLight,
+        color: AppColors.of(context).primaryLight,
         child: Icon(
           Icons.person,
-          color: AppColors.primary,
+          color: AppColors.of(context).primaryAccent,
           size: size * 0.5,
         ),
       ),
@@ -533,17 +532,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   // Edit Profile Modal (Name & Email)
   Future<void> _showEditProfileModal(
-      BuildContext context, UserEntity? user) async {
-    final nameController =
-        TextEditingController(text: user?.fullName ?? 'Alex Johnson');
-    final emailController =
-        TextEditingController(text: user?.email ?? 'alex.johnson@example.com');
+    BuildContext context,
+    UserEntity? user,
+  ) async {
+    final nameController = TextEditingController(
+      text: user?.fullName ?? 'Alex Johnson',
+    );
+    final emailController = TextEditingController(
+      text: user?.email ?? 'alex.johnson@example.com',
+    );
     final formKey = GlobalKey<FormState>();
 
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.of(context).surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -565,7 +568,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: AppColors.border,
+                        color: AppColors.of(context).border,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -576,12 +579,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: AppColors.primaryLight,
+                          color: AppColors.of(context).primaryLight,
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.edit_rounded,
-                          color: AppColors.primary,
+                          color: AppColors.of(context).primaryAccent,
                           size: 20,
                         ),
                       ),
@@ -591,7 +594,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         style: GoogleFonts.inter(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
+                          color: AppColors.of(context).textPrimary,
                         ),
                       ),
                     ],
@@ -601,7 +604,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     'Update your personal information below:',
                     style: GoogleFonts.inter(
                       fontSize: 13,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -611,22 +614,28 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     controller: nameController,
                     decoration: InputDecoration(
                       labelText: 'Full Name',
-                      prefixIcon:
-                          const Icon(Icons.person_outline_rounded, size: 20),
+                      prefixIcon: const Icon(
+                        Icons.person_outline_rounded,
+                        size: 20,
+                      ),
                       filled: true,
-                      fillColor: AppColors.background,
+                      fillColor: AppColors.of(context).background,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: AppColors.border),
+                        borderSide: BorderSide(
+                          color: AppColors.of(context).border,
+                        ),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: AppColors.border),
+                        borderSide: BorderSide(
+                          color: AppColors.of(context).border,
+                        ),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(
-                          color: AppColors.primary,
+                        borderSide: BorderSide(
+                          color: AppColors.of(context).primaryAccent,
                           width: 1.5,
                         ),
                       ),
@@ -646,22 +655,28 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     keyboardType: TextInputType.emailAddress,
                     decoration: InputDecoration(
                       labelText: 'Email Address',
-                      prefixIcon:
-                          const Icon(Icons.mail_outline_rounded, size: 20),
+                      prefixIcon: const Icon(
+                        Icons.mail_outline_rounded,
+                        size: 20,
+                      ),
                       filled: true,
-                      fillColor: AppColors.background,
+                      fillColor: AppColors.of(context).background,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: AppColors.border),
+                        borderSide: BorderSide(
+                          color: AppColors.of(context).border,
+                        ),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: AppColors.border),
+                        borderSide: BorderSide(
+                          color: AppColors.of(context).border,
+                        ),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(
-                          color: AppColors.primary,
+                        borderSide: BorderSide(
+                          color: AppColors.of(context).primaryAccent,
                           width: 1.5,
                         ),
                       ),
@@ -684,7 +699,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       Expanded(
                         child: OutlinedButton(
                           style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: AppColors.border),
+                            side: BorderSide(
+                              color: AppColors.of(context).border,
+                            ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
@@ -694,7 +711,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           child: Text(
                             'Cancel',
                             style: GoogleFonts.inter(
-                              color: AppColors.textPrimary,
+                              color: AppColors.of(context).textPrimary,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -755,8 +772,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           },
                           child: Text(
                             'Save Changes',
-                            style:
-                                GoogleFonts.inter(fontWeight: FontWeight.w700),
+                            style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
@@ -775,7 +793,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _showChangePictureModal(BuildContext context) async {
     await showModalBottomSheet(
       context: context,
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.of(context).surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -791,7 +809,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.border,
+                    color: AppColors.of(context).border,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -802,7 +820,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 style: GoogleFonts.inter(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                 ),
               ),
               const SizedBox(height: 4),
@@ -810,7 +828,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 'Upload a picture from your device or select a preset:',
                 style: GoogleFonts.inter(
                   fontSize: 13,
-                  color: AppColors.textSecondary,
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
               const SizedBox(height: 18),
@@ -820,12 +838,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 leading: Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.primaryLight,
+                    color: AppColors.of(context).primaryLight,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.upload_file_rounded,
-                    color: AppColors.primary,
+                    color: AppColors.of(context).primaryAccent,
                     size: 22,
                   ),
                 ),
@@ -834,20 +852,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   style: GoogleFonts.inter(
                     fontWeight: FontWeight.w700,
                     fontSize: 15,
-                    color: AppColors.textPrimary,
+                    color: AppColors.of(context).textPrimary,
                   ),
                 ),
                 subtitle: Text(
                   'Supports PNG, JPG, or WEBP',
                   style: GoogleFonts.inter(
                     fontSize: 12,
-                    color: AppColors.textSecondary,
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ),
-                trailing: const Icon(
+                trailing: Icon(
                   Icons.arrow_forward_ios_rounded,
                   size: 14,
-                  color: AppColors.textSecondary,
+                  color: AppColors.of(context).textSecondary,
                 ),
                 contentPadding: EdgeInsets.zero,
                 onTap: () async {
@@ -863,7 +881,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 style: GoogleFonts.inter(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
+                  color: AppColors.of(context).textPrimary,
                 ),
               ),
               const SizedBox(height: 12),
@@ -895,10 +913,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       height: 54,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AppColors.primary,
-                          width: 2,
-                        ),
+                        border: Border.all(color: AppColors.primary, width: 2),
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: CachedNetworkImage(
@@ -914,20 +929,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               // 3. Remove Photo
               Center(
                 child: TextButton.icon(
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.delete_outline_rounded,
-                    color: AppColors.error,
+                    color: AppColors.of(context).error,
                     size: 18,
                   ),
                   label: Text(
                     'Remove photo',
                     style: GoogleFonts.inter(
-                      color: AppColors.error,
+                      color: AppColors.of(context).error,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   onPressed: () async {
                     final messenger = ScaffoldMessenger.of(context);
+                    final palette = AppColors.of(context);
                     Navigator.of(sheetCtx).pop();
                     await ref
                         .read(authNotifierProvider.notifier)
@@ -936,7 +952,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       messenger.showSnackBar(
                         SnackBar(
                           content: const Text('Profile photo removed'),
-                          backgroundColor: AppColors.textPrimary,
+                          backgroundColor: palette.textPrimary,
                           behavior: SnackBarBehavior.floating,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(10),
@@ -966,10 +982,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       if (result.isSuccess && result.file != null) {
         final bytes = result.file!.bytes;
         if (bytes != null && bytes.isNotEmpty) {
-          await ref.read(authNotifierProvider.notifier).uploadAvatar(
-                bytes: bytes,
-                filename: result.file!.name,
-              );
+          await ref
+              .read(authNotifierProvider.notifier)
+              .uploadAvatar(bytes: bytes, filename: result.file!.name);
         } else if (result.file!.path != null) {
           await ref
               .read(authNotifierProvider.notifier)
@@ -992,9 +1007,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     } catch (_) {
       if (mounted) {
         messenger.showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text('Unable to load image. Please try again.'),
-            backgroundColor: AppColors.error,
+            backgroundColor: AppColors.of(context).error,
           ),
         );
       }
@@ -1014,7 +1029,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.of(context).surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -1029,6 +1044,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
                 child: Form(
                   key: pwdFormKey,
+                  autovalidateMode: AutovalidateMode.onUnfocus,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1038,7 +1054,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           width: 40,
                           height: 4,
                           decoration: BoxDecoration(
-                            color: AppColors.border,
+                            color: AppColors.of(context).border,
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
@@ -1049,12 +1065,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           Container(
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              color: AppColors.primaryLight,
+                              color: AppColors.of(context).primaryLight,
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.lock_outline_rounded,
-                              color: AppColors.primary,
+                              color: AppColors.of(context).primaryAccent,
                               size: 22,
                             ),
                           ),
@@ -1067,14 +1083,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 style: GoogleFonts.inter(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
+                                  color: AppColors.of(context).textPrimary,
                                 ),
                               ),
                               Text(
                                 'Update your login password securely',
                                 style: GoogleFonts.inter(
                                   fontSize: 12.5,
-                                  color: AppColors.textSecondary,
+                                  color: AppColors.of(context).textSecondary,
                                 ),
                               ),
                             ],
@@ -1084,152 +1100,171 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       const SizedBox(height: 20),
 
                       // Current Password
-                      TextFormField(
-                        controller: currentPasswordController,
-                        obscureText: obscureCurrent,
-                        decoration: InputDecoration(
-                          labelText: 'Current Password',
-                          filled: true,
-                          fillColor: AppColors.background,
-                          prefixIcon: const Icon(Icons.lock_outline_rounded,
-                              size: 20),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              obscureCurrent
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
+                      FieldValidation(
+                        validator: (value) => value == null || value.isEmpty
+                            ? 'Current password is required.'
+                            : null,
+                        builder: (key, validator, onChanged) => TextFormField(
+                          key: key,
+                          controller: currentPasswordController,
+                          validator: validator,
+                          onChanged: onChanged,
+                          obscureText: obscureCurrent,
+                          decoration: InputDecoration(
+                            labelText: 'Current Password',
+                            filled: true,
+                            fillColor: AppColors.of(context).background,
+                            prefixIcon: const Icon(
+                              Icons.lock_outline_rounded,
                               size: 20,
                             ),
-                            onPressed: () {
-                              setModalState(() {
-                                obscureCurrent = !obscureCurrent;
-                              });
-                            },
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide:
-                                const BorderSide(color: AppColors.border),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide:
-                                const BorderSide(color: AppColors.border),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(
-                              color: AppColors.primary,
-                              width: 1.5,
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                obscureCurrent
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                size: 20,
+                              ),
+                              onPressed: () {
+                                setModalState(() {
+                                  obscureCurrent = !obscureCurrent;
+                                });
+                              },
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: AppColors.of(context).border,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: AppColors.of(context).border,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: AppColors.of(context).primaryAccent,
+                                width: 1.5,
+                              ),
                             ),
                           ),
                         ),
-                        validator: (val) {
-                          if (val == null || val.isEmpty) {
-                            return 'Please enter your current password';
-                          }
-                          return null;
-                        },
                       ),
                       const SizedBox(height: 12),
 
                       // New Password
-                      TextFormField(
-                        controller: newPasswordController,
-                        obscureText: obscureNew,
-                        decoration: InputDecoration(
-                          labelText: 'New Password',
-                          filled: true,
-                          fillColor: AppColors.background,
-                          prefixIcon: const Icon(Icons.lock_reset_rounded,
-                              size: 20),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              obscureNew
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
+                      FieldValidation(
+                        validator: AuthFormValidators.signInPassword,
+                        builder: (key, validator, onChanged) => TextFormField(
+                          key: key,
+                          controller: newPasswordController,
+                          validator: validator,
+                          onChanged: onChanged,
+                          obscureText: obscureNew,
+                          decoration: InputDecoration(
+                            labelText: 'New Password',
+                            filled: true,
+                            fillColor: AppColors.of(context).background,
+                            prefixIcon: const Icon(
+                              Icons.lock_reset_rounded,
                               size: 20,
                             ),
-                            onPressed: () {
-                              setModalState(() {
-                                obscureNew = !obscureNew;
-                              });
-                            },
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide:
-                                const BorderSide(color: AppColors.border),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide:
-                                const BorderSide(color: AppColors.border),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(
-                              color: AppColors.primary,
-                              width: 1.5,
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                obscureNew
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                size: 20,
+                              ),
+                              onPressed: () {
+                                setModalState(() {
+                                  obscureNew = !obscureNew;
+                                });
+                              },
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: AppColors.of(context).border,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: AppColors.of(context).border,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: AppColors.of(context).primaryAccent,
+                                width: 1.5,
+                              ),
                             ),
                           ),
                         ),
-                        validator: (val) {
-                          if (val == null || val.length < 6) {
-                            return 'Password must be at least 6 characters';
-                          }
-                          return null;
-                        },
                       ),
                       const SizedBox(height: 12),
 
                       // Confirm Password
-                      TextFormField(
-                        controller: confirmPasswordController,
-                        obscureText: obscureConfirm,
-                        decoration: InputDecoration(
-                          labelText: 'Confirm New Password',
-                          filled: true,
-                          fillColor: AppColors.background,
-                          prefixIcon: const Icon(Icons.check_circle_outline,
-                              size: 20),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              obscureConfirm
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
+                      FieldValidation(
+                        validator: (value) =>
+                            AuthFormValidators.confirmPassword(
+                              value,
+                              newPasswordController.text,
+                            ),
+                        revalidateWhen: newPasswordController,
+                        builder: (key, validator, onChanged) => TextFormField(
+                          key: key,
+                          controller: confirmPasswordController,
+                          validator: validator,
+                          onChanged: onChanged,
+                          obscureText: obscureConfirm,
+                          decoration: InputDecoration(
+                            labelText: 'Confirm New Password',
+                            filled: true,
+                            fillColor: AppColors.of(context).background,
+                            prefixIcon: const Icon(
+                              Icons.check_circle_outline,
                               size: 20,
                             ),
-                            onPressed: () {
-                              setModalState(() {
-                                obscureConfirm = !obscureConfirm;
-                              });
-                            },
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide:
-                                const BorderSide(color: AppColors.border),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide:
-                                const BorderSide(color: AppColors.border),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(
-                              color: AppColors.primary,
-                              width: 1.5,
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                obscureConfirm
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                size: 20,
+                              ),
+                              onPressed: () {
+                                setModalState(() {
+                                  obscureConfirm = !obscureConfirm;
+                                });
+                              },
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: AppColors.of(context).border,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: AppColors.of(context).border,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: AppColors.of(context).primaryAccent,
+                                width: 1.5,
+                              ),
                             ),
                           ),
                         ),
-                        validator: (val) {
-                          if (val != newPasswordController.text) {
-                            return 'Passwords do not match';
-                          }
-                          return null;
-                        },
                       ),
                       const SizedBox(height: 20),
 
@@ -1249,6 +1284,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           onPressed: () async {
                             if (pwdFormKey.currentState?.validate() ?? false) {
                               final messenger = ScaffoldMessenger.of(context);
+                              final palette = AppColors.of(context);
                               final nav = Navigator.of(sheetCtx);
                               try {
                                 await ref
@@ -1264,17 +1300,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     SnackBar(
                                       content: const Row(
                                         children: [
-                                          Icon(Icons.check_circle_rounded,
-                                              color: Colors.white, size: 20),
+                                          Icon(
+                                            Icons.check_circle_rounded,
+                                            color: Colors.white,
+                                            size: 20,
+                                          ),
                                           SizedBox(width: 10),
-                                          Text('Password updated successfully!'),
+                                          Text(
+                                            'Password updated successfully!',
+                                          ),
                                         ],
                                       ),
                                       backgroundColor: AppColors.primary,
                                       behavior: SnackBarBehavior.floating,
                                       shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(10),
+                                        borderRadius: BorderRadius.circular(10),
                                       ),
                                     ),
                                   );
@@ -1284,7 +1324,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   messenger.showSnackBar(
                                     SnackBar(
                                       content: Text(e.toString()),
-                                      backgroundColor: AppColors.error,
+                                      backgroundColor: palette.error,
                                       behavior: SnackBarBehavior.floating,
                                     ),
                                   );
@@ -1295,7 +1335,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           child: Text(
                             'Update Password',
                             style: GoogleFonts.inter(
-                                fontWeight: FontWeight.w700),
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),

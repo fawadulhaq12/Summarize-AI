@@ -6,7 +6,7 @@ import 'package:summarizeai/app/router/route_names.dart';
 import 'package:summarizeai/app/router/route_paths.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
 import 'package:summarizeai/features/dashboard/presentation/widgets/recent_summaries_section.dart';
-import 'package:summarizeai/features/summarizer/domain/models/summary_model.dart';
+import 'package:summarizeai/features/summarizer/data/repositories/mock_summarizer_repository.dart';
 import 'package:summarizeai/features/summarizer/presentation/providers/summary_provider.dart';
 import 'package:summarizeai/features/summarizer/presentation/screens/generated_summary_screen.dart';
 import 'package:summarizeai/features/summarizer/presentation/screens/summary_history_screen.dart';
@@ -48,6 +48,7 @@ void main() {
 
         await tester.pumpWidget(
           ProviderScope(
+            overrides: [summarizerRepositoryProvider.overrideWithValue(MockSummarizerRepository())],
             child: MaterialApp.router(
               theme: AppTheme.lightTheme,
               routerConfig: router,
@@ -102,6 +103,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [summarizerRepositoryProvider.overrideWithValue(MockSummarizerRepository())],
           child: MaterialApp(
             theme: AppTheme.lightTheme,
             home: const SummaryHistoryScreen(),

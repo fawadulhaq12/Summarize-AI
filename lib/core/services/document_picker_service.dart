@@ -21,13 +21,7 @@ class DocumentPickerService {
   DocumentPickerService._();
 
   static const List<String> summarizerExtensions = ['pdf', 'pptx', 'docx', 'txt'];
-  static const List<String> studyPlannerExtensions = [
-    'pdf',
-    'ppt',
-    'pptx',
-    'docx',
-    'txt',
-  ];
+  static const List<String> studyPlannerExtensions = summarizerExtensions;
 
   /// Initialize platform picker plugins where applicable (e.g. Flutter Web).
   static void initialize() {

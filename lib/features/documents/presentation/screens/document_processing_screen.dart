@@ -84,18 +84,20 @@ class DocumentProcessingScreen extends ConsumerWidget {
                               children: [
                                 Text(
                                   document.title,
-                                  style: AppTypography.titleMedium.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                  style: AppTypography.of(context).titleMedium!
+                                      .copyWith(fontWeight: FontWeight.w700),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   '${document.type.label} • ${document.formattedSize}',
-                                  style: AppTypography.bodySmall.copyWith(
-                                    color: AppColors.textSecondary,
-                                  ),
+                                  style: AppTypography.of(context).bodySmall!
+                                      .copyWith(
+                                        color: AppColors.of(
+                                          context,
+                                        ).textSecondary,
+                                      ),
                                 ),
                               ],
                             ),
@@ -135,9 +137,9 @@ class DocumentProcessingScreen extends ConsumerWidget {
                     Container(
                       padding: const EdgeInsets.all(AppSpacing.lg),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: AppColors.of(context).surface,
                         borderRadius: AppSpacing.roundedMd,
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: AppColors.of(context).border),
                         boxShadow: AppSpacing.cardShadow,
                       ),
                       child: Column(
@@ -153,21 +155,27 @@ class DocumentProcessingScreen extends ConsumerWidget {
                                           : (isCancelled
                                                 ? 'Processing Cancelled'
                                                 : 'Processing Pipeline...')),
-                                style: AppTypography.titleMedium.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: isReady
-                                      ? AppColors.success
-                                      : (isFailed
-                                            ? AppColors.error
-                                            : AppColors.textPrimary),
-                                ),
+                                style: AppTypography.of(context).titleMedium!
+                                    .copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: isReady
+                                          ? AppColors.of(context).success
+                                          : (isFailed
+                                                ? AppColors.of(context).error
+                                                : AppColors.of(
+                                                    context,
+                                                  ).textPrimary),
+                                    ),
                               ),
                               Text(
                                 '${(processingState.progress * 100).toInt()}%',
-                                style: AppTypography.titleMedium.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.primary,
-                                ),
+                                style: AppTypography.of(context).titleMedium!
+                                    .copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.of(
+                                        context,
+                                      ).primaryAccent,
+                                    ),
                               ),
                             ],
                           ),
@@ -177,22 +185,23 @@ class DocumentProcessingScreen extends ConsumerWidget {
                             child: LinearProgressIndicator(
                               value: processingState.progress,
                               minHeight: 10,
-                              backgroundColor: AppColors.border,
+                              backgroundColor: AppColors.of(context).border,
                               valueColor: AlwaysStoppedAnimation<Color>(
                                 isReady
-                                    ? AppColors.success
+                                    ? AppColors.of(context).success
                                     : (isFailed
-                                          ? AppColors.error
+                                          ? AppColors.of(context).error
                                           : AppColors.primary),
                               ),
                             ),
                           ),
                           const SizedBox(height: AppSpacing.sm),
                           Text(
-                            'Demo workflow simulating extraction & vector indexing',
-                            style: AppTypography.bodySmall.copyWith(
-                              color: AppColors.textTertiary,
-                            ),
+                            'Document extraction and preparation',
+                            style: AppTypography.of(context).bodySmall!
+                                .copyWith(
+                                  color: AppColors.of(context).textTertiary,
+                                ),
                           ),
                         ],
                       ),
@@ -203,9 +212,9 @@ class DocumentProcessingScreen extends ConsumerWidget {
                     // Explicit Stepper Stages
                     Text(
                       'Pipeline Stages',
-                      style: AppTypography.titleMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: AppSpacing.md),
 
@@ -231,27 +240,32 @@ class DocumentProcessingScreen extends ConsumerWidget {
                       Container(
                         padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.1),
+                          color: AppColors.of(
+                            context,
+                          ).error.withValues(alpha: 0.1),
                           borderRadius: AppSpacing.roundedMd,
                           border: Border.all(
-                            color: AppColors.error.withValues(alpha: 0.3),
+                            color: AppColors.of(
+                              context,
+                            ).error.withValues(alpha: 0.3),
                           ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.error_outline_rounded,
-                              color: AppColors.error,
+                              color: AppColors.of(context).error,
                             ),
                             const SizedBox(width: AppSpacing.md),
                             Expanded(
                               child: Text(
                                 processingState.errorMessage ??
                                     'An unexpected error occurred during extraction. Please retry.',
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: AppColors.error,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                style: AppTypography.of(context).bodySmall!
+                                    .copyWith(
+                                      color: AppColors.of(context).error,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                               ),
                             ),
                           ],
@@ -373,35 +387,35 @@ class _ProcessingStepTile extends StatelessWidget {
     Widget statusWidget;
 
     if (isDone) {
-      iconColor = AppColors.success;
-      bgColor = AppColors.success.withValues(alpha: 0.12);
-      statusWidget = const Icon(
+      iconColor = AppColors.of(context).success;
+      bgColor = AppColors.of(context).success.withValues(alpha: 0.12);
+      statusWidget = Icon(
         Icons.check_circle_rounded,
-        color: AppColors.success,
+        color: AppColors.of(context).success,
         size: 22,
       );
     } else if (isFailed) {
-      iconColor = AppColors.error;
-      bgColor = AppColors.error.withValues(alpha: 0.12);
-      statusWidget = const Icon(
+      iconColor = AppColors.of(context).error;
+      bgColor = AppColors.of(context).error.withValues(alpha: 0.12);
+      statusWidget = Icon(
         Icons.cancel_rounded,
-        color: AppColors.error,
+        color: AppColors.of(context).error,
         size: 22,
       );
     } else if (isCurrent) {
       iconColor = AppColors.primary;
-      bgColor = AppColors.primaryLight;
+      bgColor = AppColors.of(context).primaryLight;
       statusWidget = const SizedBox(
         width: 18,
         height: 18,
         child: CircularProgressIndicator(strokeWidth: 2.5),
       );
     } else {
-      iconColor = AppColors.textTertiary;
-      bgColor = AppColors.background;
+      iconColor = AppColors.of(context).textTertiary;
+      bgColor = AppColors.of(context).background;
       statusWidget = Icon(
         Icons.circle_outlined,
-        color: AppColors.textTertiary,
+        color: AppColors.of(context).textTertiary,
         size: 20,
       );
     }
@@ -411,13 +425,13 @@ class _ProcessingStepTile extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
         color: isCurrent
-            ? AppColors.primaryLight.withValues(alpha: 0.35)
-            : AppColors.surface,
+            ? AppColors.of(context).primaryLight.withValues(alpha: 0.35)
+            : AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedMd,
         border: Border.all(
           color: isCurrent
               ? AppColors.primary.withValues(alpha: 0.4)
-              : AppColors.border,
+              : AppColors.of(context).border,
         ),
       ),
       child: Row(
@@ -435,18 +449,18 @@ class _ProcessingStepTile extends StatelessWidget {
               children: [
                 Text(
                   step.title,
-                  style: AppTypography.titleSmall.copyWith(
+                  style: AppTypography.of(context).titleSmall!.copyWith(
                     fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
                     color: isCurrent
-                        ? AppColors.primaryDark
-                        : AppColors.textPrimary,
+                        ? AppColors.of(context).primaryDarkAccent
+                        : AppColors.of(context).textPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   step.description,
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: AppTypography.of(context).bodySmall!.copyWith(
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ),
               ],

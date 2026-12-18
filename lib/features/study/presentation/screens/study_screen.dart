@@ -1,4 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../data/api_learning_practice_repository.dart';
+import '../../../documents/presentation/providers/documents_provider.dart';
+import '../../../../core/widgets/app_button.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
@@ -8,15 +14,32 @@ import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
 
-class StudyScreen extends StatefulWidget {
-  const StudyScreen({super.key});
+class StudyScreen extends ConsumerStatefulWidget {
+  const StudyScreen({super.key, this.documentId});
+  final String? documentId;
 
   @override
-  State<StudyScreen> createState() => _StudyScreenState();
+  ConsumerState<StudyScreen> createState() => _StudyScreenState();
 }
 
-class _StudyScreenState extends State<StudyScreen> {
+class _StudyScreenState extends ConsumerState<StudyScreen> {
   int _selectedTabIndex = 0;
+  final _question = TextEditingController();
+  Map<String, dynamic>? _answer;
+  String? _answerError;
+  bool _asking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.documentId != null) _selectedTabIndex = 2;
+  }
+
+  @override
+  void dispose() {
+    _question.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,10 +61,7 @@ class _StudyScreenState extends State<StudyScreen> {
           IconButton(
             icon: const Icon(Icons.settings_suggest_rounded),
             tooltip: 'Study Plan Setup',
-            onPressed: () => context.pushNamed(
-              RouteNames.studyPlanSetup,
-              pathParameters: {'id': 'doc-1'},
-            ),
+            onPressed: () => context.pushNamed(RouteNames.studyPlanSetup),
           ),
         ],
       ),
@@ -54,26 +74,45 @@ class _StudyScreenState extends State<StudyScreen> {
             AppCard(
               onTap: () => context.pushNamed(RouteNames.recall),
               padding: const EdgeInsets.all(AppSpacing.md),
-              backgroundColor: AppColors.primaryLight,
+              backgroundColor: AppColors.of(context).primaryLight,
               child: Row(
                 children: [
-                  const Icon(Icons.psychology_outlined, color: AppColors.primary, size: 28),
+                  Icon(
+                    Icons.psychology_outlined,
+                    color: AppColors.of(context).primaryAccent,
+                    size: 28,
+                  ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Smart Review Dashboard', style: AppTypography.titleSmall.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700)),
-                        Text('Review due concepts and items', style: AppTypography.bodySmall.copyWith(color: AppColors.primary)),
+                        Text(
+                          'Smart Review Dashboard',
+                          style: AppTypography.of(context).titleSmall!.copyWith(
+                            color: AppColors.of(context).primaryAccent,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          'Review due concepts and items',
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).primaryAccent,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  const Icon(Icons.arrow_forward_ios_rounded, size: 16, color: AppColors.primary),
+                  Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 16,
+                    color: AppColors.of(context).primaryAccent,
+                  ),
                 ],
               ),
             ),
             const SizedBox(height: AppSpacing.lg),
-            
+
             // Study Mode Selector
             Row(
               children: [
@@ -111,203 +150,132 @@ class _StudyScreenState extends State<StudyScreen> {
     );
   }
 
-  Widget _buildMcqPreview(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Question 2 of 10',
-                    style: AppTypography.titleSmall.copyWith(
-                      color: AppColors.primary,
-                    ),
-                  ),
-                  Row(
-                    children: const [
-                      Icon(
-                        Icons.timer_outlined,
-                        size: 16,
-                        color: AppColors.textSecondary,
-                      ),
-                      SizedBox(width: 4),
-                      Text(
-                        '02:45',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'Which algorithm is commonly used for classification tasks?',
-                style: AppTypography.titleMedium.copyWith(
-                  fontWeight: FontWeight.w700,
+  Future<void> _chooseDocument(BuildContext context, String route) async {
+    try {
+      final documents = await ref.read(documentsNotifierProvider.future);
+      if (!context.mounted) return;
+      if (documents.isEmpty) {
+        context.goNamed(RouteNames.documents);
+        return;
+      }
+      final selected = await showDialog<String>(
+        context: context,
+        builder: (dialog) => SimpleDialog(
+          title: const Text('Choose study material'),
+          children: documents
+              .map(
+                (doc) => SimpleDialogOption(
+                  onPressed: () => Navigator.pop(dialog, doc.id),
+                  child: Text(doc.title),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              _McqOption(label: 'Linear Regression', isSelected: false),
-              const SizedBox(height: AppSpacing.sm),
-              _McqOption(label: 'K-Means Clustering', isSelected: false),
-              const SizedBox(height: AppSpacing.sm),
-              _McqOption(
-                label: 'Decision Trees',
-                isSelected: true,
-                isCorrect: true,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              _McqOption(
-                label: 'Principal Component Analysis',
-                isSelected: false,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: AppColors.successLight,
-                  borderRadius: AppSpacing.roundedMd,
-                ),
-                child: Row(
-                  children: const [
-                    Icon(
-                      Icons.check_circle_rounded,
-                      color: AppColors.success,
-                      size: 20,
-                    ),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Correct! Decision Trees are widely used for classification as they handle both categorical and numerical data.',
-                        style: TextStyle(
-                          color: Color(0xFF166534),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              )
+              .toList(),
+        ),
+      );
+      if (selected != null && context.mounted) {
+        if (route == 'studyCenter') {
+          context.pushNamed(route, queryParameters: {'documentId': selected});
+        } else {
+          context.pushNamed(route, pathParameters: {'id': selected});
+        }
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not load your documents. Please try again.'),
           ),
+        );
+      }
+    }
+  }
+
+  Widget _buildMcqPreview(BuildContext context) => _practiceCard(
+    context,
+    title: 'Practice MCQs',
+    description: 'Choose an uploaded document to generate your questions.',
+    button: 'Choose document',
+    route: RouteNames.mcqGenerator,
+  );
+
+  Widget _buildFlashcardPreview(BuildContext context) => _practiceCard(
+    context,
+    title: 'Review flashcards',
+    description: 'Choose an uploaded document to review its learning material.',
+    button: 'Choose document',
+    route: RouteNames.flashcards,
+  );
+
+  Widget _practiceCard(
+    BuildContext context, {
+    required String title,
+    required String description,
+    required String button,
+    required String route,
+  }) => AppCard(
+    padding: const EdgeInsets.all(AppSpacing.lg),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(title, style: AppTypography.of(context).titleMedium),
+        const SizedBox(height: AppSpacing.md),
+        Text(description, style: AppTypography.of(context).bodyMedium),
+        const SizedBox(height: AppSpacing.lg),
+        AppButton(
+          label: button,
+          onPressed: () => _chooseDocument(context, route),
         ),
       ],
-    );
+    ),
+  );
+
+  Future<void> _ask() async {
+    if (_asking || _question.text.trim().length < 3 || widget.documentId == null) return;
+    setState(() { _asking = true; _answerError = null; _answer = null; });
+    try {
+      final response = await ref.read(dioClientProvider).dio.post('/documents/${widget.documentId}/ask', data: {'question': _question.text.trim()}, options: Options(receiveTimeout: const Duration(seconds: 55)));
+      if (mounted) setState(() => _answer = Map<String, dynamic>.from(response.data as Map));
+    } catch (error) {
+      if (mounted) setState(() => _answerError = learningPracticeError(error));
+    } finally {
+      if (mounted) setState(() => _asking = false);
+    }
   }
 
-  Widget _buildFlashcardPreview(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: const [
-              Text(
-                'Card 1 of 15',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
-                ),
-              ),
-              Icon(Icons.flip_to_back_rounded, color: AppColors.textTertiary),
-            ],
-          ),
-          const SizedBox(height: 32),
-          Text(
-            'What is Overfitting?',
-            style: AppTypography.headlineMedium.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Overfitting occurs when a machine learning model learns the training data too well, capturing noise and outliers, resulting in poor generalization on unseen data.',
-            style: AppTypography.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-              height: 1.5,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 32),
-          Text(
-            'Tap to flip card',
-            style: AppTypography.labelSmall.copyWith(
-              color: AppColors.textTertiary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAiChatPreview(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE0F2FE),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  color: Color(0xFF0284C7),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'RecallAI Study Assistant',
-                style: AppTypography.titleMedium.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
+  Widget _buildAiChatPreview(BuildContext context) => AppCard(
+    padding: const EdgeInsets.all(AppSpacing.lg),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'AI Study Assistant',
+          style: AppTypography.of(context).titleMedium,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        if (widget.documentId == null) ...[
+          Text('Choose a document to ask questions about its actual source material.', style: AppTypography.of(context).bodyMedium),
           const SizedBox(height: AppSpacing.md),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9),
-              borderRadius: AppSpacing.roundedMd,
-            ),
-            child: const Text(
-              'Explain the difference between supervised and unsupervised learning with examples.',
-            ),
-          ),
+          AppButton(label: 'Choose document', onPressed: () => _chooseDocument(context, 'studyCenter')),
+        ] else ...[
+          Text(ref.watch(documentDetailsProvider(widget.documentId!)).valueOrNull?.title ?? 'Selected document', style: AppTypography.of(context).bodyMedium),
           const SizedBox(height: AppSpacing.md),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.primaryLight,
-              borderRadius: AppSpacing.roundedMd,
-            ),
-            child: const Text(
-              'Supervised learning trains on labeled data (e.g. Classification & Regression).\nUnsupervised learning discovers hidden patterns in unlabeled data (e.g. Clustering & PCA).',
-              style: TextStyle(color: AppColors.textPrimary, height: 1.4),
-            ),
-          ),
+          TextField(controller: _question, maxLength: 600, minLines: 2, maxLines: 4, enabled: !_asking,
+            decoration: const InputDecoration(hintText: 'Ask a question about this document'), onChanged: (_) => setState(() {})),
+          AppButton(label: 'Ask', isLoading: _asking, onPressed: _asking || _question.text.trim().length < 3 ? null : _ask),
+          if (_answerError != null) ...[const SizedBox(height: AppSpacing.md), Text(_answerError!, style: TextStyle(color: AppColors.of(context).error))],
+          if (_answer != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(_answer!['answer'] as String, style: AppTypography.of(context).bodyMedium),
+            for (final item in _answer!['evidence'] as List) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(item['reference'] as String, style: AppTypography.of(context).labelMedium),
+              Text(item['quote'] as String, style: AppTypography.of(context).bodySmall),
+            ],
+          ],
         ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
 
 class _TabButton extends StatelessWidget {
@@ -332,10 +300,14 @@ class _TabButton extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: isSelected ? AppColors.primary : AppColors.surface,
+            color: isSelected
+                ? AppColors.primary
+                : AppColors.of(context).surface,
             borderRadius: AppSpacing.roundedMd,
             border: Border.all(
-              color: isSelected ? AppColors.primary : AppColors.border,
+              color: isSelected
+                  ? AppColors.primary
+                  : AppColors.of(context).border,
             ),
           ),
           child: Column(
@@ -343,75 +315,23 @@ class _TabButton extends StatelessWidget {
               Icon(
                 icon,
                 size: 18,
-                color: isSelected ? Colors.white : AppColors.textSecondary,
+                color: isSelected
+                    ? Colors.white
+                    : AppColors.of(context).textSecondary,
               ),
               const SizedBox(height: 4),
               Text(
                 title,
-                style: AppTypography.labelSmall.copyWith(
+                style: AppTypography.of(context).labelSmall!.copyWith(
                   fontWeight: FontWeight.w600,
-                  color: isSelected ? Colors.white : AppColors.textPrimary,
+                  color: isSelected
+                      ? Colors.white
+                      : AppColors.of(context).textPrimary,
                 ),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _McqOption extends StatelessWidget {
-  final String label;
-  final bool isSelected;
-  final bool isCorrect;
-
-  const _McqOption({
-    required this.label,
-    required this.isSelected,
-    this.isCorrect = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: isSelected
-            ? (isCorrect ? AppColors.successLight : AppColors.primaryLight)
-            : AppColors.surface,
-        borderRadius: AppSpacing.roundedMd,
-        border: Border.all(
-          color: isSelected
-              ? (isCorrect ? AppColors.success : AppColors.primary)
-              : AppColors.border,
-          width: isSelected ? 1.5 : 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            isSelected
-                ? (isCorrect
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_checked)
-                : Icons.radio_button_off,
-            color: isSelected
-                ? (isCorrect ? AppColors.success : AppColors.primary)
-                : AppColors.textTertiary,
-            size: 18,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: AppTypography.bodyMedium.copyWith(
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

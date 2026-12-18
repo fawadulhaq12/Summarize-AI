@@ -85,7 +85,7 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
                     child: _buildCardContent(
                       isBack: true,
                       header: 'ANSWER / EXPLANATION',
-                      headerColor: AppColors.success,
+                      headerColor: AppColors.of(context).success,
                       bodyText: widget.card.back,
                     ),
                   )
@@ -111,11 +111,11 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
       constraints: const BoxConstraints(minHeight: 280, maxHeight: 380),
       padding: const EdgeInsets.all(AppSpacing.xl),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedLg,
         border: Border.all(
           color: isBack
-              ? AppColors.success.withValues(alpha: 0.4)
+              ? AppColors.of(context).success.withValues(alpha: 0.4)
               : AppColors.primary.withValues(alpha: 0.3),
           width: 1.5,
         ),
@@ -170,16 +170,16 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.background,
+                        color: AppColors.of(context).background,
                         borderRadius: AppSpacing.roundedSm,
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: AppColors.of(context).border),
                       ),
                       child: Text(
                         widget.card.pageReference!,
-                        style: AppTypography.bodySmall.copyWith(
+                        style: AppTypography.of(context).bodySmall!.copyWith(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
+                          color: AppColors.of(context).textSecondary,
                         ),
                       ),
                     ),
@@ -191,8 +191,8 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
                           ? Icons.bookmark_rounded
                           : Icons.bookmark_border_rounded,
                       color: widget.card.isBookmarked
-                          ? AppColors.primary
-                          : AppColors.textTertiary,
+                          ? AppColors.of(context).primaryAccent
+                          : AppColors.of(context).textTertiary,
                     ),
                     onPressed: widget.onToggleBookmark,
                     tooltip: 'Bookmark Flashcard',
@@ -212,12 +212,12 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
               child: Text(
                 bodyText,
                 style: isBack
-                    ? AppTypography.bodyLarge.copyWith(
+                    ? AppTypography.of(context).bodyLarge!.copyWith(
                         fontSize: 17,
                         height: 1.5,
                         fontWeight: FontWeight.w500,
                       )
-                    : AppTypography.titleLarge.copyWith(
+                    : AppTypography.of(context).titleLarge!.copyWith(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                         height: 1.4,
@@ -233,10 +233,10 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(
+              Icon(
                 Icons.touch_app_outlined,
                 size: 14,
-                color: AppColors.textTertiary,
+                color: AppColors.of(context).textTertiary,
               ),
               const SizedBox(width: 4),
               Flexible(
@@ -244,8 +244,8 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
                   isBack
                       ? 'Tap card to review prompt'
                       : 'Tap card to reveal answer',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.textTertiary,
+                  style: AppTypography.of(context).bodySmall!.copyWith(
+                    color: AppColors.of(context).textTertiary,
                     fontSize: 12,
                   ),
                   maxLines: 1,

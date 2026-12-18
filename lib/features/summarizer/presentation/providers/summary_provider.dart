@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../documents/presentation/providers/documents_provider.dart';
 import '../../../../core/services/summary_export_service.dart';
 import '../../../../shared/providers/core_providers.dart';
 import '../../data/repositories/summarizer_repository_impl.dart';
@@ -35,8 +36,8 @@ class SummarySourceRegistryNotifier
     extends StateNotifier<Map<String, SummarySource>> {
   SummarySourceRegistryNotifier() : super({});
 
-  void register(SummarySource source) {
-    state = {...state, source.id: source};
+  void register(SummarySource source, {String? summaryId}) {
+    state = {...state, source.id: source, if (summaryId != null) summaryId: source};
   }
 
   SummarySource? getSource(String id) => state[id];
@@ -142,6 +143,8 @@ class SummaryGenerationNotifier extends StateNotifier<SummaryGenerationState> {
 
       state = state.copyWith(isLoading: false, summary: result);
       _ref.invalidate(recentSummariesProvider);
+      _ref.invalidate(documentsNotifierProvider);
+      _ref.invalidate(documentDetailsProvider(result.documentId));
       return result;
     } catch (e) {
       state = state.copyWith(
@@ -155,7 +158,7 @@ class SummaryGenerationNotifier extends StateNotifier<SummaryGenerationState> {
   /// Toggles saved status in the repository/backend and returns the new `isSaved` state.
   /// Throws on failure so callers can surface feedback without resetting the summary view.
   Future<bool> toggleSave({SummaryModel? fallbackSummary}) async {
-    final current = state.summary ?? fallbackSummary;
+    final current = fallbackSummary ?? state.summary;
     if (current == null) {
       throw Exception('No summary available to save.');
     }

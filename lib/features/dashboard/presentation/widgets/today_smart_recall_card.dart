@@ -19,9 +19,9 @@ class TodaySmartRecallCard extends ConsumerWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: AppSpacing.roundedLg,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
         boxShadow: AppSpacing.subtleShadow,
       ),
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -34,12 +34,12 @@ class TodaySmartRecallCard extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
+                  color: AppColors.of(context).primaryLight,
                   borderRadius: AppSpacing.roundedSm,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.psychology_rounded,
-                  color: AppColors.primary,
+                  color: AppColors.of(context).primaryAccent,
                   size: 20,
                 ),
               ),
@@ -51,16 +51,16 @@ class TodaySmartRecallCard extends ConsumerWidget {
                   children: [
                     Text(
                       "Today's Smart Recall",
-                      style: AppTypography.titleMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppTypography.of(
+                        context,
+                      ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
                       'Spaced recall',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                         fontSize: 11,
                       ),
                       maxLines: 1,
@@ -80,16 +80,16 @@ class TodaySmartRecallCard extends ConsumerWidget {
                   ),
                   decoration: BoxDecoration(
                     color: prefs.isPaused
-                        ? AppColors.warning.withValues(alpha: 0.15)
-                        : AppColors.success.withValues(alpha: 0.15),
+                        ? AppColors.of(context).warning.withValues(alpha: 0.15)
+                        : AppColors.of(context).success.withValues(alpha: 0.15),
                     borderRadius: AppSpacing.roundedFull,
                   ),
                   child: Text(
                     prefs.isPaused ? 'Paused' : 'Spaced Repetition',
-                    style: AppTypography.labelSmall.copyWith(
+                    style: AppTypography.of(context).labelSmall!.copyWith(
                       color: prefs.isPaused
-                          ? AppColors.warning
-                          : AppColors.success,
+                          ? AppColors.of(context).warning
+                          : AppColors.of(context).success,
                       fontWeight: FontWeight.w700,
                       fontSize: 10,
                     ),
@@ -115,7 +115,9 @@ class TodaySmartRecallCard extends ConsumerWidget {
                 padding: const EdgeInsets.all(AppSpacing.sm),
                 margin: const EdgeInsets.only(bottom: AppSpacing.md),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7).withValues(alpha: 0.4),
+                  color: AppColors.of(context)
+                      .tintedSurface(const Color(0xFFFEF3C7))
+                      .withValues(alpha: 0.4),
                   borderRadius: AppSpacing.roundedMd,
                   border: Border.all(color: const Color(0xFFFDE68A)),
                 ),
@@ -138,11 +140,14 @@ class TodaySmartRecallCard extends ConsumerWidget {
                               Flexible(
                                 child: Text(
                                   'Interval: $intervalLabel',
-                                  style: AppTypography.labelSmall.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF92400E),
-                                    fontSize: 11,
-                                  ),
+                                  style: AppTypography.of(context).labelSmall!
+                                      .copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.of(
+                                          context,
+                                        ).foreground(const Color(0xFF92400E)),
+                                        fontSize: 11,
+                                      ),
                                   overflow: TextOverflow.ellipsis,
                                   maxLines: 1,
                                 ),
@@ -154,12 +159,12 @@ class TodaySmartRecallCard extends ConsumerWidget {
                           onTap: () {
                             context.pushNamed(RouteNames.smartRecallSetup);
                           },
-                          child: const Text(
+                          child: Text(
                             'Edit',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
+                              color: AppColors.of(context).primaryAccent,
                             ),
                           ),
                         ),
@@ -169,6 +174,7 @@ class TodaySmartRecallCard extends ConsumerWidget {
                     Row(
                       children: [
                         _buildIntervalOption(
+                          context,
                           label: '1h',
                           minutes: 60,
                           currentMinutes: intervalMinutes,
@@ -178,6 +184,7 @@ class TodaySmartRecallCard extends ConsumerWidget {
                         ),
                         const SizedBox(width: 6),
                         _buildIntervalOption(
+                          context,
                           label: '2h',
                           minutes: 120,
                           currentMinutes: intervalMinutes,
@@ -187,6 +194,7 @@ class TodaySmartRecallCard extends ConsumerWidget {
                         ),
                         const SizedBox(width: 6),
                         _buildIntervalOption(
+                          context,
                           label: '4h',
                           minutes: 240,
                           currentMinutes: intervalMinutes,
@@ -196,6 +204,7 @@ class TodaySmartRecallCard extends ConsumerWidget {
                         ),
                         const SizedBox(width: 6),
                         _buildIntervalOption(
+                          context,
                           label: '3x/Day',
                           minutes: 240,
                           currentMinutes: intervalMinutes,
@@ -239,6 +248,7 @@ class TodaySmartRecallCard extends ConsumerWidget {
                     children: [
                       Expanded(
                         child: _buildItemStat(
+                          context,
                           label: 'Concepts Due',
                           count: '$dueConcepts',
                           color: AppColors.primary,
@@ -247,6 +257,7 @@ class TodaySmartRecallCard extends ConsumerWidget {
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: _buildItemStat(
+                          context,
                           label: 'Pending MCQs',
                           count: '$pendingMcqs',
                           color: const Color(0xFF8B5CF6),
@@ -255,6 +266,7 @@ class TodaySmartRecallCard extends ConsumerWidget {
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: _buildItemStat(
+                          context,
                           label: 'Flashcards',
                           count: '$pendingCards',
                           color: const Color(0xFFF59E0B),
@@ -272,18 +284,19 @@ class TodaySmartRecallCard extends ConsumerWidget {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.alarm_on_rounded,
                             size: 16,
-                            color: AppColors.textTertiary,
+                            color: AppColors.of(context).textTertiary,
                           ),
                           const SizedBox(width: 4),
                           Text(
                             'Next: In ~30m',
-                            style: AppTypography.bodySmall.copyWith(
-                              color: AppColors.textTertiary,
-                              fontSize: 11,
-                            ),
+                            style: AppTypography.of(context).bodySmall!
+                                .copyWith(
+                                  color: AppColors.of(context).textTertiary,
+                                  fontSize: 11,
+                                ),
                           ),
                         ],
                       ),
@@ -314,7 +327,8 @@ class TodaySmartRecallCard extends ConsumerWidget {
     );
   }
 
-  Widget _buildIntervalOption({
+  Widget _buildIntervalOption(
+    BuildContext context, {
     required String label,
     required int minutes,
     required int currentMinutes,
@@ -328,10 +342,14 @@ class TodaySmartRecallCard extends ConsumerWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 4),
           decoration: BoxDecoration(
-            color: isSelected ? AppColors.primary : Colors.white,
+            color: isSelected
+                ? AppColors.primary
+                : AppColors.of(context).surface,
             borderRadius: AppSpacing.roundedSm,
             border: Border.all(
-              color: isSelected ? AppColors.primary : AppColors.border,
+              color: isSelected
+                  ? AppColors.primary
+                  : AppColors.of(context).border,
             ),
           ),
           alignment: Alignment.center,
@@ -342,7 +360,9 @@ class TodaySmartRecallCard extends ConsumerWidget {
             style: TextStyle(
               fontSize: 11,
               fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-              color: isSelected ? Colors.white : AppColors.textPrimary,
+              color: isSelected
+                  ? Colors.white
+                  : AppColors.of(context).textPrimary,
             ),
           ),
         ),
@@ -356,9 +376,11 @@ class TodaySmartRecallCard extends ConsumerWidget {
     NotificationPreferenceModel prefs,
     int minutes,
   ) async {
-    await ref.read(smartRecallPreferencesProvider.notifier).updatePreferences(
-      prefs.copyWith(minIntervalMinutes: minutes, isPaused: false),
-    );
+    await ref
+        .read(smartRecallPreferencesProvider.notifier)
+        .updatePreferences(
+          prefs.copyWith(minIntervalMinutes: minutes, isPaused: false),
+        );
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -371,7 +393,8 @@ class TodaySmartRecallCard extends ConsumerWidget {
     }
   }
 
-  Widget _buildItemStat({
+  Widget _buildItemStat(
+    BuildContext context, {
     required String label,
     required String count,
     required Color color,
@@ -386,17 +409,17 @@ class TodaySmartRecallCard extends ConsumerWidget {
         children: [
           Text(
             count,
-            style: AppTypography.titleLarge.copyWith(
+            style: AppTypography.of(context).titleLarge!.copyWith(
               fontWeight: FontWeight.w800,
-              color: color,
+              color: AppColors.of(context).foreground(color),
             ),
           ),
           const SizedBox(height: 2),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: AppTypography.labelSmall.copyWith(
-              color: AppColors.textSecondary,
+            style: AppTypography.of(context).labelSmall!.copyWith(
+              color: AppColors.of(context).textSecondary,
               fontSize: 11,
             ),
             maxLines: 1,

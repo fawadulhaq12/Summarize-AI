@@ -143,9 +143,11 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.lg,
                   ),
-                  decoration: const BoxDecoration(
-                    color: AppColors.surface,
-                    border: Border(top: BorderSide(color: AppColors.border)),
+                  decoration: BoxDecoration(
+                    color: AppColors.of(context).surface,
+                    border: Border(
+                      top: BorderSide(color: AppColors.of(context).border),
+                    ),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -160,9 +162,9 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
                       ),
                       Text(
                         'Page $_currentPage of $totalPages  •  ${(_zoomScale * 100).toInt()}%',
-                        style: AppTypography.titleSmall.copyWith(
+                        style: AppTypography.of(context).titleSmall!.copyWith(
                           fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
+                          color: AppColors.of(context).textPrimary,
                         ),
                       ),
                       IconButton(
@@ -186,13 +188,16 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.error_outline_rounded,
-                        color: AppColors.error,
+                        color: AppColors.of(context).error,
                         size: 48,
                       ),
                       const SizedBox(height: AppSpacing.md),
-                      Text(_error!, style: AppTypography.titleSmall),
+                      Text(
+                        _error!,
+                        style: AppTypography.of(context).titleSmall!,
+                      ),
                       const SizedBox(height: AppSpacing.md),
                       ElevatedButton(
                         onPressed: () => setState(() => _error = null),
@@ -208,7 +213,7 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
   }
 
   Widget _buildPreviewContent(DocumentModel doc, int totalPages) {
-    if (doc.type == DocumentType.docx) {
+    if (doc.type == DocumentType.docx || doc.type == DocumentType.pptx) {
       return _buildDocxExtractedPreview(doc);
     } else if (doc.type == DocumentType.txt) {
       return _buildTxtSelectablePreview(doc);
@@ -233,7 +238,7 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
                 constraints: const BoxConstraints(minHeight: 840),
                 padding: const EdgeInsets.all(AppSpacing.xxl),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.of(context).surface,
                   borderRadius: BorderRadius.circular(4),
                   boxShadow: [
                     BoxShadow(
@@ -252,14 +257,14 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
                       children: [
                         Text(
                           doc.title,
-                          style: AppTypography.bodySmall.copyWith(
+                          style: AppTypography.of(context).bodySmall!.copyWith(
                             color: Colors.grey.shade600,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         Text(
                           'Page $_currentPage',
-                          style: AppTypography.bodySmall.copyWith(
+                          style: AppTypography.of(context).bodySmall!.copyWith(
                             color: Colors.grey.shade600,
                             fontWeight: FontWeight.w600,
                           ),
@@ -272,8 +277,10 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
                     SelectableText(
                       doc.extractedText ??
                           'No text available on page $_currentPage.',
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: const Color(0xFF1F2937),
+                      style: AppTypography.of(context).bodyMedium!.copyWith(
+                        color: AppColors.of(
+                          context,
+                        ).foreground(const Color(0xFF1F2937)),
                         height: 1.6,
                         fontFamily: 'Inter',
                       ),
@@ -284,7 +291,7 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
                     Center(
                       child: Text(
                         'RecallAI Study Engine  •  Page $_currentPage of $totalPages',
-                        style: AppTypography.bodySmall.copyWith(
+                        style: AppTypography.of(context).bodySmall!.copyWith(
                           color: Colors.grey.shade500,
                           fontSize: 11,
                         ),
@@ -309,20 +316,20 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
             horizontal: AppSpacing.lg,
             vertical: AppSpacing.sm,
           ),
-          color: const Color(0xFFEFF6FF),
+          color: AppColors.of(context).tintedSurface(const Color(0xFFEFF6FF)),
           child: Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.description_outlined,
-                color: AppColors.primary,
+                color: AppColors.of(context).primaryAccent,
                 size: 20,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   'Extracted Document Text Preview (DOCX direct layout converted to formatted stream)',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.primaryDark,
+                  style: AppTypography.of(context).bodySmall!.copyWith(
+                    color: AppColors.of(context).primaryDarkAccent,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -339,15 +346,15 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
                 child: Container(
                   padding: const EdgeInsets.all(AppSpacing.xl),
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
+                    color: AppColors.of(context).surface,
                     borderRadius: AppSpacing.roundedMd,
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: AppColors.of(context).border),
                     boxShadow: AppSpacing.subtleShadow,
                   ),
                   child: SelectableText(
                     doc.extractedText ?? 'No text extracted from document.',
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: AppColors.textPrimary,
+                    style: AppTypography.of(context).bodyMedium!.copyWith(
+                      color: AppColors.of(context).textPrimary,
                       height: 1.65,
                     ),
                   ),
@@ -369,17 +376,17 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
           child: Container(
             padding: const EdgeInsets.all(AppSpacing.xl),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: AppColors.of(context).surface,
               borderRadius: AppSpacing.roundedMd,
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: AppColors.of(context).border),
             ),
             child: SelectableText(
               doc.extractedText ?? 'No plain text found.',
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: 'monospace',
                 fontSize: 14,
                 height: 1.5,
-                color: AppColors.textPrimary,
+                color: AppColors.of(context).textPrimary,
               ),
             ),
           ),
@@ -405,7 +412,7 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.border,
+                  color: AppColors.of(context).border,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -413,43 +420,43 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
             const SizedBox(height: AppSpacing.md),
             Text(
               'Document Information',
-              style: AppTypography.titleLarge.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+              style: AppTypography.of(
+                context,
+              ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: AppSpacing.md),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(
+              leading: Icon(
                 Icons.title_rounded,
-                color: AppColors.primary,
+                color: AppColors.of(context).primaryAccent,
               ),
               title: const Text('Title'),
               subtitle: Text(doc.title),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(
+              leading: Icon(
                 Icons.category_rounded,
-                color: AppColors.primary,
+                color: AppColors.of(context).primaryAccent,
               ),
               title: const Text('File Format'),
               subtitle: Text(doc.type.label),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(
+              leading: Icon(
                 Icons.data_usage_rounded,
-                color: AppColors.primary,
+                color: AppColors.of(context).primaryAccent,
               ),
               title: const Text('File Size'),
               subtitle: Text(doc.formattedSize),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(
+              leading: Icon(
                 Icons.auto_stories_rounded,
-                color: AppColors.primary,
+                color: AppColors.of(context).primaryAccent,
               ),
               title: const Text('Total Pages'),
               subtitle: Text('${doc.pageCount ?? 1} pages'),

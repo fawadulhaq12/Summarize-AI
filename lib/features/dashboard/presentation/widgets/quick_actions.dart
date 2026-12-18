@@ -57,9 +57,9 @@ class QuickActions extends StatelessWidget {
       children: [
         Text(
           'Quick Actions',
-          style: AppTypography.titleMedium.copyWith(
+          style: AppTypography.of(context).titleMedium!.copyWith(
             fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+            color: AppColors.of(context).textPrimary,
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -113,9 +113,9 @@ class _QuickActionCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: AppColors.of(context).surface,
             borderRadius: AppSpacing.roundedMd,
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: AppColors.of(context).border),
             boxShadow: AppSpacing.subtleShadow,
           ),
           child: Column(
@@ -136,9 +136,9 @@ class _QuickActionCard extends StatelessWidget {
                 child: Text(
                   item.title,
                   textAlign: TextAlign.center,
-                  style: AppTypography.labelSmall.copyWith(
+                  style: AppTypography.of(context).labelSmall!.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
+                    color: AppColors.of(context).textPrimary,
                     height: 1.2,
                   ),
                 ),

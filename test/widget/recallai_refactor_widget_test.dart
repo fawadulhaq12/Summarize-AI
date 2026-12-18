@@ -4,9 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
 import 'package:summarizeai/core/storage/storage_service.dart';
+import 'package:summarizeai/core/storage/secure_storage_service.dart';
 import 'package:summarizeai/features/curriculum/presentation/screens/chapter_explorer_screen.dart';
 import 'package:summarizeai/features/curriculum/presentation/screens/subject_library_screen.dart';
 import 'package:summarizeai/features/curriculum/presentation/screens/topic_explorer_screen.dart';
+import 'package:summarizeai/features/curriculum/presentation/providers/curriculum_provider.dart';
+import 'package:summarizeai/features/curriculum/data/repositories/mock_curriculum_repository.dart';
 import 'package:summarizeai/features/smart_recall/presentation/screens/smart_recall_setup_screen.dart';
 import 'package:summarizeai/features/study_plan/presentation/screens/daily_study_goals_screen.dart';
 import 'package:summarizeai/shared/providers/core_providers.dart';
@@ -22,7 +25,7 @@ void main() {
 
   Widget wrapWidget(Widget widget) {
     return ProviderScope(
-      overrides: [storageServiceProvider.overrideWithValue(storage)],
+      overrides: [storageServiceProvider.overrideWithValue(storage), secureStorageServiceProvider.overrideWithValue(SecureStorageService(useFallback: true)), curriculumRepositoryProvider.overrideWithValue(MockCurriculumRepository())],
       child: MaterialApp(theme: AppTheme.lightTheme, home: widget),
     );
   }

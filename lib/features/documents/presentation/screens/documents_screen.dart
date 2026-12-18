@@ -44,25 +44,15 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
         actions: [
           IconButton(
             tooltip: 'Refresh library',
-            icon: const Icon(Icons.refresh_rounded, color: AppColors.textPrimary),
+            icon: Icon(
+              Icons.refresh_rounded,
+              color: AppColors.of(context).textPrimary,
+            ),
             onPressed: () {
               ref.read(documentsNotifierProvider.notifier).refresh();
             },
           ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'documents_fab',
-        onPressed: () {
-          context.pushNamed(RouteNames.uploadDocument);
-        },
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text(
-          'Upload Document',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
       ),
       body: Center(
         child: ConstrainedBox(
@@ -82,9 +72,9 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                     // Search Bar
                     Container(
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: AppColors.of(context).surface,
                         borderRadius: AppSpacing.roundedMd,
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: AppColors.of(context).border),
                         boxShadow: AppSpacing.subtleShadow,
                       ),
                       child: TextField(
@@ -95,12 +85,13 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                         },
                         decoration: InputDecoration(
                           hintText: 'Search documents by title or topic...',
-                          hintStyle: AppTypography.bodyMedium.copyWith(
-                            color: AppColors.textTertiary,
-                          ),
-                          prefixIcon: const Icon(
+                          hintStyle: AppTypography.of(context).bodyMedium!
+                              .copyWith(
+                                color: AppColors.of(context).textTertiary,
+                              ),
+                          prefixIcon: Icon(
                             Icons.search_rounded,
-                            color: AppColors.textSecondary,
+                            color: AppColors.of(context).textSecondary,
                           ),
                           suffixIcon: _searchController.text.isNotEmpty
                               ? IconButton(
@@ -134,51 +125,55 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
-                        children: ['All', 'Documents', 'Summaries', 'Generated'].map((filter) {
-                          final isSelected = selectedFilter == filter;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8.0),
-                            child: ChoiceChip(
-                              label: Text(filter),
-                              selected: isSelected,
-                              onSelected: (_) {
-                                ref
-                                        .read(
-                                          selectedDocumentFilterProvider
-                                              .notifier,
-                                        )
-                                        .state =
-                                    filter;
-                              },
-                              selectedColor: AppColors.primary,
-                              backgroundColor: AppColors.surface,
-                              labelStyle: TextStyle(
-                                color: isSelected
-                                    ? Colors.white
-                                    : AppColors.textSecondary,
-                                fontWeight: isSelected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
-                              side: BorderSide(
-                                color: isSelected
-                                    ? AppColors.primary
-                                    : AppColors.border,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: AppSpacing.roundedFull,
-                              ),
-                              showCheckmark: false,
-                            ),
-                          );
-                        }).toList(),
+                        children: ['All', 'Summaries', 'Quiz', 'Flashcards', 'Key Points']
+                            .map((filter) {
+                              final isSelected = selectedFilter == filter;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8.0),
+                                child: ChoiceChip(
+                                  label: Text(filter),
+                                  selected: isSelected,
+                                  onSelected: (_) {
+                                    ref
+                                            .read(
+                                              selectedDocumentFilterProvider
+                                                  .notifier,
+                                            )
+                                            .state =
+                                        filter;
+                                  },
+                                  selectedColor: AppColors.primary,
+                                  backgroundColor: AppColors.of(
+                                    context,
+                                  ).surface,
+                                  labelStyle: TextStyle(
+                                    color: isSelected
+                                        ? Colors.white
+                                        : AppColors.of(context).textSecondary,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                  side: BorderSide(
+                                    color: isSelected
+                                        ? AppColors.of(context).primaryAccent
+                                        : AppColors.of(context).border,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: AppSpacing.roundedFull,
+                                  ),
+                                  showCheckmark: false,
+                                ),
+                              );
+                            })
+                            .toList(),
                       ),
                     ),
                   ],
                 ),
               ),
 
-              const Divider(height: 1, color: AppColors.border),
+              Divider(height: 1, color: AppColors.of(context).border),
 
               // Content Body
               Expanded(
@@ -196,11 +191,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                       return AppEmptyState(
                         icon: Icons.folder_open_rounded,
                         title: 'No Documents Yet',
-                        message:
-                            'Upload your first study material to generate summaries and key concepts.',
-                        actionLabel: 'Upload Document',
-                        onAction: () =>
-                            context.pushNamed(RouteNames.uploadDocument),
+                        message: 'Documents saved through Text Summarizer and Study Planner will appear here.',
                       );
                     }
 
@@ -228,6 +219,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                           .read(documentsNotifierProvider.notifier)
                           .refresh(),
                       child: ListView.separated(
+                        physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.all(AppSpacing.lg),
                         itemCount: filteredDocs.length,
                         separatorBuilder: (_, __) =>
@@ -285,14 +277,15 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               final newTitle = controller.text.trim();
               if (newTitle.isNotEmpty) {
-                ref
+                try { await ref
                     .read(documentsNotifierProvider.notifier)
                     .renameDocument(doc.id, newTitle);
-                Navigator.of(dialogCtx).pop();
-                context.showSnackBar('Document renamed successfully.');
+                if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                if (context.mounted) context.showSnackBar('Document renamed successfully.');
+                } catch (_) { if (context.mounted) context.showSnackBar('Could not rename this document. Please retry.'); }
               }
             },
             child: const Text('Save'),
@@ -316,13 +309,16 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () {
-              ref
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.of(context).error,
+            ),
+            onPressed: () async {
+              try { await ref
                   .read(documentsNotifierProvider.notifier)
                   .deleteDocument(doc.id);
-              Navigator.of(dialogCtx).pop();
-              context.showSnackBar('Document deleted.');
+              if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+              if (context.mounted) context.showSnackBar('Document deleted.');
+              } catch (_) { if (context.mounted) context.showSnackBar('Could not delete this document. Linked material may need to be removed first.'); }
             },
             child: const Text('Delete', style: TextStyle(color: Colors.white)),
           ),
@@ -371,12 +367,10 @@ class _DocumentListItem extends StatelessWidget {
               children: [
                 Text(
                   doc.title,
-                  style: AppTypography.titleSmall.copyWith(
+                  style: AppTypography.of(context).titleSmall!.copyWith(
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: AppColors.of(context).textPrimary,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 4),
                 Wrap(
@@ -385,27 +379,28 @@ class _DocumentListItem extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      '${doc.type.label} • ${doc.formattedSize}',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
+                      '${doc.formatLabel}${doc.sizeBytes > 0 ? ' • ${doc.formattedSize}${doc.isDemo ? '' : ' extracted'}' : ''}',
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textSecondary,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                     if (doc.pageCount != null)
                       Text(
                         '• ${doc.pageCount} pages',
-                        style: AppTypography.bodySmall.copyWith(
-                          color: AppColors.textSecondary,
+                        style: AppTypography.of(context).bodySmall!.copyWith(
+                          color: AppColors.of(context).textSecondary,
                         ),
                       ),
-                    Text(
+                    if (doc.dateAvailable) Text(
                       '• ${doc.formattedDate}',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textTertiary,
+                      style: AppTypography.of(context).bodySmall!.copyWith(
+                        color: AppColors.of(context).textTertiary,
                       ),
                     ),
                   ],
                 ),
+                if (doc.materials.isNotEmpty) Text(doc.materials.map((item) => item.label).toSet().join(' · '), style: AppTypography.of(context).bodySmall),
               ],
             ),
           ),
@@ -434,40 +429,43 @@ class _DocumentListItem extends StatelessWidget {
 
           // Menu Actions
           PopupMenuButton<String>(
-            icon: const Icon(
+            icon: Icon(
               Icons.more_vert_rounded,
-              color: AppColors.textTertiary,
+              color: AppColors.of(context).textTertiary,
             ),
             onSelected: (val) {
               if (val == 'rename') onRename();
               if (val == 'delete') onDelete();
             },
             itemBuilder: (ctx) => [
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'rename',
                 child: Row(
                   children: [
                     Icon(
                       Icons.edit_outlined,
                       size: 18,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                     ),
                     SizedBox(width: 8),
                     Text('Rename'),
                   ],
                 ),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'delete',
                 child: Row(
                   children: [
                     Icon(
                       Icons.delete_outline_rounded,
                       size: 18,
-                      color: AppColors.error,
+                      color: AppColors.of(context).error,
                     ),
                     SizedBox(width: 8),
-                    Text('Delete', style: TextStyle(color: AppColors.error)),
+                    Text(
+                      'Delete',
+                      style: TextStyle(color: AppColors.of(context).error),
+                    ),
                   ],
                 ),
               ),

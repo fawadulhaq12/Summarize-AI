@@ -6,10 +6,14 @@ class ApiEndpoints {
 
   /// Resolves the base URL dynamically based on platform and `--dart-define=API_BASE_URL`.
   /// Android emulator maps `10.0.2.2` to host machine `127.0.0.1`.
-  /// Web, Windows, macOS, and iOS use `127.0.0.1` (localhost).
+  /// A deployed web build can use a same-origin path such as `/api/v1`.
+  /// Web and other platforms otherwise use `127.0.0.1` (localhost).
   static String get baseUrl {
     const definedUrl = String.fromEnvironment('API_BASE_URL');
     if (definedUrl.isNotEmpty) {
+      if (kIsWeb && definedUrl.startsWith('/')) {
+        return Uri.base.resolve(definedUrl).toString();
+      }
       return definedUrl;
     }
 

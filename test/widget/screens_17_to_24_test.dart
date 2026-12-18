@@ -135,6 +135,7 @@ Widget wrapWithProviders(
       flashcardsRepositoryProvider.overrideWithValue(fRepo),
       studyPlanRepositoryProvider.overrideWithValue(sRepo),
       tasksRepositoryProvider.overrideWithValue(tRepo),
+      tasksOwnerProvider.overrideWithValue('task-fixture-owner'),
       conceptsRepositoryProvider.overrideWithValue(MockConceptsRepository()),
     ],
     child: MaterialApp(theme: AppTheme.lightTheme, home: child),

@@ -1,273 +1,84 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../app/router/route_names.dart';
+import '../../../../core/services/summary_export_service.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/app_error_view.dart';
+import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
+import '../../../../shared/providers/core_providers.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
 
-class PlagiarismScreen extends StatelessWidget {
-  const PlagiarismScreen({super.key});
+final _similarityProvider = FutureProvider.autoDispose.family<Map<String, dynamic>, String>((ref, documentId) async {
+  ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id));
+  final response = await ref.watch(dioClientProvider).dio.get('/documents/$documentId/similarity');
+  return Map<String, dynamic>.from(response.data as Map);
+});
+
+class PlagiarismScreen extends ConsumerWidget {
+  const PlagiarismScreen({super.key, this.documentId});
+  final String? documentId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = documentId;
+    final result = id == null ? null : ref.watch(_similarityProvider(id));
     return AppScaffold(
-      appBar: AppTransparentAppBar(
-        title: 'Plagiarism Report',
-        fallbackRouteName: RouteNames.home,
-        actions: [
-          IconButton(icon: const Icon(Icons.share_outlined, color: AppColors.textPrimary), onPressed: () {}),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          children: [
-            // Document Header Card
-            AppCard(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFFEE2E2),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.picture_as_pdf_rounded,
-                      color: Color(0xFFEF4444),
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Machine Learning Notes.pdf',
-                        style: AppTypography.titleSmall.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        'PDF • 12 pages',
-                        style: AppTypography.bodySmall.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            // Circular Similarity Gauge Card
-            AppCard(
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              child: Column(
-                children: [
-                  Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      SizedBox(
-                        width: 140,
-                        height: 140,
-                        child: CircularProgressIndicator(
-                          value: 0.18,
-                          strokeWidth: 12,
-                          backgroundColor: const Color(0xFFF1F5F9),
-                          valueColor: const AlwaysStoppedAnimation<Color>(
-                            Color(0xFF10B981),
-                          ),
-                        ),
-                      ),
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '18%',
-                            style: AppTypography.displayLarge.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            'Similarity Score',
-                            style: AppTypography.labelSmall.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.successLight,
-                              borderRadius: AppSpacing.roundedSm,
-                            ),
-                            child: const Text(
-                              'Low Risk',
-                              style: TextStyle(
-                                color: Color(0xFF166534),
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.xl),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: const [
-                      _MetricItem(value: '12', label: 'Sources Found'),
-                      _MetricItem(value: '3', label: 'Exact Matches'),
-                      _MetricItem(
-                        value: '18%',
-                        label: 'Total Similarity',
-                        color: Color(0xFF10B981),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            // Matched Sources List
-            AppCard(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Matched Sources',
-                    style: AppTypography.titleMedium.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _SourceTile(
-                    url: 'researchgate.net',
-                    title: 'Deep Learning Review',
-                    similarity: '5%',
-                  ),
-                  const Divider(color: AppColors.border),
-                  _SourceTile(
-                    url: 'medium.com',
-                    title: 'Intro to Machine Learning',
-                    similarity: '3%',
-                  ),
-                  const Divider(color: AppColors.border),
-                  _SourceTile(
-                    url: 'towardsdatascience.com',
-                    title: 'Classification Algorithms',
-                    similarity: '2%',
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-
-            AppButton(label: 'View Full Report', onPressed: () {}),
-          ],
-        ),
+      appBar: AppTransparentAppBar(title: 'Plagiarism Report', fallbackRouteName: RouteNames.home,
+        actions: [IconButton(icon: const Icon(Icons.share_outlined), tooltip: 'Export report',
+          onPressed: result?.valueOrNull == null ? null : () => _export(context, result!.valueOrNull!))]),
+      body: result == null ? const Center(child: Text('Choose a document from your Library to compare.')) : result.when(
+        loading: () => const AppLoading(message: 'Comparing your library documents…'),
+        error: (_, __) => AppErrorView(message: 'Could not compare the document. Please try again.', onRetry: () => ref.invalidate(_similarityProvider(id!))),
+        data: (report) => _report(context, report),
       ),
     );
   }
-}
 
-class _MetricItem extends StatelessWidget {
-  final String value;
-  final String label;
-  final Color? color;
-
-  const _MetricItem({required this.value, required this.label, this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: AppTypography.titleLarge.copyWith(
-            fontWeight: FontWeight.w800,
-            color: color,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: AppTypography.labelSmall.copyWith(
-            color: AppColors.textSecondary,
-          ),
-        ),
-      ],
-    );
+  Widget _report(BuildContext context, Map<String, dynamic> report) {
+    final percentage = (report['percentage'] as num).toDouble();
+    final matches = (report['matches'] as List).cast<Map>();
+    final colors = AppColors.of(context);
+    return SingleChildScrollView(padding: const EdgeInsets.all(AppSpacing.lg), child: Column(children: [
+      AppCard(padding: const EdgeInsets.all(AppSpacing.md), child: Row(children: [
+        Icon(Icons.description_outlined, color: colors.primaryAccent, size: 28),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(child: Text(report['title'] as String, style: AppTypography.of(context).titleSmall)),
+      ])),
+      const SizedBox(height: AppSpacing.lg),
+      AppCard(padding: const EdgeInsets.all(AppSpacing.xl), child: Column(children: [
+        Stack(alignment: Alignment.center, children: [
+          SizedBox(width: 140, height: 140, child: CircularProgressIndicator(value: percentage / 100, strokeWidth: 12,
+            backgroundColor: colors.surfaceSubtle, color: colors.primaryAccent)),
+          Column(mainAxisSize: MainAxisSize.min, children: [Text('${percentage.toStringAsFixed(1)}%', style: AppTypography.of(context).headlineMedium), const Text('Text overlap')]),
+        ]),
+        const SizedBox(height: AppSpacing.md),
+        Text('Compared with ${report['compared_documents']} other documents in your library.', textAlign: TextAlign.center, style: AppTypography.of(context).bodyMedium),
+        const SizedBox(height: AppSpacing.sm),
+        Text('Comparison uses matching five-word sequences. It cannot establish originality or check external sources.', textAlign: TextAlign.center, style: AppTypography.of(context).bodySmall),
+      ])),
+      const SizedBox(height: AppSpacing.lg),
+      AppCard(padding: const EdgeInsets.all(AppSpacing.lg), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Matched Sources', style: AppTypography.of(context).titleMedium),
+        const SizedBox(height: AppSpacing.md),
+        if (matches.isEmpty) const Text('No matching passages were found in the compared library documents.'),
+        for (final match in matches) ListTile(contentPadding: EdgeInsets.zero, title: Text(match['title'] as String),
+          subtitle: Text('${match['matched_sequences']} matching sequences'), trailing: Text('${match['percentage']}%')),
+      ])),
+      const SizedBox(height: AppSpacing.xl),
+      AppButton(label: 'Export Report', onPressed: () => _export(context, report)),
+    ]));
   }
-}
 
-class _SourceTile extends StatelessWidget {
-  final String url;
-  final String title;
-  final String similarity;
-
-  const _SourceTile({
-    required this.url,
-    required this.title,
-    required this.similarity,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: AppTypography.titleSmall.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  url,
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.primary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFEF2F2),
-              borderRadius: AppSpacing.roundedSm,
-            ),
-            child: Text(
-              similarity,
-              style: const TextStyle(
-                color: Color(0xFFEF4444),
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  Future<void> _export(BuildContext context, Map<String, dynamic> report) async {
+    final content = StringBuffer('${report['title']}\nLibrary text overlap: ${report['percentage']}%\nCompared documents: ${report['compared_documents']}\nExternal sources were not searched.\n');
+    for (final match in report['matches'] as List) { content.writeln('${match['title']}: ${match['percentage']}%'); }
+    final result = await const SummaryExportService().exportText(content: content.toString(), fileName: 'document-similarity.txt');
+    if (context.mounted && !result.isCancelled) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.isSuccess ? 'Report saved.' : 'Could not save report.')));
   }
 }

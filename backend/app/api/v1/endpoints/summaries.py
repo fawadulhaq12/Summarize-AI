@@ -13,10 +13,12 @@ router = APIRouter()
 
 
 @router.post("/generate", response_model=SummaryResponse)
-async def generate_summary(
+def generate_summary(
     file: Optional[UploadFile] = File(None),
     url: Optional[str] = Form(None),
     raw_text: Optional[str] = Form(None),
+    source_summary_id: Optional[str] = Form(None),
+    source_document_id: Optional[str] = Form(None),
     length: Optional[str] = Form(None),
     difficulty: Optional[str] = Form("intermediate"),
     summary_type: Optional[str] = Form(None),
@@ -48,10 +50,13 @@ async def generate_summary(
     source_type = "document"
     file_path = None
     source_url = None
+    existing_document_id = None
+    document_kind = None
 
     if file and file.filename:
         source_type = "document"
-        extracted_text, title_hint, ext = extractor_service.extract_from_upload(file)
+        extracted_text, title_hint, ext = extractor_service.extract_from_upload(file, preserve_structure=True)
+        document_kind = ext
         file_path = file.filename
     elif url and url.strip():
         source_type = "url"
@@ -60,10 +65,34 @@ async def generate_summary(
     elif raw_text and raw_text.strip():
         source_type = "pasted_text"
         extracted_text, title_hint = extractor_service.extract_from_raw_text(raw_text)
+    elif source_summary_id:
+        original = summary_storage_service.get_summary_by_id(user_id, source_summary_id)
+        original_text = (
+            summary_storage_service.get_document_text(user_id, original.document_id, require_complete=True)
+            if original and original.document_id
+            else None
+        )
+        if not original_text:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="The original material is unavailable. Reopen it in the summarizer to regenerate.",
+            )
+        extracted_text = extractor_service.validate_content_length(original_text)
+        title_hint = original.title
+        source_type = original.source_type
+        existing_document_id = original.document_id
+    elif source_document_id:
+        document = summary_storage_service.get_document_metadata(user_id, source_document_id)
+        original_text = summary_storage_service.get_document_text(user_id, source_document_id, require_complete=True) if document else None
+        if not original_text:
+            raise HTTPException(404, "The original document is unavailable.")
+        extracted_text = extractor_service.validate_content_length(original_text)
+        title_hint = document["title"]
+        existing_document_id = source_document_id
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Please provide an uploaded document (.pdf, .pptx, .txt), a web link, or direct study text to summarize.",
+            detail="Please provide an uploaded document (.pdf, .docx, .pptx, .txt), a web link, or pasted study text.",
         )
 
     # Parse focus_areas if provided as JSON or comma-separated
@@ -86,6 +115,11 @@ async def generate_summary(
         focus_areas=parsed_focus,
         focus=focus,
     )
+    if not summary_data.overview.strip():
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The AI returned an empty summary. Please try again.",
+        )
 
     # 4. Save document and summary into database and return response
     saved_summary = summary_storage_service.save_document_and_summary(
@@ -98,6 +132,9 @@ async def generate_summary(
         summary_data=summary_data,
         file_path=file_path,
         source_url=source_url,
+        existing_document_id=existing_document_id,
+        document_kind=document_kind,
+        summary_type=summary_type or "detailedSummary",
     )
 
     return saved_summary

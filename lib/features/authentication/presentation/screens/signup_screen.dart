@@ -10,6 +10,7 @@ import '../../../../core/extensions/context_extensions.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_text_field.dart';
+import '../auth_form_validators.dart';
 import '../providers/auth_provider.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
@@ -48,50 +49,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   }
 
   Future<void> _handleSignup() async {
+    if (!_formKey.currentState!.validate()) return;
     final nameText = _nameController.text.trim();
     final emailText = _emailController.text.trim();
     final passwordText = _passwordController.text;
-    final confirmPasswordText = _confirmPasswordController.text;
-
-    final nameRegex = RegExp(r"^[a-zA-Z\s'-]{2,50}$");
-    if (nameText.isEmpty || !nameRegex.hasMatch(nameText)) {
-      context.showSnackBar(
-        'Please enter a valid full name (at least 2 letters, no numbers or special symbols).',
-        isError: true,
-      );
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    final emailRegex = RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
-    if (emailText.isEmpty || !emailRegex.hasMatch(emailText)) {
-      context.showSnackBar(
-        'Please enter a valid email address in proper format (e.g., name@example.com).',
-        isError: true,
-      );
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    final hasLetters = RegExp(r'[A-Za-z]').hasMatch(passwordText);
-    final hasNumbers = RegExp(r'[0-9]').hasMatch(passwordText);
-    if (passwordText != passwordText.trim() ||
-        passwordText.length < 8 ||
-        !hasLetters ||
-        !hasNumbers) {
-      context.showSnackBar(
-        'Password must be at least 8 characters long and include both letters and numbers.',
-        isError: true,
-      );
-      _formKey.currentState?.validate();
-      return;
-    }
-
-    if (confirmPasswordText.isEmpty || confirmPasswordText != passwordText) {
-      context.showSnackBar('Passwords do not match.', isError: true);
-      _formKey.currentState?.validate();
-      return;
-    }
 
     if (!_agreedToTerms) {
       context.showSnackBar(
@@ -100,8 +61,6 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       );
       return;
     }
-
-    if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
     try {
@@ -133,7 +92,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   Future<void> _handleGoogleSignIn() async {
     setState(() => _isLoading = true);
     try {
-      final providers = await ref.read(authNotifierProvider.notifier).getAvailableOAuthProviders();
+      final providers = await ref
+          .read(authNotifierProvider.notifier)
+          .getAvailableOAuthProviders();
       if (providers['google'] != true) {
         if (mounted) {
           context.showSnackBar(
@@ -165,7 +126,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   Future<void> _handleAppleSignIn() async {
     setState(() => _isLoading = true);
     try {
-      final providers = await ref.read(authNotifierProvider.notifier).getAvailableOAuthProviders();
+      final providers = await ref
+          .read(authNotifierProvider.notifier)
+          .getAvailableOAuthProviders();
       if (providers['apple'] != true) {
         if (mounted) {
           context.showSnackBar(
@@ -207,7 +170,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
             constraints: const BoxConstraints(maxWidth: 420),
             child: Form(
               key: _formKey,
-              autovalidateMode: AutovalidateMode.onUserInteraction,
+              autovalidateMode: AutovalidateMode.onUnfocus,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -233,16 +196,16 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   // Heading & Subtitle
                   Text(
                     'Create Account',
-                    style: AppTypography.headlineLarge.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: AppTypography.of(
+                      context,
+                    ).headlineLarge!.copyWith(fontWeight: FontWeight.w800),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Join thousands of learners on RecallAI',
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTypography.of(context).bodyMedium!.copyWith(
+                      color: AppColors.of(context).textSecondary,
                     ),
                     textAlign: TextAlign.center,
                   ),
@@ -253,19 +216,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     label: 'Full Name',
                     hint: 'Enter your name',
                     controller: _nameController,
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.person_outline_rounded,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                       size: 20,
                     ),
-                    validator: (value) {
-                      final trimmed = value?.trim() ?? '';
-                      if (trimmed.isEmpty ||
-                          !RegExp(r"^[a-zA-Z\s'-]{2,50}$").hasMatch(trimmed)) {
-                        return 'Please enter a valid full name (at least 2 letters, no numbers or special symbols).';
-                      }
-                      return null;
-                    },
+                    validator: AuthFormValidators.name,
                   ),
                   const SizedBox(height: AppSpacing.md),
 
@@ -275,21 +231,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     hint: 'Enter your email',
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.email_outlined,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                       size: 20,
                     ),
-                    validator: (value) {
-                      final trimmed = value?.trim().toLowerCase() ?? '';
-                      final emailRegex = RegExp(
-                        r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
-                      );
-                      if (trimmed.isEmpty || !emailRegex.hasMatch(trimmed)) {
-                        return 'Please enter a valid email address in proper format (e.g., name@example.com).';
-                      }
-                      return null;
-                    },
+                    validator: AuthFormValidators.email,
                   ),
                   const SizedBox(height: AppSpacing.md),
 
@@ -299,23 +246,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     hint: 'Create a password',
                     controller: _passwordController,
                     isPassword: true,
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.lock_outline_rounded,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                       size: 20,
                     ),
-                    validator: (value) {
-                      final val = value ?? '';
-                      final hasLetters = RegExp(r'[A-Za-z]').hasMatch(val);
-                      final hasNumbers = RegExp(r'[0-9]').hasMatch(val);
-                      if (val != val.trim() ||
-                          val.length < 8 ||
-                          !hasLetters ||
-                          !hasNumbers) {
-                        return 'Password must be at least 8 characters long and include both letters and numbers.';
-                      }
-                      return null;
-                    },
+                    validator: AuthFormValidators.newPassword,
                   ),
                   const SizedBox(height: AppSpacing.md),
 
@@ -324,22 +260,18 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     label: 'Confirm Password',
                     hint: 'Confirm your password',
                     controller: _confirmPasswordController,
+                    revalidateWhen: _passwordController,
                     isPassword: true,
                     textInputAction: TextInputAction.done,
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.lock_clock_outlined,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                       size: 20,
                     ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Please confirm your password';
-                      }
-                      if (value != _passwordController.text) {
-                        return 'Passwords do not match';
-                      }
-                      return null;
-                    },
+                    validator: (value) => AuthFormValidators.confirmPassword(
+                      value,
+                      _passwordController.text,
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.md),
 
@@ -352,7 +284,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                         height: 24,
                         child: Checkbox(
                           value: _agreedToTerms,
-                          activeColor: AppColors.primary,
+                          activeColor: AppColors.of(context).primaryAccent,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(4),
                           ),
@@ -367,8 +299,8 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       Expanded(
                         child: Text(
                           'By creating an account you agree to our Terms of Service and Privacy Policy',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.textSecondary,
+                          style: AppTypography.of(context).bodySmall!.copyWith(
+                            color: AppColors.of(context).textSecondary,
                             height: 1.3,
                           ),
                         ),
@@ -388,19 +320,23 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   // "or continue with" Divider
                   Row(
                     children: [
-                      const Expanded(child: Divider(color: AppColors.border)),
+                      Expanded(
+                        child: Divider(color: AppColors.of(context).border),
+                      ),
                       Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.md,
                         ),
                         child: Text(
                           'or continue with',
-                          style: AppTypography.labelSmall.copyWith(
-                            color: AppColors.textTertiary,
+                          style: AppTypography.of(context).labelSmall!.copyWith(
+                            color: AppColors.of(context).textTertiary,
                           ),
                         ),
                       ),
-                      const Expanded(child: Divider(color: AppColors.border)),
+                      Expanded(
+                        child: Divider(color: AppColors.of(context).border),
+                      ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.lg),
@@ -434,16 +370,16 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     children: [
                       Text(
                         'Already have an account? ',
-                        style: AppTypography.bodyMedium.copyWith(
-                          color: AppColors.textSecondary,
+                        style: AppTypography.of(context).bodyMedium!.copyWith(
+                          color: AppColors.of(context).textSecondary,
                         ),
                       ),
                       GestureDetector(
                         onTap: () => context.goNamed(RouteNames.login),
                         child: Text(
                           'Sign In',
-                          style: AppTypography.titleSmall.copyWith(
-                            color: AppColors.primary,
+                          style: AppTypography.of(context).titleSmall!.copyWith(
+                            color: AppColors.of(context).primaryAccent,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -479,21 +415,21 @@ class _SocialButton extends StatelessWidget {
       child: Container(
         height: 48,
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: AppColors.of(context).surface,
           borderRadius: AppSpacing.roundedMd,
-          border: Border.all(color: AppColors.border, width: 1.2),
+          border: Border.all(color: AppColors.of(context).border, width: 1.2),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 22, color: AppColors.textPrimary),
+            Icon(icon, size: 22, color: AppColors.of(context).textPrimary),
             const SizedBox(width: 8),
             Flexible(
               child: Text(
                 label,
-                style: AppTypography.titleSmall.copyWith(
-                  color: AppColors.textPrimary,
+                style: AppTypography.of(context).titleSmall!.copyWith(
+                  color: AppColors.of(context).textPrimary,
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
                 ),
