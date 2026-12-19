@@ -1194,7 +1194,7 @@ class SettingsScreen extends ConsumerWidget {
           ],
         ),
         content: Text(
-          'Are you sure you want to sign out? You will need to sign back in to access your study plans and documents.',
+          'Sign in again to access your study plans and documents. Your saved work will remain in your account.',
           style: GoogleFonts.inter(
             fontSize: 14,
             height: 1.45,
@@ -1222,7 +1222,7 @@ class SettingsScreen extends ConsumerWidget {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: errorColor,
-              foregroundColor: Colors.white,
+              foregroundColor: Theme.of(context).colorScheme.onError,
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -1231,9 +1231,13 @@ class SettingsScreen extends ConsumerWidget {
             ),
             onPressed: () async {
               Navigator.of(dialogCtx).pop();
-              await ref.read(authNotifierProvider.notifier).signOut();
-              if (context.mounted) {
-                context.goNamed(RouteNames.login);
+              try {
+                await ref.read(authNotifierProvider.notifier).signOut();
+                if (context.mounted) context.goNamed(RouteNames.login);
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t sign out. Please try again.')));
+                }
               }
             },
             child: Text(

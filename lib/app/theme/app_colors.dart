@@ -22,18 +22,18 @@ class AppColors {
   static const Color surfaceElevated = Color(0xFFFFFFFF);
 
   // Dark Mode Tokens (Sage & Charcoal-Olive Palette)
-  static const Color darkBackground = Color(0xFF131710);
-  static const Color darkSurface = Color(0xFF1C2219);
-  static const Color darkSurfaceSubtle = Color(0xFF22291F);
-  static const Color darkSurfaceElevated = Color(0xFF273024);
-  static const Color darkBorder = Color(0xFF2E3829);
+  static const Color darkBackground = Color(0xFF141713);
+  static const Color darkSurface = Color(0xFF20251E);
+  static const Color darkSurfaceSubtle = Color(0xFF272E24);
+  static const Color darkSurfaceElevated = Color(0xFF30382C);
+  static const Color darkBorder = Color(0xFF495544);
   static const Color darkBorderFocus = Color(0xFF86B353);
   static const Color darkPrimary = Color(0xFF86B353);
   static const Color darkPrimaryDark = Color(0xFF98C761);
   static const Color darkPrimaryLight = Color(0xFF243314);
   static const Color darkPrimaryContainer = Color(0xFF263615);
   static const Color darkTextPrimary = Color(0xFFF3F7EA);
-  static const Color darkTextSecondary = Color(0xFFA5B498);
+  static const Color darkTextSecondary = Color(0xFFC1CBB7);
   static const Color darkTextTertiary = Color(0xFF75836B);
   static const Color darkError = Color(0xFFF87171);
   static const Color darkErrorLight = Color(0xFF3B1818);

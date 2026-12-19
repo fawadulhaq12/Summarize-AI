@@ -195,7 +195,11 @@ object StudyAlarms {
             if (session.getLong("expiresAt") <= now || (session.getLong("at") <= now && old == null)) {
                 null
             } else {
-                if (old != null) session.put("state", old.optJSONObject("state"))
+                if (old != null) {
+                    session.put("state", old.optJSONObject("state"))
+                    if (old.has("nextAttempt")) session.put("nextAttempt", old.getLong("nextAttempt"))
+                    if (old.has("suppressed")) session.put("suppressed", old.getBoolean("suppressed"))
+                }
                 session.put("endpoint", StudyProgressSync.endpoint(context, baseUrl, session))
             }
         }

@@ -9,11 +9,24 @@ from app.schemas.study_plan import Mode
 Complexity = Literal["Simple", "Moderate", "Complex"]
 
 
+class RecommendationPreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    weekdays: list[int] | None = None
+    window_start: int | None = Field(default=None, ge=0, le=1439)
+    window_end: int | None = Field(default=None, ge=0, le=1439)
+    interval: int | None = Field(default=None, ge=1, le=720)
+    frequency: int | None = Field(default=None, ge=1, le=60)
+    items_per_session: int | None = Field(default=None, ge=1, le=100)
+    summary_length: Literal["Short", "Medium", "Detailed"] = "Short"
+    topics: list[str] | None = None
+
+
 class StudyRecommendationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     content_type: Mode
     timezone: str = Field(min_length=1, max_length=80)
+    preferences: RecommendationPreferences | None = None
 
 
 class StudySourceAnalysis(BaseModel):
@@ -26,6 +39,7 @@ class StudySourceAnalysis(BaseModel):
     definitions: int
     formulas: int
     evidence_units: int
+    unique_word_count: int | None = None
 
 
 class RecommendedStudySchedule(BaseModel):
@@ -40,6 +54,7 @@ class RecommendedStudySchedule(BaseModel):
     items_per_session: int
     session_times: list[datetime]
     session_count: int
+    summary_length: Literal["Short", "Medium", "Detailed"] = "Short"
 
 
 class StudyRecommendationResponse(BaseModel):

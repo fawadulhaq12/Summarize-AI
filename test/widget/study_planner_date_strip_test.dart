@@ -54,7 +54,7 @@ void main() {
       dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
         expect(request.path, '/study-plans/events');
         requests++;
-        if (requests == 1) {
+        if (requests <= 2) {
           handler.reject(DioException(
             requestOptions: request,
             type: DioExceptionType.badResponse,
@@ -92,7 +92,7 @@ void main() {
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
 
-      expect(requests, 2);
+      expect(requests, 3);
       expect(find.text('No study plans yet.'), findsOneWidget);
       await tester.tap(find.text('Create Study Plan'));
       await tester.pumpAndSettle();

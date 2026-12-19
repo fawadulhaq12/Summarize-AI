@@ -228,6 +228,39 @@ class RenameDocument(BaseModel):
         return value.strip()
 
 
+class LibraryDeletionScope(BaseModel):
+    document_ids: list[UUID] | None = None
+
+
+class ConfirmLibraryDeletion(LibraryDeletionScope):
+    expected: dict
+
+
+def deletion_arguments(user, scope):
+    return {"p_owner": owner(user), "p_ids": None if scope.document_ids is None else [str(value) for value in scope.document_ids]}
+
+
+@router.post("/deletion-preview")
+def preview_library_deletion(scope: LibraryDeletionScope, user: Owner):
+    result = execute(database().rpc("library_deletion_preview", deletion_arguments(user, scope)))
+    if not isinstance(result, dict):
+        raise HTTPException(503, "Library deletion is unavailable. Please retry.")
+    if scope.document_ids is not None and len(result["documents"]) != len(set(scope.document_ids)):
+        raise HTTPException(404, "A selected document is no longer available.")
+    return result
+
+
+@router.post("/delete-confirmed", status_code=204)
+def confirm_library_deletion(scope: ConfirmLibraryDeletion, user: Owner):
+    if scope.expected.get("owner") != owner(user):
+        raise HTTPException(403, "This confirmation belongs to a different account.")
+    arguments = deletion_arguments(user, scope) | {"p_expected": scope.expected}
+    result = execute(database().rpc("library_delete_confirmed", arguments))
+    if result is not True:
+        raise HTTPException(409, "The Library changed. Review the deletion details again.")
+    return None
+
+
 @router.patch("/{document_id}")
 def rename_document(document_id: UUID, request: RenameDocument, user: Owner):
     client, user_id = database(), owner(user)

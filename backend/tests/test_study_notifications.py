@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -69,6 +70,28 @@ def test_delivery_window_and_progress_expiry_are_separate(notifications):
     event = client.get("/api/v1/study-plans/events?notification_material=true").json()[0]
     assert event["delivery_deadline"] == "2032-08-04T11:16:00+00:00"
     assert event["expires_at"] == "2032-08-05T00:00:00+00:00"
+
+
+@pytest.mark.parametrize(("platform", "window_end", "expected_minutes"), [
+    ("web", 12 * 60, 2),
+    ("android", 12 * 60, 46),
+    ("android", 11 * 60 + 16, 2),
+    ("android", 14 * 60, 60),
+])
+def test_delivery_reservation_stays_inside_platform_and_window_deadline(notifications, monkeypatch, platform, window_end, expected_minutes):
+    _, seed, clock, *_ = notifications
+    row, session = seed("summary", [{"id": "1", "title": "Test", "paragraphs": ["Revision"]}])
+    row["config"]["window_end"] = window_end
+    clock[0] = datetime.fromisoformat(session["at"])
+    captured = {}
+    monkeypatch.setattr(study_plans, "delivery_preferences", lambda owner: {"daily_limit": None})
+    def reserve(name, params):
+        assert name == "reserve_study_delivery"
+        captured.update(params)
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data="allowed"))
+    monkeypatch.setattr(study_plans, "database", lambda: SimpleNamespace(rpc=reserve))
+    assert study_plans.reserve_delivery(row, session, platform) == "allowed"
+    assert datetime.fromisoformat(captured["p_deadline"]) == clock[0] + timedelta(minutes=expected_minutes)
 
 
 @pytest.mark.parametrize(("mode", "content", "fields"), [

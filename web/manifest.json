@@ -1,6 +1,6 @@
 {
-    "name": "RecallAI",
-    "short_name": "RecallAI",
+    "name": "Summarize AI",
+    "short_name": "Summarize AI",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#F3F7EA",

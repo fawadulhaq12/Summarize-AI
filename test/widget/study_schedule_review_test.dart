@@ -6,36 +6,24 @@ import 'package:summarizeai/app/theme/app_theme.dart';
 import 'package:summarizeai/core/widgets/app_button.dart';
 import 'package:summarizeai/core/widgets/app_card.dart';
 import 'package:summarizeai/features/study_plan/domain/models/study_plan_model.dart';
+import 'package:summarizeai/features/study_plan/domain/services/study_schedule_rules.dart';
+import 'package:summarizeai/features/study_plan/presentation/widgets/study_schedule_review.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_plan_provider.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_schedule_clock.dart';
 import 'package:summarizeai/features/study_plan/presentation/screens/study_plan_setup_screen.dart';
 
 void main() {
   for (final (width, scale, dark, mode, quantity, total) in [
-    (320.0, 1.0, false, LearningMode.quiz, '5 MCQs', '20 MCQs'),
-    (
-      360.0,
-      1.3,
-      true,
-      LearningMode.flashcards,
-      '8 flashcards',
-      '32 flashcards',
-    ),
-    (
-      390.0,
-      1.0,
-      false,
-      LearningMode.summary,
-      '1 summary portion',
-      '2 summary portions',
-    ),
-    (430.0, 1.6, true, LearningMode.keyPoints, '5 key points', '20 key points'),
+    (320.0, 1.0, false, LearningMode.quiz, '5 MCQs', '20'),
+    (360.0, 1.3, true, LearningMode.flashcards, '8 flashcards', '32'),
+    (390.0, 1.0, false, LearningMode.summary, '1 summary portion', '2'),
+    (430.0, 1.6, true, LearningMode.keyPoints, '5 key points', '20'),
   ]) {
     testWidgets(
       '$mode preview remains aligned at $width px and $scale text scale',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = Size(width, 900);
+        tester.view.physicalSize = Size(width, 760);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
         final start = DateTime(2031, 12, 31);
@@ -99,88 +87,100 @@ void main() {
         }
         await tester.pumpAndSettle();
 
-        Finder card(String heading) => find.ancestor(
-          of: find.text(heading),
-          matching: find.byType(AppCard),
+        final card = find.byType(AppCard);
+        expect(card, findsOneWidget);
+        Finder inCard(String value) =>
+            find.descendant(of: card, matching: find.text(value));
+        final rect = tester.getRect(card);
+        expect(rect.left, AppSpacing.lg);
+        expect(rect.right, width - AppSpacing.lg);
+        expect(find.text('Review Study Plan'), findsOneWidget);
+        expect(inCard(longTitle), findsOneWidget);
+        expect(inCard('PDF · ${mode.label}'), findsOneWidget);
+        expect(inCard('Planned reminders'), findsOneWidget);
+        expect(inCard('Total learning items'), findsOneWidget);
+        expect(inCard(total), sameDay ? findsNWidgets(2) : findsOneWidget);
+        expect(
+          inCard(sameDay ? '2' : '4'),
+          sameDay ? findsNWidgets(2) : findsOneWidget,
         );
-        Finder inCard(Finder parent, String value) =>
-            find.descendant(of: parent, matching: find.text(value));
-        final overview = card('Study Plan Overview');
-        final schedule = card('Study Schedule');
-        final settings = card('Content Settings');
-        final first = tester.getRect(overview);
-        final second = tester.getRect(schedule);
-        final third = tester.getRect(settings);
-        expect(first.left, AppSpacing.lg);
-        expect(first.right, width - AppSpacing.lg);
-        expect(second.left, first.left);
-        expect(second.right, first.right);
-        expect(third.left, first.left);
-        expect(third.right, first.right);
-        expect(second.top, greaterThan(first.bottom));
-        expect(third.top, greaterThan(second.bottom));
-        expect(find.text('Schedule Preview'), findsOneWidget);
         final dateText = sameDay
             ? 'Dec 31, 2031'
             : 'Dec 31, 2031 – Jan 1, 2032';
-        expect(inCard(overview, dateText), findsOneWidget);
-        expect(inCard(overview, sameDay ? '1 day' : '2 days'), findsOneWidget);
-        expect(inCard(overview, mode.label), findsOneWidget);
-        expect(inCard(overview, longTitle), findsOneWidget);
+        expect(inCard(dateText), findsOneWidget);
         expect(
-          tester.getSize(inCard(overview, longTitle)).width,
-          greaterThan(first.width * 0.75),
-        );
-        expect(
-          inCard(schedule, sameDay ? '2 future sessions' : '4 future sessions'),
+          inCard(
+            sameDay
+                ? '1 calendar day · 1 scheduled day'
+                : '2 calendar days · 2 scheduled days',
+          ),
           findsOneWidget,
         );
-        expect(inCard(schedule, sameDay ? 'Wed' : 'Every day'), findsOneWidget);
-        expect(inCard(schedule, '9:00 AM – 2:00 PM'), findsOneWidget);
-        expect(inCard(schedule, 'At least 2 hours apart'), findsOneWidget);
-        expect(inCard(schedule, 'Max 2 per day'), findsOneWidget);
-        expect(inCard(settings, quantity), findsOneWidget);
-        expect(inCard(settings, total), findsOneWidget);
-        expect(inCard(settings, 'Hard'), findsNothing);
-        expect(inCard(settings, 'Multiple-Answer Multiple Choice'), findsNothing);
-        expect(inCard(settings, 'Detailed'), findsNothing);
+        expect(inCard('9:00 AM – 2:00 PM'), findsOneWidget);
+        expect(inCard('2 planned · max 2'), findsOneWidget);
+        expect(inCard('First scheduled reminder'), findsOneWidget);
+        expect(inCard('Dec 31, 2031 · 11:30 AM'), findsOneWidget);
+        expect(inCard('At least 2 hours apart'), findsNothing);
+        expect(inCard(quantity), findsNothing);
+        expect(inCard('Hard'), findsNothing);
+        expect(find.byTooltip('Edit study plan'), findsOneWidget);
+        await tester.tap(find.byTooltip('Edit study plan'));
+        await tester.pumpAndSettle();
+        for (final option in [
+          'Study material',
+          'Learning format',
+          'Study dates and days',
+          'Daily time window',
+          'Reminder frequency',
+          'Content settings',
+        ]) {
+          expect(
+            find.widgetWithText(PopupMenuItem<int>, option),
+            findsOneWidget,
+          );
+        }
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
 
         final create = find.widgetWithText(AppButton, 'Create Study Plan');
         final back = find.widgetWithText(AppButton, 'Back');
         final createRect = tester.getRect(create);
         final backRect = tester.getRect(back);
         expect(tester.widget<AppButton>(create).onPressed, isNotNull);
-        expect(inCard(settings, '4 selected sections'), findsOneWidget);
-        expect(find.text('Slide 4: Orbital motion · 2 sections'), findsNothing);
-        final sourceSections = inCard(settings, 'Content Details');
-        await tester.ensureVisible(sourceSections);
-        await tester.tap(sourceSections);
+        final details = inCard('View Schedule Details');
+        await tester.ensureVisible(details);
+        await tester.tap(details);
         await tester.pumpAndSettle();
+        expect(inCard('At least 2 hours apart'), findsOneWidget);
+        expect(inCard(quantity), findsOneWidget);
+        expect(inCard('4 selected sections'), findsOneWidget);
+        expect(inCard(sameDay ? 'Wed' : 'Wed, Thu'), findsOneWidget);
         expect(
-          inCard(settings, 'Hard'),
+          inCard('Hard'),
           mode == LearningMode.quiz ? findsOneWidget : findsNothing,
         );
         expect(
-          inCard(settings, 'Multiple-Answer Multiple Choice'),
+          inCard('Multiple-Answer Multiple Choice'),
           mode == LearningMode.quiz ? findsOneWidget : findsNothing,
         );
-        expect(
-          inCard(settings, 'Detailed'),
-          sameDay ? findsOneWidget : findsNothing,
-        );
-        expect(
-          inCard(settings, 'Slide 4: Orbital motion · 2 sections'),
-          findsOneWidget,
-        );
+        expect(inCard('Detailed'), sameDay ? findsOneWidget : findsNothing);
+        expect(inCard('Slide 4: Orbital motion · 2 sections'), findsOneWidget);
         expect(
           inCard(
-            settings,
             'Section 6 · A discussion of the race between orbital periods',
           ),
           findsOneWidget,
         );
-        expect(inCard(settings, 'Terminology'), findsOneWidget);
+        expect(inCard('Terminology'), findsOneWidget);
         expect(find.text(topics.first), findsNothing);
+        final last = inCard(
+          sameDay
+              ? 'Dec 31, 2031 · 11:30 AM, 2:00 PM'
+              : 'Jan 1, 2032 · 11:30 AM, 2:00 PM',
+        );
+        await tester.ensureVisible(last);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(last).bottom, lessThanOrEqualTo(createRect.top));
         final reminders = find.widgetWithText(
           SwitchListTile,
           'Study reminders',
@@ -193,7 +193,72 @@ void main() {
         expect(tester.getRect(create), createRect);
         expect(tester.getRect(back), backRect);
         expect(tester.takeException(), isNull);
+        if (mode == LearningMode.quiz) {
+          final edit = find.byTooltip('Edit study plan');
+          await tester.ensureVisible(edit);
+          await tester.tap(edit);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.widgetWithText(PopupMenuItem<int>, 'Daily time window'),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Step 4 of 7'), findsOneWidget);
+          expect(container.read(provider).selectedTopics, topics.toSet());
+          expect(container.read(provider).intervalMinutes, 120);
+        }
         await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'calendar span and scheduled days differ in ${dark ? 'dark' : 'light'} theme',
+      (tester) async {
+        final day = DateTime(2032, 5, 5);
+        final following = day.add(const Duration(days: 1));
+        final end = day.add(const Duration(days: 2));
+        final plan = StudyPlanModel(
+          id: 'review',
+          fileName: 'lecture.pptx',
+          contentType: LearningMode.flashcards,
+          startDate: day,
+          endDate: end,
+          maxNotifications: 3,
+          flashcardCount: 4,
+        );
+        final preview = StudySchedulePreview(
+          slotsByDay: {
+            day: [],
+            following: [DateTime(2032, 5, 6, 10)],
+            end: [DateTime(2032, 5, 7, 10), DateTime(2032, 5, 7, 11)],
+          },
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: StudyScheduleReview(
+                  plan: plan,
+                  preview: preview,
+                  coverageDetails: const Text('Verified coverage details'),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(find.text('3 calendar days · 2 scheduled days'), findsOneWidget);
+        expect(find.text('1–2 planned · max 3'), findsOneWidget);
+        expect(find.text('PPTX · Flashcards'), findsOneWidget);
+        expect(find.text('May 6, 2032 · 10:00 AM'), findsOneWidget);
+        expect(find.text('12'), findsOneWidget);
+        expect(find.text('Verified coverage details'), findsNothing);
+        await tester.ensureVisible(find.text('View Schedule Details'));
+        await tester.tap(find.text('View Schedule Details'));
+        await tester.pumpAndSettle();
+        expect(find.text('Verified coverage details'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   }

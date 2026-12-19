@@ -2,7 +2,7 @@
 class AppConstants {
   AppConstants._();
 
-  static const String appName = 'RecallAI';
+  static const String appName = 'Summarize AI';
   static const String appTagline = 'Study Smarter, Be More Productive';
   static const String appVersion = '1.0.0';
 

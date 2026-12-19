@@ -35,9 +35,6 @@ class StudyRecommendationCard extends StatelessWidget {
           ? AppColors.darkTextSecondary
           : AppColors.of(context).textSecondary,
     );
-    final label = AppTypography.of(
-      context,
-    ).labelSmall!.copyWith(color: secondary.color);
     final value = AppTypography.of(
       context,
     ).labelMedium!.copyWith(color: textColor);
@@ -86,7 +83,7 @@ class StudyRecommendationCard extends StatelessWidget {
                       loading
                           ? 'Analyzing your material…'
                           : schedule == null
-                          ? 'No suggested schedule. You can set your own study period.'
+                          ? 'No suggested schedule fits yet. Choose a longer period or adjust reminder settings manually.'
                           : 'Suggested schedule for your study material.',
                       style: secondary,
                     ),
@@ -106,49 +103,7 @@ class StudyRecommendationCard extends StatelessWidget {
             ),
             Text(_dateRange(localizations, schedule), style: secondary),
             const SizedBox(height: AppSpacing.sm),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                const gap = AppSpacing.sm;
-                final cellWidth = (constraints.maxWidth - gap) / 2;
-                final scaledMinimum =
-                    MediaQuery.textScalerOf(context).scale(12.5) * 8;
-                final width = cellWidth < scaledMinimum
-                    ? constraints.maxWidth
-                    : cellWidth;
-                final metrics = [
-                  (
-                    'Time window',
-                    '${_time(context, schedule.from)} – ${_time(context, schedule.to)}',
-                  ),
-                  ('Interval', '${schedule.interval} min'),
-                  (
-                    'Maximum per day',
-                    localizations.formatDecimal(schedule.maximum),
-                  ),
-                  (
-                    'Feasible sessions',
-                    localizations.formatDecimal(schedule.sessions),
-                  ),
-                ];
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: AppSpacing.xs,
-                  children: [
-                    for (final (heading, detail) in metrics)
-                      SizedBox(
-                        width: width,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(heading, style: label),
-                            Text(detail, style: value),
-                          ],
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
+            Text('${schedule.maximum} reminders per day · ${schedule.sessions} planned reminders', style: value),
           ],
           if (!loading && result != null) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -190,6 +145,8 @@ class StudyRecommendationCard extends StatelessWidget {
               title: Text('Why this recommendation?', style: value),
               children: [
                 if (schedule != null) ...[
+                  Text('Time window: ${_time(context, schedule.from)} – ${_time(context, schedule.to)}', style: secondary),
+                  Text('Minimum interval: ${schedule.interval} min', style: secondary),
                   Text(
                     '${schedule.quantity} ${schedule.quantity == 1 ? 'learning item' : 'learning items'} per session',
                     style: value,
@@ -212,12 +169,12 @@ class StudyRecommendationCard extends StatelessWidget {
           ] else ...[
             const SizedBox(height: AppSpacing.sm),
           ],
-          AppButton(
-            label: applied && schedule != null ? 'Applied' : 'Use Recommended',
-            variant: applied && schedule != null
+          if (schedule != null) AppButton(
+            label: applied ? 'Applied' : 'Use Recommended',
+            variant: applied
                 ? AppButtonVariant.secondary
                 : AppButtonVariant.primary,
-            onPressed: schedule == null ? null : onApply,
+            onPressed: onApply,
           ),
         ],
       ),

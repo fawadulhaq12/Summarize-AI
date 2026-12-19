@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/network/dio_client.dart';
@@ -46,7 +45,7 @@ final supabaseClientProvider = Provider<SupabaseClient?>((ref) {
 
 final dioClientProvider = Provider<DioClient>((ref) {
   final secureStorage = ref.watch(secureStorageServiceProvider);
-  final auth = kIsWeb ? ref.watch(supabaseClientProvider)?.auth : null;
+  final auth = ref.watch(supabaseClientProvider)?.auth;
   Future<AuthResponse>? refreshInProgress;
   return DioClient(
     secureStorageService: secureStorage,
@@ -62,7 +61,11 @@ final dioClientProvider = Provider<DioClient>((ref) {
                     .whenComplete(() {
                       refreshInProgress = null;
                     });
-                await pending.timeout(const Duration(seconds: 5));
+                final refreshed = await pending.timeout(const Duration(seconds: 10));
+                final current = refreshed.session;
+                if (current != null && auth.currentSession?.user.id == current.user.id) {
+                  await secureStorage.saveTokens(accessToken: current.accessToken, refreshToken: current.refreshToken);
+                }
               } catch (_) {
                 // Let the request report connectivity or a rejected session normally.
               }

@@ -14,6 +14,7 @@ import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/document_model.dart';
 import '../providers/documents_provider.dart';
+import '../widgets/library_deletion_dialog.dart';
 
 class DocumentsScreen extends ConsumerStatefulWidget {
   const DocumentsScreen({super.key});
@@ -42,6 +43,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
         title: 'My Documents',
         fallbackRouteName: RouteNames.home,
         actions: [
+          if (docsAsync.valueOrNull?.isNotEmpty == true) IconButton(tooltip: 'Clear Library', icon: const Icon(Icons.delete_sweep_outlined), onPressed: () => confirmLibraryDeletion(context, ref)),
           IconButton(
             tooltip: 'Refresh library',
             icon: Icon(
@@ -295,36 +297,8 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     );
   }
 
-  void _showDeleteDialog(BuildContext context, DocumentModel doc) {
-    showDialog(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Delete Document?'),
-        content: Text(
-          'Are you sure you want to delete "${doc.title}"? This action cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.of(context).error,
-            ),
-            onPressed: () async {
-              try { await ref
-                  .read(documentsNotifierProvider.notifier)
-                  .deleteDocument(doc.id);
-              if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
-              if (context.mounted) context.showSnackBar('Document deleted.');
-              } catch (_) { if (context.mounted) context.showSnackBar('Could not delete this document. Linked material may need to be removed first.'); }
-            },
-            child: const Text('Delete', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
+  Future<void> _showDeleteDialog(BuildContext context, DocumentModel doc) async {
+    await confirmLibraryDeletion(context, ref, documentId: doc.id);
   }
 }
 
@@ -398,6 +372,7 @@ class _DocumentListItem extends StatelessWidget {
                         color: AppColors.of(context).textTertiary,
                       ),
                     ),
+                    Text(doc.status.label, style: AppTypography.of(context).bodySmall?.copyWith(color: AppColors.of(context).foreground(doc.status.color))),
                   ],
                 ),
                 if (doc.materials.isNotEmpty) Text(doc.materials.map((item) => item.label).toSet().join(' · '), style: AppTypography.of(context).bodySmall),
@@ -406,26 +381,6 @@ class _DocumentListItem extends StatelessWidget {
           ),
 
           const SizedBox(width: AppSpacing.sm),
-
-          // Status Badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: doc.status.color.withValues(alpha: 0.12),
-              borderRadius: AppSpacing.roundedFull,
-              border: Border.all(
-                color: doc.status.color.withValues(alpha: 0.3),
-              ),
-            ),
-            child: Text(
-              doc.status.label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: doc.status.color,
-              ),
-            ),
-          ),
 
           // Menu Actions
           PopupMenuButton<String>(

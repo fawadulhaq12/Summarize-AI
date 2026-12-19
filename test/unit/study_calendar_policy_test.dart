@@ -7,6 +7,52 @@ import 'package:summarizeai/features/study_plan/domain/services/study_schedule_r
 void main() {
   const lead = Duration(minutes: 5);
 
+  test('inclusive weekdays and exact minute window', () {
+    final monday = DateTime(2030, 1, 7);
+    expect(StudyPlanModel.weekdaysInRange(monday, monday.add(const Duration(days: 2))), {1, 2, 3});
+    final saturday = DateTime(2030, 1, 12);
+    expect(StudyPlanModel.weekdaysInRange(saturday, saturday), {6});
+    final plan = StudyPlanModel(id: 'minutes', startDate: monday, endDate: monday,
+      activeStartHour: 11, activeStartMinute: 3, activeEndHour: 17,
+      intervalMinutes: 5, maxNotifications: 3, weekdays: const {1});
+    expect(plan.windowDurationLabel, '5 hours 57 minutes');
+    expect(StudyScheduleRules(DateTime(2030, 1, 6), lead).preview(plan).sessionCount, 3);
+    expect(StudyScheduleRules(DateTime(2030, 1, 7, 17, 1), lead).remainingTodayMinutes(plan), 0);
+  });
+
+  test('coverage adjusts with selected format and summary length', () {
+    const plan = StudyPlanModel(id: 'coverage', contentType: LearningMode.summary,
+      topicIds: {'A': 'a', 'B': 'b'}, topicRequirements: {'A': 5, 'B': 2},
+      selectedTopics: {'A', 'B'});
+    expect(plan.requiredLearningSlots, 4);
+    expect(plan.copyWith(summaryLength: 'Detailed').requiredLearningSlots, 2);
+    expect(plan.copyWith(contentType: LearningMode.quiz).requiredLearningSlots, 7);
+    expect(plan.copyWith(selectedTopics: {'A'}).requiredLearningSlots, 3);
+  });
+
+  test('adjacent short concepts share a summary while duplicate sections add no workload', () {
+    const plan = StudyPlanModel(id: 'grouped', contentType: LearningMode.summary,
+      topicIds: {'A': 'a', 'B': 'b', 'Duplicate': 'c', 'C': 'd'},
+      topicRequirements: {'A': 1, 'B': 1, 'Duplicate': 0, 'C': 1},
+      topicWordCounts: {'A': 30, 'B': 40, 'Duplicate': 20, 'C': 50},
+      selectedTopics: {'A', 'B', 'Duplicate', 'C'});
+    expect(plan.requiredLearningSlots, 2);
+    expect(plan.copyWith(summaryLength: 'Medium').requiredLearningSlots, 1);
+    expect(plan.copyWith(contentType: LearningMode.quiz).requiredLearningSlots, 3);
+  });
+
+  test('account quiet hours and daily cap bound delivery independently per day', () {
+    final day = DateTime(2030, 2, 3);
+    final next = DateTime(2030, 2, 4);
+    final schedule = StudySchedulePreview(slotsByDay: {
+      day: [DateTime(2030, 2, 3, 8), DateTime(2030, 2, 3, 12), DateTime(2030, 2, 3, 21)],
+      next: [DateTime(2030, 2, 4, 8), DateTime(2030, 2, 4, 13)],
+    });
+    expect(schedule.deliveryUpperBound(enabled: true, quietStart: 20 * 60, quietEnd: 9 * 60, dailyLimit: 1), 2);
+    expect(schedule.deliveryUpperBound(enabled: false), 0);
+    expect(schedule.sessionCount, 5);
+  });
+
   for (final (date, duration) in [
     (DateTime(2028, 2, 29), 1),
     (DateTime(2030, 12, 31), 1),

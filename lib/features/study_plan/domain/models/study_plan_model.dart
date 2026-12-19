@@ -48,6 +48,8 @@ class StudyPlanModel {
   final bool notificationsEnabled;
   final Set<int> weekdays;
   final Map<String, String> topicIds;
+  final Map<String, int> topicRequirements;
+  final Map<String, int> topicWordCounts;
   
   // Phase 3 configuration state
   final int flashcardCount;
@@ -89,6 +91,8 @@ class StudyPlanModel {
     this.notificationsEnabled = true,
     this.weekdays = const {1, 2, 3, 4, 5, 6, 7},
     this.topicIds = const {},
+    this.topicRequirements = const {},
+    this.topicWordCounts = const {},
     this.flashcardCount = 10,
     this.availableTopics = const [
       'Foundational Overview',
@@ -138,6 +142,42 @@ class StudyPlanModel {
     LearningMode.summary || null => 1,
   };
 
+  int get requiredLearningSlots {
+    if (topicIds.isEmpty) return 0;
+    final grouping = contentType == LearningMode.summary
+        ? switch (summaryLength) { 'Medium' => 4, 'Detailed' => 8, _ => 2 }
+        : 1;
+    if (topicWordCounts.isNotEmpty) {
+      final chosen = topicIds.keys.where(selectedTopics.contains).toList();
+      final meaningful = chosen.where((topic) => (topicRequirements[topic] ?? 1) > 0).toList();
+      final topics = meaningful.isEmpty ? chosen : meaningful;
+      int required(String topic) => (topicRequirements[topic] ?? 1).clamp(1, 1000000);
+      if (contentType != LearningMode.summary) {
+        return topics.fold(0, (total, topic) => total + required(topic));
+      }
+      final (sectionLimit, wordLimit) = switch (summaryLength) {
+        'Medium' => (3, 320), 'Detailed' => (4, 640), _ => (2, 180),
+      };
+      var total = 0, sections = 0, words = 0, units = 0;
+      for (final topic in topics) {
+        final count = topicWordCounts[topic] ?? 0;
+        final amount = required(topic);
+        if (sections > 0 && (sections >= sectionLimit || words + count > wordLimit || units + amount > grouping)) {
+          total += (units + grouping - 1) ~/ grouping;
+          sections = words = units = 0;
+        }
+        sections++;
+        words += count;
+        units += amount;
+      }
+      return total + (units + grouping - 1) ~/ grouping;
+    }
+    return selectedTopics.fold(0, (total, topic) {
+      final units = topicRequirements[topic] ?? 1;
+      return total + (units + grouping - 1) ~/ grouping;
+    });
+  }
+
   /// Resolved start date, backwards-compatible with legacy single-date [date].
   DateTime? get effectiveStartDate => startDate ?? date;
 
@@ -153,6 +193,24 @@ class StudyPlanModel {
     final end = DateTime.utc(e.year, e.month, e.day);
     final diff = end.difference(start).inDays + 1;
     return diff > 0 ? diff : 1;
+  }
+
+  Set<int> get applicableWeekdays => weekdaysInRange(effectiveStartDate, effectiveEndDate);
+
+  static Set<int> weekdaysInRange(DateTime? start, DateTime? end) {
+    if (start == null || end == null) return {};
+    final first = DateTime.utc(start.year, start.month, start.day);
+    final last = DateTime.utc(end.year, end.month, end.day);
+    final count = last.difference(first).inDays + 1;
+    return {for (var i = 0; i < count && i < 7; i++) first.add(Duration(days: i)).weekday};
+  }
+
+  String get windowDurationLabel => durationLabel(activeWindowMinutes);
+
+  static String durationLabel(int minutes) {
+    final hours = minutes ~/ 60;
+    final remainder = minutes % 60;
+    return [if (hours > 0) '$hours ${hours == 1 ? 'hour' : 'hours'}', if (remainder > 0 || hours == 0) '$remainder ${remainder == 1 ? 'minute' : 'minutes'}'].join(' ');
   }
 
   /// Total notification count potential across the entire plan period.
@@ -193,6 +251,8 @@ class StudyPlanModel {
     bool? notificationsEnabled,
     Set<int>? weekdays,
     Map<String, String>? topicIds,
+    Map<String, int>? topicRequirements,
+    Map<String, int>? topicWordCounts,
     bool clearDocument = false,
     int? flashcardCount,
     List<String>? availableTopics,
@@ -235,6 +295,8 @@ class StudyPlanModel {
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
       weekdays: weekdays ?? this.weekdays,
       topicIds: topicIds ?? this.topicIds,
+      topicRequirements: clearDocument ? const {} : topicRequirements ?? this.topicRequirements,
+      topicWordCounts: clearDocument ? const {} : topicWordCounts ?? this.topicWordCounts,
       flashcardCount: flashcardCount ?? this.flashcardCount,
       availableTopics: availableTopics ?? this.availableTopics,
       selectedTopics: selectedTopics ?? this.selectedTopics,

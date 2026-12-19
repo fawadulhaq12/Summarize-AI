@@ -146,7 +146,7 @@ void main() {
 
       // Recommendation Card
       expect(find.text('Recommended Study Plan'), findsOneWidget);
-      expect(find.text('Use Recommended'), findsOneWidget);
+      expect(find.text('Use Recommended'), findsNothing);
       expect(find.text('Applied'), findsNothing);
 
       // Quick Duration Presets
@@ -224,7 +224,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Step 5 of 7'), findsOneWidget);
       expect(find.text('Maximum notifications per day'), findsOneWidget);
-      expect(find.textContaining('future sessions'), findsOneWidget);
+      expect(find.textContaining('planned reminders'), findsOneWidget);
 
       // Step 5 -> 6
       await tester.tap(find.text('Continue'));
@@ -235,9 +235,9 @@ void main() {
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       expect(find.text('Step 7 of 7'), findsOneWidget);
-      expect(find.text('Schedule Preview'), findsOneWidget);
-      expect(find.text('Study Dates'), findsOneWidget);
-      expect(find.text('Duration'), findsOneWidget);
+      expect(find.text('Review Study Plan'), findsOneWidget);
+      expect(find.text('Study period'), findsOneWidget);
+      expect(find.textContaining('calendar'), findsOneWidget);
     });
 
     testWidgets('Custom mode: tap Custom, tap start date, tap end date completes range, and switching back to 1 Week preset works', (tester) async {

@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/repositories/api_documents_repository.dart';
 import '../../../../shared/providers/core_providers.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
+import '../../../study_plan/presentation/providers/study_plan_provider.dart';
+import '../../../notifications/presentation/providers/notifications_provider.dart';
+import '../../../summarizer/presentation/providers/summary_provider.dart';
 import '../../domain/models/document_model.dart';
 import '../../domain/models/upload_file_info.dart';
 import '../../domain/repositories/documents_repository.dart';
@@ -37,6 +40,19 @@ class DocumentsNotifier extends AsyncNotifier<List<DocumentModel>> {
   Future<void> deleteDocument(String id) async {
     final repo = ref.read(documentsRepositoryProvider);
     await repo.deleteDocument(id);
+    await refresh();
+  }
+
+  Future<void> deleteConfirmed(List<String>? ids, Map<String, dynamic> expected) async {
+    final repo = ref.read(documentsRepositoryProvider);
+    if (repo is! ApiDocumentsRepository) throw StateError('Library deletion is unavailable.');
+    await repo.deleteConfirmed(ids, expected);
+    ref.invalidate(calendarEventsProvider);
+    ref.invalidate(notificationsListProvider);
+    ref.invalidate(recentSummariesProvider);
+    for (final document in expected['documents'] as List) {
+      ref.invalidate(documentDetailsProvider(document['id'] as String));
+    }
     await refresh();
   }
 }

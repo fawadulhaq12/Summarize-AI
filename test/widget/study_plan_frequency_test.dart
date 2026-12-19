@@ -220,8 +220,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(providers.read(_provider).intervalMinutes, 120);
       expect(providers.read(_provider).maxNotifications, 3);
-      expect(find.textContaining('2 future sessions'), findsOneWidget);
-      expect(find.textContaining('10 MCQs'), findsOneWidget);
+      expect(find.textContaining('2 planned reminders'), findsOneWidget);
+      expect(providers.read(_provider).itemsPerSession, 5);
       expect(enabled(tester), isFalse);
       await tester.tap(find.text('Confirm 2 sessions'));
       await tester.pumpAndSettle();
@@ -230,12 +230,17 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(_continue);
       await tester.pumpAndSettle();
-      expect(find.text('Schedule Preview'), findsOneWidget);
+      expect(find.text('Review Study Plan'), findsOneWidget);
+      expect(find.text('At least 2 hours apart'), findsNothing);
+      expect(find.text('2 planned · max 3'), findsOneWidget);
+      expect(find.text('1 calendar day · 1 scheduled day'), findsOneWidget);
+      expect(find.text('Planned reminders'), findsOneWidget);
+      expect(find.text('Total learning items'), findsOneWidget);
+      await tester.ensureVisible(find.text('View Schedule Details'));
+      await tester.tap(find.text('View Schedule Details'));
+      await tester.pumpAndSettle();
       expect(find.text('At least 2 hours apart'), findsOneWidget);
-      expect(find.text('Max 3 per day'), findsOneWidget);
-      expect(find.text('2 future sessions'), findsOneWidget);
-      expect(find.text('Across 1 study day'), findsOneWidget);
-      expect(find.text('10 MCQs'), findsOneWidget);
+      expect(find.text('5 MCQs'), findsOneWidget);
       for (var step = 0; step < 2; step++) {
         await tester.tap(find.text('Back'));
         await tester.pumpAndSettle();
@@ -277,17 +282,17 @@ void main() {
         )
         ..setMaxNotifications(4);
       await tester.pumpAndSettle();
-      expect(find.textContaining('8 future sessions'), findsOneWidget);
+      expect(find.textContaining('8 planned reminders'), findsOneWidget);
       now = DateTime(2030, 7, 2, 9, 10);
       await tester.pump(const Duration(seconds: 2));
-      expect(find.textContaining('7 future sessions'), findsOneWidget);
+      expect(find.textContaining('7 planned reminders'), findsOneWidget);
       expect(enabled(tester), isFalse);
       await tester.tap(find.text('Confirm 7 sessions'));
       await tester.pumpAndSettle();
       expect(enabled(tester), isTrue);
       now = DateTime(2030, 7, 2, 9, 26);
       await tester.pump(const Duration(seconds: 2));
-      expect(find.textContaining('6 future sessions'), findsOneWidget);
+      expect(find.textContaining('6 planned reminders'), findsOneWidget);
       expect(enabled(tester), isFalse);
       expect(providers.read(_provider).maxNotifications, 4);
       await tester.pumpWidget(const SizedBox.shrink());

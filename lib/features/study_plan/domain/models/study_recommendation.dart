@@ -39,6 +39,7 @@ class RecommendedStudySchedule {
       maximum = config['frequency'] as int,
       quantity = config['items_per_session'] as int,
       sessions = config['session_count'] as int,
+      summaryLength = config['summary_length'] as String? ?? 'Short',
       timestamps = [
         for (final stamp in config['session_times'] as List)
           DateTime.parse(stamp as String).millisecondsSinceEpoch,
@@ -54,6 +55,7 @@ class RecommendedStudySchedule {
   final int maximum;
   final int quantity;
   final int sessions;
+  final String summaryLength;
   final List<int> timestamps;
 
   StudyPlanModel populate(StudyPlanModel draft) {
@@ -61,7 +63,7 @@ class RecommendedStudySchedule {
       startDate: start,
       endDate: end,
       date: start,
-      weekdays: weekdays,
+      weekdays: weekdays.intersection(StudyPlanModel.weekdaysInRange(start, end)),
       activeStartHour: from ~/ 60,
       activeStartMinute: from % 60,
       activeEndHour: to ~/ 60,
@@ -69,6 +71,7 @@ class RecommendedStudySchedule {
       intervalMinutes: interval,
       maxNotifications: maximum,
       confirmedSlots: const [],
+      summaryLength: draft.contentType == LearningMode.summary ? summaryLength : null,
       quizQuestionCount: draft.contentType == LearningMode.quiz
           ? quantity
           : null,
@@ -90,10 +93,11 @@ class RecommendedStudySchedule {
   bool matches(StudyPlanModel plan) =>
       plan.effectiveStartDate == start &&
       plan.effectiveEndDate == end &&
-      setEquals(plan.weekdays, weekdays) &&
+      setEquals(plan.weekdays, weekdays.intersection(StudyPlanModel.weekdaysInRange(start, end))) &&
       plan.activeStartHour * 60 + plan.activeStartMinute == from &&
       plan.activeEndHour * 60 + plan.activeEndMinute == to &&
       plan.intervalMinutes == interval &&
       plan.maxNotifications == maximum &&
-      plan.itemsPerSession == quantity;
+      plan.itemsPerSession == quantity &&
+      (plan.contentType != LearningMode.summary || plan.summaryLength == summaryLength);
 }

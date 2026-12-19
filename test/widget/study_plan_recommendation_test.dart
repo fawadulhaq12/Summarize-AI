@@ -172,12 +172,7 @@ void main() {
         findsOneWidget,
       );
       expect(inCard(find.text(dateRange)), findsOneWidget);
-      expect(inCard(find.text('10:00 AM – 12:00 PM')), findsOneWidget);
-      expect(inCard(find.text('$interval min')), findsOneWidget);
-      expect(inCard(find.text('Maximum per day')), findsOneWidget);
-      expect(inCard(find.text('Feasible sessions')), findsOneWidget);
-      expect(inCard(find.text('$maximum')), findsWidgets);
-      expect(inCard(find.text('${days * 2}')), findsWidgets);
+      expect(inCard(find.text('$maximum reminders per day · ${days * 2} planned reminders')), findsOneWidget);
       expect(
         inCard(
           find.text('${localizations.formatDecimal(words)} extracted words'),
@@ -196,7 +191,7 @@ void main() {
       final cardRect = tester.getRect(card);
       final button = inCard(find.byType(AppButton));
       final buttonRect = tester.getRect(button);
-      final metrics = tester.getRect(inCard(find.text('Time window')));
+      final metrics = tester.getRect(inCard(find.textContaining('planned reminders')));
       expect(
         buttonRect.left - cardRect.left,
         closeTo(cardRect.right - buttonRect.right, 0.01),
@@ -210,22 +205,10 @@ void main() {
               .dy,
         ),
       );
-      if (scale == 1) {
-        final intervalPosition = tester.getTopLeft(
-          inCard(find.text('Interval')),
-        );
-        expect(intervalPosition.dy, metrics.top);
-        expect(intervalPosition.dx, greaterThan(metrics.left));
-      }
-      if (width == 320 && scale > 1) {
-        final intervalPosition = tester.getTopLeft(
-          inCard(find.text('Interval')),
-        );
-        expect(intervalPosition.dx, metrics.left);
-        expect(intervalPosition.dy, greaterThan(metrics.top));
-      }
       await tapStep(tester, 'Why this recommendation?');
       expect(inCard(find.text('Editable default window.')), findsOneWidget);
+      expect(inCard(find.text('Time window: 10:00 AM – 12:00 PM')), findsOneWidget);
+      expect(inCard(find.text('Minimum interval: $interval min')), findsOneWidget);
       expect(inCard(find.text('2 learning items per session')), findsOneWidget);
       expect(inCard(find.textContaining('Study days:')), findsOneWidget);
       await tapStep(tester, 'Why this recommendation?');
@@ -310,7 +293,7 @@ void main() {
         final footer = tester.getCenter(find.text('Continue')).dy;
         await tapStep(tester, 'Continue');
         await tapStep(tester, 'Continue');
-        expect(find.textContaining('4 future sessions'), findsOneWidget);
+        expect(find.textContaining('4 planned reminders'), findsOneWidget);
         expect(tester.getCenter(find.text('Continue')).dy, footer);
         await tapStep(tester, 'Continue');
         expect(find.text('Step 6 of 7'), findsOneWidget);
@@ -352,7 +335,7 @@ void main() {
         expect(manual.totalDays, 1);
         expect(manual.startDate, overrideDate);
         expect(manual.endDate, overrideDate);
-        expect(manual.weekdays, {applied.weekdays.last});
+        expect(manual.weekdays, {overrideDate.weekday});
         expect(manual.activeStartHour, 8);
         expect(manual.activeStartMinute, 30);
         expect(manual.activeEndHour, 12);
@@ -392,9 +375,9 @@ void main() {
       LearningMode.summary,
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('No suggested schedule.'), findsOneWidget);
+    expect(find.textContaining('No suggested schedule fits yet.'), findsOneWidget);
     final useRecommended = find.widgetWithText(AppButton, 'Use Recommended');
-    expect(tester.widget<AppButton>(useRecommended).onPressed, isNull);
+    expect(useRecommended, findsNothing);
     await tapStep(tester, 'Why this recommendation?');
     expect(
       find.text('Choose a longer period to cover all sections.'),

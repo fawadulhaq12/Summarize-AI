@@ -44,6 +44,8 @@ class StudySource {
   final String title;
   final int words;
   final Map<String, String> topicIds;
+  final Map<String, int> topicRequirements;
+  final Map<String, int> topicWordCounts;
 
   StudySource(Map<String, dynamic> json)
     : id = json['id'] as String,
@@ -52,6 +54,14 @@ class StudySource {
       topicIds = {
         for (final topic in json['topics'] as List)
           topic['label'] as String: topic['id'] as String,
+      },
+      topicRequirements = {
+        for (final topic in json['topics'] as List)
+          topic['label'] as String: (topic['required_units'] as int?) ?? 1,
+      },
+      topicWordCounts = {
+        for (final topic in json['topics'] as List)
+          if (topic['word_count'] is int) topic['label'] as String: topic['word_count'] as int,
       };
 }
 
@@ -174,6 +184,8 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
           .map((entry) => entry.key)
           .toSet(),
       topicIds: source.topicIds,
+      topicRequirements: source.topicRequirements,
+      topicWordCounts: source.topicWordCounts,
       quizQuestionCount: config['quiz_count'] as int,
       quizDifficulty: config['quiz_difficulty'] as String,
       difficultyLocked: config['difficulty_locked'] as bool? ?? false,
@@ -187,12 +199,11 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
   Future<StudyRecommendation> recommend(
     String sourceId,
     LearningMode mode,
-    String timezone,
-  ) async {
+    String timezone, {Map<String, dynamic>? preferences}) async {
     final response = await _request(
       () => _dio.post(
         '$_path/sources/$sourceId/recommendation',
-        data: {'content_type': mode.name, 'timezone': timezone},
+        data: {'content_type': mode.name, 'timezone': timezone, if (preferences != null) 'preferences': preferences},
         options: Options(receiveTimeout: const Duration(seconds: 40)),
       ),
     );
@@ -537,14 +548,23 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
     DateTime? start,
     DateTime? end,
   }) async {
-    final response = await _request(
-      () => _dio.get(
+    final response = await _request(() async {
+      Future<Response<dynamic>> fetch() => _dio.get(
         '$_path/events',
         queryParameters: StudyReminders.supported
             ? {'notification_material': true}
             : null,
-      ),
-    );
+      );
+      try {
+        return await fetch();
+      } on DioException catch (error) {
+        final transient = const {DioExceptionType.connectionError, DioExceptionType.connectionTimeout, DioExceptionType.receiveTimeout}.contains(error.type) ||
+            const {502, 503, 504}.contains(error.response?.statusCode);
+        if (!transient) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        return fetch();
+      }
+    });
     return (response.data as List)
         .map(
           (row) => ReviewEventModel(

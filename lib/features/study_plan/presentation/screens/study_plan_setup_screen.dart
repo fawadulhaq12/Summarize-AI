@@ -147,6 +147,37 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
   bool _shortPeriodWarningDismissed = false;
   bool _isCustomMode = false;
   StudyRecommendation? _appliedRecommendation;
+  StudyPlanModel? _periodDraft;
+  String? _recommendationSettings;
+  StudyRecommendationKey? _settingsKey;
+
+  Map<String, dynamic> _draftSettings(StudyPlanModel plan) => {
+    'weekdays': plan.weekdays.toList()..sort(),
+    'window_start': plan.activeStartHour * 60 + plan.activeStartMinute,
+    'window_end': plan.activeEndHour * 60 + plan.activeEndMinute,
+    'interval': plan.intervalMinutes,
+    'frequency': plan.maxNotifications,
+    'items_per_session': plan.itemsPerSession,
+    'summary_length': plan.summaryLength,
+    'topics': [for (final entry in plan.topicIds.entries) if (plan.selectedTopics.contains(entry.key)) entry.value],
+  };
+
+  ProviderListenable<AsyncValue<StudyRecommendation>> _recommendationProvider(StudyRecommendationKey key) {
+    final settings = _recommendationSettings;
+    if (_settingsKey == key && settings != null) {
+      return configuredStudyRecommendationProvider((key: key, settings: settings));
+    }
+    return studyRecommendationProvider(key);
+  }
+
+  void _refreshRecommendation(StudyRecommendationKey key) {
+    final settings = _recommendationSettings;
+    if (_settingsKey == key && settings != null) {
+      ref.invalidate(configuredStudyRecommendationProvider((key: key, settings: settings)));
+    } else {
+      ref.invalidate(studyRecommendationProvider(key));
+    }
+  }
   String? _sourceError;
   String? _saveError;
   StudySaveStage? _saveStage;
@@ -184,7 +215,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
     if (_currentStep == 2) {
       final plan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
       if (_recommendationKey(plan) case final key?) {
-        ref.invalidate(studyRecommendationProvider(key));
+        _refreshRecommendation(key);
       }
     }
   }
@@ -284,6 +315,27 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       !_exitPending;
 
   void _goToStep(_StudyPlanStep step) {
+    final plan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
+    if (_step == _StudyPlanStep.period) _periodDraft = plan;
+    if (step == _StudyPlanStep.period && _settingsKey != _recommendationKey(plan)) {
+      _recommendationSettings = null;
+      _settingsKey = null;
+    }
+    if (step == _StudyPlanStep.period && _step.index > step.index && _periodDraft != null) {
+      final previous = _draftSettings(_periodDraft!);
+      final current = _draftSettings(plan);
+      final key = _recommendationKey(plan);
+      final changes = <String, dynamic>{
+        if (_settingsKey == key && _recommendationSettings != null)
+          ...Map<String, dynamic>.from(jsonDecode(_recommendationSettings!) as Map),
+        for (final entry in current.entries)
+          if (jsonEncode(entry.value) != jsonEncode(previous[entry.key])) entry.key: entry.value,
+      };
+      if (changes.isNotEmpty) {
+        _settingsKey = _recommendationKey(plan);
+        _recommendationSettings = jsonEncode(changes);
+      }
+    }
     // Keep inputs from overlapping until the new step has rendered.
     _stepChangePending = true;
     setState(() {
@@ -548,7 +600,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
         : null;
     final recommendation = recommendationKey == null
         ? null
-        : ref.watch(studyRecommendationProvider(recommendationKey));
+        : ref.watch(_recommendationProvider(recommendationKey));
     final step = _step;
     final content = switch (step) {
       _StudyPlanStep.material => _buildStep1AddMaterial(plan, notifier),
@@ -567,10 +619,12 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
 
     final isLastStep = step == _StudyPlanStep.review;
     final wrapScheduleActions =
-        (_currentStep == 4 || _currentStep == 5) &&
+        (_currentStep == 4 || _currentStep == 5 || isLastStep) &&
         MediaQuery.textScalerOf(context).scale(16) > 16;
 
     final scheduleError = _stepScheduleError(plan, step, preview);
+    final capacityShortfall = _currentStep >= 4 &&
+        plan.requiredLearningSlots > preview.sessionCount * plan.itemsPerSession;
     final canProceed =
         scheduleError == null && _hasStepInputs(plan, step) && !_isProcessing;
 
@@ -679,6 +733,8 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       content,
+                      if (_currentStep >= 4 && !isLastStep && plan.requiredLearningSlots > 0)
+                        _buildCapacityFeedback(plan, preview),
                       if (_sourceError case final message?
                           when _currentStep == 0)
                         AppErrorView(
@@ -692,6 +748,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
                       if (scheduleError != null &&
                           scheduleError != _saveError &&
                           _currentStep != 4 &&
+                          !(capacityShortfall && scheduleError.startsWith('Your schedule provides')) &&
                           plan.effectiveStartDate != null)
                         Padding(
                           padding: const EdgeInsets.only(top: AppSpacing.md),
@@ -715,9 +772,8 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
                             for (var i = 0; i < _dayNames.length; i++)
                               FilterChip(
                                 label: Text(_dayNames[i]),
-                                selected: plan.weekdays.contains(i + 1),
-                                onSelected: (_) =>
-                                    notifier.toggleWeekday(i + 1),
+                                selected: plan.applicableWeekdays.contains(i + 1) && plan.weekdays.contains(i + 1),
+                                onSelected: !plan.applicableWeekdays.contains(i + 1) ? null : (_) => notifier.toggleWeekday(i + 1),
                               ),
                           ],
                         ),
@@ -1085,7 +1141,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       if (recommendation == null || proposed == null) return;
       if (!notifier.applyRecommendation(recommendation)) {
         if (recommendationKey != null) {
-          ref.invalidate(studyRecommendationProvider(recommendationKey));
+          _refreshRecommendation(recommendationKey);
         }
         _showError(
           'The suggested schedule is no longer available. Review the refreshed recommendation or choose times manually.',
@@ -1536,7 +1592,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
                 const SizedBox(width: AppSpacing.sm),
                 Flexible(
                   child: Text(
-                    'Study window: ${(plan.activeWindowMinutes / 60).toStringAsFixed(1)} hours',
+                    'Study window: ${plan.windowDurationLabel}${_rules().remainingTodayMinutes(plan) == null ? '' : '\nToday remaining: ${StudyPlanModel.durationLabel(_rules().remainingTodayMinutes(plan)!)}'}',
                     style: AppTypography.of(context).titleSmall!.copyWith(
                       color: AppColors.of(context).primaryDarkAccent,
                       fontWeight: FontWeight.w600,
@@ -1652,10 +1708,10 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
     final feedback =
         preview.error ??
         (needsConfirmation
-            ? 'Fewer sessions fit these dates and hours at the selected interval. Adjust the schedule or confirm the sessions below.${todayOnly ? ' You can also choose tomorrow.' : ''}'
+            ? 'Only ${preview.sessionCount} reminders fit. Confirm or adjust the study window.${todayOnly ? ' You can also choose tomorrow.' : ''}'
             : preview.isPartial(plan)
-            ? 'Available sessions confirmed. Your daily maximum remains $count.'
-            : 'Your selected window fits the requested maximum of $count per day.');
+            ? 'Planned reminders confirmed.'
+            : 'Reminders will be at least ${plan.intervalMinutes} minutes apart, with up to $count each day.');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1675,7 +1731,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
         const SizedBox(height: AppSpacing.xl),
 
         Text(
-          'Notify me every',
+          'Minimum time between reminders',
           style: AppTypography.of(
             context,
           ).titleSmall!.copyWith(fontWeight: FontWeight.w600),
@@ -1855,6 +1911,27 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
         ),
         const SizedBox(height: AppSpacing.xs),
         _buildSessionStats(plan, preview),
+        if (plan.contentType != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          if (plan.contentType == LearningMode.summary)
+            _buildDropdown(label: 'Summary length', options: const ['Short', 'Medium', 'Detailed'], value: plan.summaryLength, onChanged: (value) { if (value != null) notifier.setSummaryLength(value); })
+          else
+            _buildDropdown(
+              label: '${plan.contentType == LearningMode.quiz ? 'Questions' : plan.contentType == LearningMode.flashcards ? 'Flashcards' : 'Key points'} per reminder',
+              options: ({3, 5, 10, 15, 20, if (plan.contentType != LearningMode.keyPoints) 50, plan.itemsPerSession}.toList()..sort()).map((count) => '$count').toList(),
+              value: '${plan.itemsPerSession}',
+              onChanged: (value) {
+                final count = int.tryParse(value ?? '');
+                if (count == null) return;
+                switch (plan.contentType) {
+                  case LearningMode.quiz: notifier.setQuizQuestionCount(count);
+                  case LearningMode.flashcards: notifier.setFlashcardCount(count);
+                  case LearningMode.keyPoints: notifier.setKeyPointCount(count);
+                  default: break;
+                }
+              },
+            ),
+        ],
 
         const SizedBox(height: AppSpacing.xl),
 
@@ -1949,36 +2026,19 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
     if (preview.sessionCount == 0) {
       return Text('No future sessions currently fit.', style: style);
     }
-    final counts =
-        preview.slotsByDay.values.map((day) => day.length).toSet().toList()
-          ..sort();
-    final perDay = counts.length == 1
-        ? '${counts.single}'
-        : '${counts.first}–${counts.last}';
-    final items = preview.sessionCount * plan.itemsPerSession;
-    final itemLabel = switch (plan.contentType) {
-      LearningMode.quiz => items == 1 ? 'MCQ' : 'MCQs',
-      LearningMode.flashcards => items == 1 ? 'flashcard' : 'flashcards',
-      LearningMode.summary =>
-        items == 1 ? 'summary portion' : 'summary portions',
-      LearningMode.keyPoints => items == 1 ? 'key point' : 'key points',
-      null => null,
-    };
+    final first = preview.slots.first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: AppSpacing.xs,
       children: [
         Text(
-          '${preview.sessionCount} future ${preview.sessionCount == 1 ? 'session' : 'sessions'}',
+          '${preview.sessionCount} planned reminders across ${preview.validDays} study ${preview.validDays == 1 ? 'day' : 'days'}',
           style: style,
         ),
         Text(
-          '${preview.validDays} of ${preview.slotsByDay.length} study '
-          '${preview.slotsByDay.length == 1 ? 'day' : 'days'} with sessions. $perDay per day.',
+          'First: ${MaterialLocalizations.of(context).formatShortMonthDay(first)} · ${TimeOfDay.fromDateTime(first).format(context)}',
           style: style,
         ),
-        if (itemLabel != null)
-          Text('$items $itemLabel to review', style: style),
       ],
     );
   }
@@ -2505,15 +2565,70 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          'Schedule Preview',
+          'Review Study Plan',
           style: AppTypography.of(
             context,
           ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: AppSpacing.md),
 
-        StudyScheduleReview(plan: plan, preview: preview),
+        StudyScheduleReview(
+          plan: plan,
+          preview: preview,
+          onEdit: _isProcessing ? null : (index) => _goToStep(_StudyPlanStep.values[index]),
+          coverageDetails: plan.requiredLearningSlots == 0 ? null : _buildCapacityFeedback(plan, preview, inline: true),
+        ),
       ],
+    );
+  }
+
+  Widget _buildCapacityFeedback(StudyPlanModel plan, StudySchedulePreview preview, {bool inline = false}) {
+    final available = preview.sessionCount * plan.itemsPerSession;
+    final required = plan.requiredLearningSlots;
+    final insufficient = available < required;
+    final colors = AppColors.of(context);
+    final accent = insufficient ? colors.warning : colors.success;
+    final preferences = ref.watch(studyCapacityPreferencesProvider).valueOrNull;
+    final delivery = preferences == null ? null : preview.deliveryUpperBound(
+      enabled: plan.notificationsEnabled && preferences['enabled'] == true,
+      dailyLimit: preferences['daily_limit'] as int?,
+      quietStart: preferences['quiet_enabled'] == true ? preferences['quiet_start'] as int? : null,
+      quietEnd: preferences['quiet_enabled'] == true ? preferences['quiet_end'] as int? : null,
+    );
+    final details = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$available available · $required estimated minimum',
+                style: AppTypography.of(context).bodyMedium?.copyWith(color: accent, fontWeight: FontWeight.w600)),
+            const SizedBox(height: AppSpacing.xs),
+            Text(insufficient
+                ? 'The selected source sections and essential material need more review slots. Adjust the schedule or content settings.'
+                : 'The planned review slots cover the estimated minimum. Generated material will still be checked for source coverage.',
+                style: AppTypography.of(context).bodySmall),
+            const SizedBox(height: AppSpacing.xs),
+            Text(delivery == null
+                ? 'Quiet Hours, account limits and other plans may affect actual notification delivery.'
+                : 'Up to $delivery of ${preview.sessionCount} notifications fit current account settings. Other active plans may use shared daily capacity.',
+                style: AppTypography.of(context).bodySmall),
+            if (insufficient && !inline) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Wrap(spacing: AppSpacing.sm, children: [
+                TextButton(onPressed: _isProcessing ? null : () => _goToStep(_StudyPlanStep.period), child: const Text('Study dates')),
+                if (_currentStep != 4) TextButton(onPressed: _isProcessing ? null : () => _goToStep(_StudyPlanStep.frequency), child: const Text('Notification frequency')),
+                if (_currentStep > 5) TextButton(onPressed: _isProcessing ? null : () => _goToStep(_StudyPlanStep.content), child: const Text('Content settings')),
+              ]),
+            ],
+          ],
+        );
+    if (inline) return details;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.md),
+      child: ExpansionTile(
+        initiallyExpanded: insufficient,
+        tilePadding: EdgeInsets.zero,
+        title: Text(insufficient ? 'More learning slots needed' : 'Learning coverage details', style: AppTypography.of(context).titleSmall?.copyWith(color: accent)),
+        children: [details],
+      ),
     );
   }
 

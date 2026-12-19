@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -23,6 +24,15 @@ final studyPlanApiProvider = Provider<ApiStudyPlanRepository>(
   (ref) => ApiStudyPlanRepository(ref.watch(dioClientProvider)),
 );
 
+final studyCapacityPreferencesProvider = FutureProvider.autoDispose<Map<String, dynamic>?>((ref) async {
+  final owner = ref.watch(authNotifierProvider.select((state) => state.valueOrNull?.id));
+  if (owner == null || ref.watch(studyPlanRepositoryProvider) is! ApiStudyPlanRepository) return null;
+  final api = ref.watch(studyPlanApiProvider);
+  final zone = await ref.watch(studyRecommendationTimezoneProvider)();
+  final preferences = await api.deliveryPreferences();
+  return preferences['timezone'] == zone ? preferences : null;
+});
+
 typedef StudyRecommendationKey = ({String sourceId, LearningMode mode});
 
 final studyRecommendationTimezoneProvider = Provider<Future<String> Function()>(
@@ -35,6 +45,13 @@ final studyRecommendationProvider = FutureProvider.autoDispose
       final timezone = await ref.watch(studyRecommendationTimezoneProvider)();
       return api.recommend(key.sourceId, key.mode, timezone);
     });
+
+final configuredStudyRecommendationProvider = FutureProvider.autoDispose.family<StudyRecommendation, ({StudyRecommendationKey key, String settings})>((ref, input) async {
+  final api = ref.watch(studyPlanApiProvider);
+  final timezone = await ref.watch(studyRecommendationTimezoneProvider)();
+  return api.recommend(input.key.sourceId, input.key.mode, timezone,
+      preferences: Map<String, dynamic>.from(jsonDecode(input.settings) as Map));
+});
 
 String _planId() {
   final random = Random.secure();
@@ -91,7 +108,7 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
       wordCount: source.words,
       topics: source.topicIds.keys.toList(),
     );
-    state = state.copyWith(topicIds: source.topicIds);
+    state = state.copyWith(topicIds: source.topicIds, topicRequirements: source.topicRequirements, topicWordCounts: source.topicWordCounts);
     _ref.invalidate(documentsNotifierProvider);
     _ref.invalidate(documentDetailsProvider(source.id));
   }
@@ -137,11 +154,15 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
         (end != null && !rules.allowsDate(end))) {
       return;
     }
+    final applicable = StudyPlanModel.weekdaysInRange(start, end);
+    final previous = state.applicableWeekdays;
+    final selected = applicable.where((day) => !previous.contains(day) || state.weekdays.contains(day)).toSet();
     state = state.copyWith(
       startDate: start == null ? null : StudyScheduleRules.day(start),
       endDate: end == null ? null : StudyScheduleRules.day(end),
       clearEndDate: end == null,
       date: start == null ? null : StudyScheduleRules.day(start),
+      weekdays: applicable.isEmpty ? state.weekdays : selected.isEmpty ? applicable : selected,
       confirmedSlots: const [],
     );
   }
@@ -183,7 +204,9 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
   }
 
   void toggleWeekday(int day) {
+    if (!state.applicableWeekdays.contains(day)) return;
     final days = {...state.weekdays};
+    if (days.length == 1 && days.contains(day)) return;
     if (!days.remove(day)) days.add(day);
     state = state.copyWith(weekdays: days, confirmedSlots: const []);
   }

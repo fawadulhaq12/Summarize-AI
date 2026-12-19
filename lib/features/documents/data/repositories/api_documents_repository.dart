@@ -107,4 +107,16 @@ class ApiDocumentsRepository implements DocumentsRepository {
     _requireOwner();
     await _client.dio.delete('$_path/$id');
   }
+
+  Future<Map<String, dynamic>> deletionPreview(List<String>? ids) async {
+    _requireOwner();
+    final response = await _client.dio.post('$_path/deletion-preview', data: {'document_ids': ids});
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  Future<void> deleteConfirmed(List<String>? ids, Map<String, dynamic> expected) async {
+    _requireOwner();
+    if (expected['owner'] != owner) throw StateError('The account changed. Review the Library again.');
+    await _client.dio.post('$_path/delete-confirmed', data: {'document_ids': ids, 'expected': expected});
+  }
 }

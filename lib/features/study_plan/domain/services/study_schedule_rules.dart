@@ -11,6 +11,21 @@ class StudySchedulePreview {
   int get sessionCount =>
       slotsByDay.values.fold(0, (total, day) => total + day.length);
   int get validDays => slotsByDay.values.where((day) => day.isNotEmpty).length;
+
+  int deliveryUpperBound({required bool enabled, int? dailyLimit, int? quietStart, int? quietEnd}) {
+    if (!enabled) return 0;
+    return slotsByDay.values.fold(0, (total, slots) {
+      final eligible = slots.where((slot) {
+        if (quietStart == null || quietEnd == null) return true;
+        final minute = slot.hour * 60 + slot.minute;
+        final quiet = quietStart < quietEnd
+            ? minute >= quietStart && minute < quietEnd
+            : minute >= quietStart || minute < quietEnd;
+        return !quiet;
+      }).length;
+      return total + (dailyLimit == null ? eligible : eligible.clamp(0, dailyLimit));
+    });
+  }
   List<int> get timestamps =>
       slots.map((time) => time.millisecondsSinceEpoch).toList();
 
@@ -115,6 +130,15 @@ class StudyScheduleRules {
     });
   }
 
+  int? remainingTodayMinutes(StudyPlanModel plan) {
+    if (!_days(plan).contains(today)) return null;
+    final start = timestamp(today, plan.activeStartHour * 60 + plan.activeStartMinute);
+    final end = timestamp(today, plan.activeEndHour * 60 + plan.activeEndMinute);
+    if (start == null || end == null) return 0;
+    final eligible = cutoff.isAfter(start) ? cutoff : start;
+    return end.isAfter(eligible) ? end.difference(eligible).inMinutes : 0;
+  }
+
   StudySchedulePreview preview(
     StudyPlanModel plan, {
     bool checkQuantity = true,
@@ -159,8 +183,8 @@ class StudyScheduleRules {
       _
           when checkQuantity &&
               plan.topicIds.isNotEmpty &&
-              items < plan.selectedTopics.length =>
-        'Choose more sessions or items per session to cover all selected sections.',
+              items < plan.requiredLearningSlots =>
+        'Your schedule provides $items learning slots. At least ${plan.requiredLearningSlots} are estimated for the selected material. Add sessions, increase items per session, or narrow Concept Focus.',
       _ => null,
     };
     return StudySchedulePreview(slotsByDay: byDay, error: error);

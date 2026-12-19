@@ -14,6 +14,7 @@ import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../domain/models/document_model.dart';
 import '../providers/documents_provider.dart';
+import '../widgets/library_deletion_dialog.dart';
 
 class DocumentDetailsScreen extends ConsumerWidget {
   final String documentId;
@@ -394,42 +395,10 @@ class DocumentDetailsScreen extends ConsumerWidget {
     );
   }
 
-  void _showDeleteDialog(
-    BuildContext context,
-    WidgetRef ref,
-    DocumentModel doc,
-  ) {
-    showDialog(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Delete Document?'),
-        content: Text(
-          'Are you sure you want to permanently remove "${doc.title}"?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.of(context).error,
-            ),
-            onPressed: () async {
-              try { await ref
-                  .read(documentsNotifierProvider.notifier)
-                  .deleteDocument(doc.id);
-              if (!context.mounted) return;
-              if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
-              context.goNamed(RouteNames.documents);
-              context.showSnackBar('Document deleted.');
-              } catch (_) { if (context.mounted) context.showSnackBar('Could not delete this document. Linked material may need to be removed first.'); }
-            },
-            child: const Text('Delete', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
+  Future<void> _showDeleteDialog(BuildContext context, WidgetRef ref, DocumentModel doc) async {
+    if (await confirmLibraryDeletion(context, ref, documentId: doc.id) && context.mounted) {
+      context.goNamed(RouteNames.documents);
+    }
   }
 }
 

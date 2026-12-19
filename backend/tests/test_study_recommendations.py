@@ -87,7 +87,7 @@ def test_exact_word_count_cleans_page_labels_and_repeated_margins():
 
 
 @pytest.mark.parametrize("mode", ["quiz", "flashcards", "summary", "keyPoints"])
-def test_short_slides_cannot_extend_recommendation_to_cover_physical_sections(monkeypatch, mode):
+def test_short_slides_receive_feasible_recommendation_to_cover_physical_sections(monkeypatch, mode):
     monkeypatch.setattr(recommendations.settings, "STUDY_RECOMMENDATION_USE_GEMINI", False)
     sentences = prose(39).split(". ")
     blocks = []
@@ -104,8 +104,10 @@ def test_short_slides_cannot_extend_recommendation_to_cover_physical_sections(mo
 
     assert (result.analysis.word_count, result.analysis.topic_count, result.analysis.section_count) == (451, 6, 10)
     if mode == "summary":
-        assert result.recommendation is None
-        assert any("choose a longer period manually" in text for text in result.assumptions)
+        proposed = validate_suggestion(source, result, now)
+        assert proposed.duration_days <= 3
+        from app.services.study_coverage import coverage_sections, workload_floor
+        assert proposed.session_count >= sum(workload_floor(coverage_sections(source['sections'], mode), mode).values())
     else:
         proposed = validate_suggestion(source, result, now)
         assert proposed.duration_days == 1
@@ -166,7 +168,7 @@ def test_default_is_editable_and_does_not_assume_specific_weekdays():
     result = recommendations.recommend_study(source, request("summary"), now)
     plan = validate_suggestion(source, result, now)
     assert plan.start_date == date(2032, 1, 1)
-    assert plan.weekdays == list(range(1, 8))
+    assert plan.weekdays == [plan.start_date.isoweekday()]
     assert any("editable default" in text for text in result.assumptions)
 
 
@@ -246,7 +248,7 @@ def test_unavailable_gemini_model_tries_one_existing_alternative(monkeypatch):
     assert len(models) == 2 and models[0] != models[1]
 
 
-def test_recommendation_endpoint_reads_only_the_owner_source_and_latest_plan(monkeypatch):
+def test_recommendation_endpoint_reads_only_the_owner_source_and_account_preferences(monkeypatch):
     source = material(prose(9))
     owner = str(uuid4())
     identity = [owner]
@@ -254,19 +256,11 @@ def test_recommendation_endpoint_reads_only_the_owner_source_and_latest_plan(mon
 
     class PreferencesQuery:
         def select(self, columns):
-            assert columns == "config"
+            assert columns == "*"
             return self
 
         def eq(self, column, value):
             assert (column, value) == ("user_id", owner)
-            return self
-
-        def neq(self, column, value):
-            assert (column, value) == ("status", "deleted")
-            return self
-
-        def order(self, column, *, desc):
-            assert column == "created_at" and desc
             return self
 
         def limit(self, count):
@@ -274,7 +268,7 @@ def test_recommendation_endpoint_reads_only_the_owner_source_and_latest_plan(mon
             return self
 
         def execute(self):
-            return SimpleNamespace(data=[])
+            return SimpleNamespace(data=[{"timezone": "UTC", "daily_limit": 1, "quiet_enabled": True, "quiet_start": 9 * 60, "quiet_end": 11 * 60}])
 
     def stored_source(table, user_id, source_id):
         assert table == "study_sources"
@@ -283,6 +277,8 @@ def test_recommendation_endpoint_reads_only_the_owner_source_and_latest_plan(mon
     monkeypatch.setattr(study_plans, "row", stored_source)
     monkeypatch.setattr(study_plans, "database", lambda: SimpleNamespace(table=lambda _: PreferencesQuery()))
     monkeypatch.setattr(study_plans, "utc_now", lambda: now)
+    monkeypatch.setattr(study_plans, "user_plans", lambda _: [])
+    monkeypatch.setattr(study_plans, "recommendation_used_today", lambda *_: 0)
     app.dependency_overrides[study_plans.owner] = lambda: identity[0]
     try:
         with TestClient(app) as client:
@@ -292,7 +288,47 @@ def test_recommendation_endpoint_reads_only_the_owner_source_and_latest_plan(mon
             assert response.status_code == 200
             assert response.json()["content_type"] == "flashcards"
             assert response.json()["recommendation"]["session_count"] > 0
+            assert response.json()["recommendation"]["frequency"] == 1
+            assert response.json()["recommendation"]["window_start"] >= 11 * 60
             identity[0] = str(uuid4())
             assert client.post(url, json={"content_type": "quiz", "timezone": "UTC"}).status_code == 404
     finally:
         app.dependency_overrides.pop(study_plans.owner, None)
+
+
+@pytest.mark.parametrize("mode", ["quiz", "flashcards", "summary", "keyPoints"])
+def test_short_lecture_prime_section_count_does_not_force_one_per_day(mode):
+    from app.services.study_coverage import coverage_sections, workload_floor
+    sentences = prose(55).split(". ")
+    source = material("\n".join(f"Slide {i+1}: Topic {i+1}\n" + ". ".join(sentences[i*3:(i+1)*3]) + "." for i in range(17)))
+    now = datetime(2031, 4, 12, 3, tzinfo=timezone.utc)
+    proposed = validate_suggestion(source, recommendations.recommend_study(source, request(mode), now), now)
+    minimum = sum(workload_floor(coverage_sections(source["sections"], mode), mode).values())
+    assert proposed.duration_days <= 3
+    assert proposed.session_count * proposed.items_per_session >= minimum
+
+
+def test_changed_draft_quantity_and_window_recalculate_recommendation():
+    source = material(prose(35))
+    now = datetime(2031, 4, 12, 3, tzinfo=timezone.utc)
+    req = StudyRecommendationRequest(content_type="quiz", timezone="UTC", preferences={
+        "weekdays": list(range(1, 8)), "window_start": 600, "window_end": 720,
+        "frequency": 2, "interval": 30, "items_per_session": 3,
+    })
+    proposed = validate_suggestion(source, recommendations.recommend_study(source, req, now), now)
+    assert (proposed.window_start, proposed.window_end, proposed.interval, proposed.items_per_session) == (600, 720, 30, 3)
+    assert proposed.frequency <= 2
+
+
+def test_existing_active_plan_consumes_global_daily_capacity():
+    source = material(prose(9))
+    now = datetime(2031, 4, 12, 3, tzinfo=timezone.utc)
+    preferences = {"timezone": "UTC", "daily_limit": 1, "quiet_enabled": False}
+    existing = [{"status": "active", "config": {"reminders": True},
+                 "sessions": [{"at": (now + timedelta(hours=8)).isoformat()}]}]
+    proposed = validate_suggestion(source, recommendations.recommend_study(
+        source, request("flashcards"), now, delivery=preferences, existing_plans=existing), now)
+    assert all(stamp.date() > now.date() for stamp in proposed.session_times)
+    used = validate_suggestion(source, recommendations.recommend_study(
+        source, request("flashcards"), now, delivery=preferences, used_today=1), now)
+    assert all(stamp.date() > now.date() for stamp in used.session_times)

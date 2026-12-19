@@ -369,13 +369,13 @@ class _SummaryWorkspaceScreenState
           width: 40,
           height: 40,
           decoration: BoxDecoration(
-            color: AppColors.of(context).tintedSurface(const Color(0xFFEBF1E3)),
+            color: AppColors.of(context).primaryLight,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Icon(
             Icons.description_outlined,
             size: 20,
-            color: AppColors.of(context).foreground(const Color(0xFF344C18)),
+            color: AppColors.of(context).primaryDarkAccent,
           ),
         ),
         const SizedBox(width: 12),
@@ -387,9 +387,7 @@ class _SummaryWorkspaceScreenState
                 _selectedFile!.name,
                 style: AppTypography.of(context).titleSmall!.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: AppColors.of(
-                    context,
-                  ).foreground(const Color(0xFF182012)),
+                  color: AppColors.of(context).textPrimary,
                   fontSize: 14,
                 ),
                 maxLines: 1,
@@ -399,9 +397,7 @@ class _SummaryWorkspaceScreenState
               Text(
                 'Document ready • ${_formatSize(_selectedFile!.sizeBytes)}',
                 style: AppTypography.of(context).bodySmall!.copyWith(
-                  color: AppColors.of(
-                    context,
-                  ).foreground(const Color(0xFF4A5542)),
+                  color: AppColors.of(context).textSecondary,
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                 ),
@@ -418,9 +414,7 @@ class _SummaryWorkspaceScreenState
             child: Text(
               'Replace',
               style: TextStyle(
-                color: AppColors.of(
-                  context,
-                ).foreground(const Color(0xFF344C18)),
+                color: AppColors.of(context).primaryDarkAccent,
                 fontWeight: FontWeight.w700,
                 fontSize: 12,
               ),
@@ -430,7 +424,7 @@ class _SummaryWorkspaceScreenState
         const SizedBox(width: 6),
         Container(
           decoration: BoxDecoration(
-            color: AppColors.of(context).tintedSurface(const Color(0xFFF3F5EE)),
+            color: AppColors.of(context).surfaceElevated,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: AppColors.of(context).outline(const Color(0xFFDCE3D3)),
@@ -447,17 +441,13 @@ class _SummaryWorkspaceScreenState
                   Icon(
                     Icons.close_rounded,
                     size: 13,
-                    color: AppColors.of(
-                      context,
-                    ).foreground(const Color(0xFF4A5542)),
+                    color: AppColors.of(context).textSecondary,
                   ),
                   SizedBox(width: 3),
                   Text(
                     'Remove',
                     style: TextStyle(
-                      color: AppColors.of(
-                        context,
-                      ).foreground(const Color(0xFF4A5542)),
+                      color: AppColors.of(context).textSecondary,
                       fontWeight: FontWeight.w600,
                       fontSize: 11.5,
                     ),
@@ -491,9 +481,7 @@ class _SummaryWorkspaceScreenState
         : text.trim().split(RegExp(r'\s+')).length;
 
     return AppScaffold(
-      backgroundColor: AppColors.of(
-        context,
-      ).tintedSurface(const Color(0xFFF3F5EE)),
+      backgroundColor: AppColors.of(context).surfaceElevated,
       appBar: const AppTransparentAppBar(
         title: 'Text Summarizer',
         fallbackRouteName: RouteNames.home,
@@ -561,9 +549,7 @@ class _SummaryWorkspaceScreenState
                   child: Text(
                     'Add text or upload a document to generate a focused summary.',
                     style: AppTypography.of(context).bodyMedium!.copyWith(
-                      color: AppColors.of(
-                        context,
-                      ).foreground(const Color(0xFF4A5542)),
+                      color: AppColors.of(context).textSecondary,
                       fontSize: 13.5,
                       fontWeight: FontWeight.w500,
                       height: 1.4,
@@ -581,17 +567,13 @@ class _SummaryWorkspaceScreenState
                           Container(
                             padding: const EdgeInsets.all(5),
                             decoration: BoxDecoration(
-                              color: AppColors.of(
-                                context,
-                              ).tintedSurface(const Color(0xFFEBF1E3)),
+                              color: AppColors.of(context).primaryLight,
                               borderRadius: BorderRadius.circular(7),
                             ),
                             child: Icon(
                               Icons.edit_note_rounded,
                               size: 16,
-                              color: AppColors.of(
-                                context,
-                              ).foreground(const Color(0xFF344C18)),
+                              color: AppColors.of(context).primaryDarkAccent,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -600,9 +582,7 @@ class _SummaryWorkspaceScreenState
                             style: AppTypography.of(context).titleSmall!
                                 .copyWith(
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.of(
-                                    context,
-                                  ).foreground(const Color(0xFF182012)),
+                                  color: AppColors.of(context).textPrimary,
                                   fontSize: 14.5,
                                 ),
                           ),
@@ -615,9 +595,7 @@ class _SummaryWorkspaceScreenState
                         minLines: 5,
                         maxLines: 9,
                         style: AppTypography.of(context).bodyMedium!.copyWith(
-                          color: AppColors.of(
-                            context,
-                          ).foreground(const Color(0xFF182012)),
+                          color: AppColors.of(context).textPrimary,
                           height: 1.55,
                           fontSize: 14,
                         ),
@@ -657,9 +635,7 @@ class _SummaryWorkspaceScreenState
                               Icon(
                                 Icons.bar_chart_rounded,
                                 size: 14,
-                                color: AppColors.of(
-                                  context,
-                                ).foreground(const Color(0xFF4A5542)),
+                                color: AppColors.of(context).textSecondary,
                               ),
                               const SizedBox(width: 4),
                               Text(
@@ -702,17 +678,13 @@ class _SummaryWorkspaceScreenState
                                     Icon(
                                       Icons.clear_rounded,
                                       size: 13,
-                                      color: AppColors.of(
-                                        context,
-                                      ).foreground(const Color(0xFF4A5542)),
+                                      color: AppColors.of(context).textSecondary,
                                     ),
                                     SizedBox(width: 3),
                                     Text(
                                       'Clear',
                                       style: TextStyle(
-                                        color: AppColors.of(
-                                          context,
-                                        ).foreground(const Color(0xFF4A5542)),
+                                        color: AppColors.of(context).textSecondary,
                                         fontWeight: FontWeight.w600,
                                         fontSize: 11.5,
                                       ),
@@ -771,9 +743,7 @@ class _SummaryWorkspaceScreenState
                                   width: 40,
                                   height: 40,
                                   decoration: BoxDecoration(
-                                    color: AppColors.of(
-                                      context,
-                                    ).tintedSurface(const Color(0xFFEBF1E3)),
+                                    color: AppColors.of(context).primaryLight,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: _isUploadingFile
@@ -793,9 +763,7 @@ class _SummaryWorkspaceScreenState
                                       : Icon(
                                           Icons.cloud_upload_outlined,
                                           size: 20,
-                                          color: AppColors.of(
-                                            context,
-                                          ).foreground(const Color(0xFF344C18)),
+                                          color: AppColors.of(context).primaryDarkAccent,
                                         ),
                                 ),
                                 const SizedBox(width: 12),
@@ -821,9 +789,7 @@ class _SummaryWorkspaceScreenState
                                       Text(
                                         'PDF, PPTX, DOCX, TXT • Max 50MB',
                                         style: TextStyle(
-                                          color: AppColors.of(
-                                            context,
-                                          ).foreground(const Color(0xFF4A5542)),
+                                          color: AppColors.of(context).textSecondary,
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w500,
                                         ),
@@ -838,9 +804,7 @@ class _SummaryWorkspaceScreenState
                                     vertical: 8,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.of(
-                                      context,
-                                    ).tintedSurface(const Color(0xFFF3F5EE)),
+                                    color: AppColors.of(context).surfaceElevated,
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
                                       color: AppColors.of(
@@ -851,9 +815,7 @@ class _SummaryWorkspaceScreenState
                                   child: Text(
                                     'Browse Files',
                                     style: TextStyle(
-                                      color: AppColors.of(
-                                        context,
-                                      ).foreground(const Color(0xFF344C18)),
+                                      color: AppColors.of(context).primaryDarkAccent,
                                       fontWeight: FontWeight.w700,
                                       fontSize: 12,
                                     ),
@@ -877,17 +839,13 @@ class _SummaryWorkspaceScreenState
                           Container(
                             padding: const EdgeInsets.all(5),
                             decoration: BoxDecoration(
-                              color: AppColors.of(
-                                context,
-                              ).tintedSurface(const Color(0xFFEBF1E3)),
+                              color: AppColors.of(context).primaryLight,
                               borderRadius: BorderRadius.circular(7),
                             ),
                             child: Icon(
                               Icons.tune_rounded,
                               size: 15,
-                              color: AppColors.of(
-                                context,
-                              ).foreground(const Color(0xFF344C18)),
+                              color: AppColors.of(context).primaryDarkAccent,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -896,9 +854,7 @@ class _SummaryWorkspaceScreenState
                             style: AppTypography.of(context).titleSmall!
                                 .copyWith(
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.of(
-                                    context,
-                                  ).foreground(const Color(0xFF182012)),
+                                  color: AppColors.of(context).textPrimary,
                                   fontSize: 15,
                                 ),
                           ),
@@ -908,9 +864,7 @@ class _SummaryWorkspaceScreenState
                       Text(
                         "Scales automatically with your document's length",
                         style: TextStyle(
-                          color: AppColors.of(
-                            context,
-                          ).foreground(const Color(0xFF4A5542)),
+                          color: AppColors.of(context).textSecondary,
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
@@ -920,9 +874,7 @@ class _SummaryWorkspaceScreenState
                         height: 46,
                         padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
-                          color: AppColors.of(
-                            context,
-                          ).tintedSurface(const Color(0xFFF3F5EE)),
+                          color: AppColors.of(context).surfaceElevated,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: AppColors.of(
@@ -967,26 +919,20 @@ class _SummaryWorkspaceScreenState
                           Container(
                             padding: const EdgeInsets.all(5),
                             decoration: BoxDecoration(
-                              color: AppColors.of(
-                                context,
-                              ).tintedSurface(const Color(0xFFEBF1E3)),
+                              color: AppColors.of(context).primaryLight,
                               borderRadius: BorderRadius.circular(7),
                             ),
                             child: Icon(
                               Icons.school_rounded,
                               size: 15,
-                              color: AppColors.of(
-                                context,
-                              ).foreground(const Color(0xFF344C18)),
+                              color: AppColors.of(context).primaryDarkAccent,
                             ),
                           ),
                           const SizedBox(width: 8),
                           Text(
                             'Difficulty Level',
                             style: TextStyle(
-                              color: AppColors.of(
-                                context,
-                              ).foreground(const Color(0xFF182012)),
+                              color: AppColors.of(context).textPrimary,
                               fontWeight: FontWeight.w700,
                               fontSize: 15,
                             ),
@@ -1001,9 +947,7 @@ class _SummaryWorkspaceScreenState
                             ? 'Rigorous academic terminology and technical depth'
                             : 'Balanced academic clarity and standard exam definitions',
                         style: TextStyle(
-                          color: AppColors.of(
-                            context,
-                          ).foreground(const Color(0xFF4A5542)),
+                          color: AppColors.of(context).textSecondary,
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
@@ -1013,9 +957,7 @@ class _SummaryWorkspaceScreenState
                         height: 46,
                         padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
-                          color: AppColors.of(
-                            context,
-                          ).tintedSurface(const Color(0xFFF3F5EE)),
+                          color: AppColors.of(context).surfaceElevated,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: AppColors.of(
@@ -1065,17 +1007,13 @@ class _SummaryWorkspaceScreenState
                           Container(
                             padding: const EdgeInsets.all(5),
                             decoration: BoxDecoration(
-                              color: AppColors.of(
-                                context,
-                              ).tintedSurface(const Color(0xFFEBF1E3)),
+                              color: AppColors.of(context).primaryLight,
                               borderRadius: BorderRadius.circular(7),
                             ),
                             child: Icon(
                               Icons.auto_awesome_rounded,
                               size: 15,
-                              color: AppColors.of(
-                                context,
-                              ).foreground(const Color(0xFF344C18)),
+                              color: AppColors.of(context).primaryDarkAccent,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1084,9 +1022,7 @@ class _SummaryWorkspaceScreenState
                             style: AppTypography.of(context).titleSmall!
                                 .copyWith(
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.of(
-                                    context,
-                                  ).foreground(const Color(0xFF182012)),
+                                  color: AppColors.of(context).textPrimary,
                                   fontSize: 15,
                                 ),
                           ),
@@ -1096,9 +1032,7 @@ class _SummaryWorkspaceScreenState
                       Text(
                         'Select key areas for the AI to emphasize:',
                         style: TextStyle(
-                          color: AppColors.of(
-                            context,
-                          ).foreground(const Color(0xFF4A5542)),
+                          color: AppColors.of(context).textSecondary,
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
@@ -1194,7 +1128,7 @@ class _SummaryWorkspaceScreenState
       width: double.infinity,
       padding: const EdgeInsets.all(16.0),
       decoration: BoxDecoration(
-        color: AppColors.of(context).tintedSurface(const Color(0xFFFFFFFF)),
+        color: AppColors.of(context).surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: AppColors.of(context).outline(const Color(0xFFDCE3D3)),
@@ -1226,7 +1160,7 @@ class _SummaryWorkspaceScreenState
           duration: const Duration(milliseconds: 150),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isSelected ? const Color(0xFF344C18) : Colors.transparent,
+            color: isSelected ? (AppColors.of(context).isDark ? Theme.of(context).colorScheme.primary : const Color(0xFF344C18)) : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             boxShadow: isSelected
                 ? [
@@ -1244,8 +1178,8 @@ class _SummaryWorkspaceScreenState
               fontSize: 13,
               fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
               color: isSelected
-                  ? Colors.white
-                  : AppColors.of(context).foreground(const Color(0xFF4A5542)),
+                  ? Theme.of(context).colorScheme.onPrimary
+                  : AppColors.of(context).textSecondary,
             ),
           ),
         ),
@@ -1267,7 +1201,7 @@ class _SummaryWorkspaceScreenState
           duration: const Duration(milliseconds: 150),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isSelected ? const Color(0xFF344C18) : Colors.transparent,
+            color: isSelected ? (AppColors.of(context).isDark ? Theme.of(context).colorScheme.primary : const Color(0xFF344C18)) : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             boxShadow: isSelected
                 ? [
@@ -1285,8 +1219,8 @@ class _SummaryWorkspaceScreenState
               fontSize: 13,
               fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
               color: isSelected
-                  ? Colors.white
-                  : AppColors.of(context).foreground(const Color(0xFF4A5542)),
+                  ? Theme.of(context).colorScheme.onPrimary
+                  : AppColors.of(context).textSecondary,
             ),
           ),
         ),
@@ -1311,13 +1245,12 @@ class _SummaryWorkspaceScreenState
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
             color: isSelected
-                ? AppColors.of(context).tintedSurface(const Color(0xFFEBF1E3))
-                : AppColors.of(context).tintedSurface(const Color(0xFFFFFFFF)),
+                ? AppColors.of(context).primaryLight
+                : AppColors.of(context).surface,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isSelected
-                  ? const Color(0xFF344C18)
-                  : const Color(0xFFDCE3D3),
+                  ? AppColors.of(context).borderFocus : AppColors.of(context).border,
               width: isSelected ? 1.5 : 1.0,
             ),
           ),
@@ -1327,8 +1260,8 @@ class _SummaryWorkspaceScreenState
                 icon,
                 size: 18,
                 color: isSelected
-                    ? AppColors.of(context).foreground(const Color(0xFF344C18))
-                    : AppColors.of(context).foreground(const Color(0xFF4A5542)),
+                    ? AppColors.of(context).primaryDarkAccent
+                    : AppColors.of(context).textSecondary,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1338,12 +1271,8 @@ class _SummaryWorkspaceScreenState
                     fontSize: 13,
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                     color: isSelected
-                        ? AppColors.of(
-                            context,
-                          ).foreground(const Color(0xFF344C18))
-                        : AppColors.of(
-                            context,
-                          ).foreground(const Color(0xFF182012)),
+                        ? AppColors.of(context).primaryDarkAccent
+                        : AppColors.of(context).textPrimary,
                   ),
                 ),
               ),
@@ -1351,17 +1280,13 @@ class _SummaryWorkspaceScreenState
                 Icon(
                   Icons.check_circle_rounded,
                   size: 20,
-                  color: AppColors.of(
-                    context,
-                  ).foreground(const Color(0xFF344C18)),
+                  color: AppColors.of(context).primaryDarkAccent,
                 )
               else
                 Icon(
                   Icons.add_circle_outline_rounded,
                   size: 20,
-                  color: AppColors.of(
-                    context,
-                  ).foreground(const Color(0xFF4A5542)),
+                  color: AppColors.of(context).textSecondary,
                 ),
             ],
           ),

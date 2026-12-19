@@ -235,7 +235,7 @@ void main() {
 
       expect(
         find.text(
-          'Are you sure you want to sign out? You will need to sign back in to access your study plans and documents.',
+          'Sign in again to access your study plans and documents. Your saved work will remain in your account.',
         ),
         findsOneWidget,
       );
@@ -246,7 +246,7 @@ void main() {
 
       expect(
         find.text(
-          'Are you sure you want to sign out? You will need to sign back in to access your study plans and documents.',
+          'Sign in again to access your study plans and documents. Your saved work will remain in your account.',
         ),
         findsNothing,
       );

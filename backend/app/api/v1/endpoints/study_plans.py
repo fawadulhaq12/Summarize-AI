@@ -213,8 +213,10 @@ def plan_response(data):
 
 
 def source_response(source):
+    from app.services.study_coverage import source_requirements
+    requirements = source_requirements(source["sections"])
     return {"id": source["id"], "title": source["title"], "word_count": source_analysis(source).word_count,
-            "topics": [{"id": section["id"], "label": section["label"]} for section in source["sections"]]}
+            "topics": [{"id": section["id"], "label": section["label"], "required_units": requirements[section["id"]], "word_count": len(section["text"].split())} for section in source["sections"]]}
 
 
 @router.post("/sources")
@@ -274,6 +276,15 @@ def get_source(source_id: UUID, user_id: Owner):
     return source_response(source)
 
 
+def recommendation_used_today(user_id, preferences):
+    local_now = utc_now().astimezone(schedule_zone(preferences["timezone"]))
+    day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    records = execute(database().table("study_delivery_log").select("attempted_at").eq("user_id", user_id)
+                      .gte("attempted_at", day_start.isoformat()).lte("attempted_at", local_now.isoformat())
+                      .neq("state", "suppressed"), table="study_delivery_log", operation="select")
+    return len(records)
+
+
 @router.post("/sources/{source_id}/recommendation", response_model=StudyRecommendationResponse)
 def get_recommendation(
     source_id: UUID, request: StudyRecommendationRequest, user_id: Owner,
@@ -281,10 +292,11 @@ def get_recommendation(
     source = row("study_sources", user_id, source_id)
     if source is None:
         fail("The original study source is unavailable.", 404)
-    query = (database().table("study_plans").select("config").eq("user_id", user_id)
-             .neq("status", "deleted").order("created_at", desc=True).limit(1))
-    prior = execute(query, table="study_plans", operation="recommendation preferences")
-    return recommend_study(source, request, utc_now, prior[0]["config"] if prior else None)
+    # A new wizard starts with editable defaults instead of inheriting another plan's window.
+    preferences = delivery_preferences(user_id)
+    existing = user_plans(user_id) if preferences.get('daily_limit') else []
+    used = recommendation_used_today(user_id, preferences) if preferences.get('daily_limit') else 0
+    return recommend_study(source, request, utc_now, delivery=preferences, existing_plans=existing, used_today=used)
 
 
 @router.post("")
@@ -493,13 +505,16 @@ def update_delivery_timezone(user_id: Owner, timezone_id: str, initial_enabled: 
     return {"enabled": rows[0]["enabled"] if rows else values["enabled"]}
 
 
-def reserve_delivery(data, session):
+def reserve_delivery(data, session, platform="web"):
     now = utc_now()
     entry = event(data, session, now)
     if not entry["reminders"]:
         return "inactive"
+    # Android's exact-alarm fallback and recovery job may be delayed by Doze.
+    # Keep its existing native grace period, limited by the study window.
+    grace = timedelta(hours=1) if platform == "android" else timedelta(minutes=2)
     deadline = min(datetime.fromisoformat(entry["delivery_deadline"]),
-                   datetime.fromisoformat(session["at"]) + timedelta(minutes=2))
+                   datetime.fromisoformat(session["at"]) + grace)
     preferences = delivery_preferences(data["user_id"])
     if preferences["daily_limit"] is not None and now < deadline:
         records = delivery_records(data["user_id"])
@@ -526,7 +541,7 @@ def reserve_delivery(data, session):
 def claim_delivery(plan_id: UUID, session_id: UUID, platform: Literal["web", "android"] = "web",
                    grant: Annotated[str, Header(alias="X-Study-Progress-Grant")] = ""):
     data, session = active_notification(plan_id, session_id, grant, purpose=f"delivery-{platform}")
-    decision = reserve_delivery(data, session)
+    decision = reserve_delivery(data, session, platform)
     if decision == "allowed":
         return {"allowed": True, **({"material": notification_payload(data["user_id"], data, session,
                 event(data, session, utc_now())["expires_at"])} if platform == "android" else {})}

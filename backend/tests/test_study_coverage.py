@@ -48,6 +48,24 @@ def test_small_schedule_rejects_silent_omission():
                        [(datetime(2032, 1, 5, 9, tzinfo=timezone.utc), "keyPoints")])
 
 
+def test_summary_portion_can_cover_two_verified_essentials(monkeypatch):
+    sections = sections_from_text("Definition: Current is the rate of electric charge crossing a circuit point.\n"
+                                  "Formula: V = I × R relates voltage in volts, current in amperes, and resistance in ohms.")
+    settings = config(["section-1"]).model_copy(update={"content_type": "summary", "summary_length": "Short"})
+
+    def generate(mode, quantity, sources, config, seen, *, learning_units=(), **kwargs):
+        assert mode == "summary"
+        assert len(learning_units) == 2
+        return [{"title": "Circuits", "reference": sources[0]["label"],
+                 "paragraphs": [unit.evidence for unit in learning_units]}]
+
+    monkeypatch.setattr("app.services.study_material.generate_items", generate)
+    sessions = build_sessions(uuid4(), settings, sections,
+                              [(datetime(2032, 1, 5, 9, tzinfo=timezone.utc), "summary")])
+    assert len(sessions) == 1
+    assert len(sessions[0]["items"][0]["learning_units"]) == 2
+
+
 def test_targeted_generation_only_for_missing_selected_material(monkeypatch):
     sections = sections_from_text(LECTURE)
     calls = []
@@ -112,3 +130,21 @@ def test_study_word_layout_keeps_headings_tables_and_equation_tokens():
     assert "Heading: Resistance" in text
     assert "Formula: V = I × R" in text
     assert "current. | Parallel" in text
+
+
+def test_summary_combines_adjacent_substantive_sections(monkeypatch):
+    sections = sections_from_text(LECTURE)
+    settings = config([section["id"] for section in sections]).model_copy(update={"content_type": "summary"})
+
+    def generate(mode, quantity, sources, config, seen, *, learning_units=(), **kwargs):
+        assert len(learning_units) == 2
+        return [{"title": "Circuits", "reference": sources[0]["label"],
+                 "paragraphs": [unit.evidence for unit in learning_units]}]
+
+    monkeypatch.setattr("app.services.study_material.generate_items", generate)
+    sessions = build_sessions(uuid4(), settings, sections,
+                              [(datetime(2032, 1, 5, 9, tzinfo=timezone.utc), "summary")])
+    item = sessions[0]["items"][0]
+    assert len(item["learning_units"]) == 2
+    assert "Slide 1" in item["reference"] and "Slide 3" in item["reference"]
+    assert any("V = I" in paragraph for paragraph in item["paragraphs"])

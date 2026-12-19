@@ -17,7 +17,7 @@ from httpx import TransportError
 
 from app.core.config import settings
 from app.schemas.study_plan import FlashcardBatch, KeyPointBatch, QuizBatch, RevisionBatch, StudyConfig
-from app.services.study_coverage import covered_units, inventory, workload_floor, partition_sections
+from app.services.study_coverage import covered_units, inventory, workload_floor, partition_sections, summary_units_per_portion, coverage_sections
 from app.services.summarizer_service import DEFAULT_CANDIDATE_MODELS, summarizer_service, gemini_quota
 
 logger = logging.getLogger("uvicorn.error.study_planner")
@@ -195,7 +195,7 @@ def extractive_recovery(mode, quantity, sections, config, seen, learning_units=(
             if len(result) == quantity:
                 break
     else:
-        limit = {"Short": 2, "Medium": 4, "Detailed": 8}[config.summary_length]
+        limit = summary_units_per_portion(config.summary_length)
         for start in range(0, len(units), limit):
             group = units[start:start + limit]
             first = group[0]
@@ -395,6 +395,7 @@ def build_sessions(plan_id: UUID, config: StudyConfig, sections: list[dict], slo
     selected = [section for section in sections if section["id"] in config.topics]
     if set(config.topics) != {section["id"] for section in selected}:
         fail("Select sections from the current source document.")
+    selected = coverage_sections(selected, config.content_type, config.summary_length)
     if len(selected) > len(slots) * config.quantity(config.content_type):
         fail("Choose more study sessions or items per session to cover all selected sections.")
     mode = config.content_type
@@ -402,10 +403,11 @@ def build_sessions(plan_id: UUID, config: StudyConfig, sections: list[dict], slo
     quantity = config.quantity(mode)
     assignments, required, uses = [], Counter(), Counter()
     essential = defaultdict(list)
+    grouped_objectives = {unit for section in selected for unit in section.get("required_unit_ids", ())}
     for unit in inventory(selected):
-        if unit.importance == "essential":
+        if unit.importance == "essential" or unit.id in grouped_objectives:
             essential[unit.section].append(unit)
-    minimum_slots = workload_floor(selected)
+    minimum_slots = workload_floor(selected, mode, config.summary_length)
     if sum(minimum_slots.values()) > len(slots) * quantity:
         fail(f"This schedule has {len(slots) * quantity} learning slots, but the selected material needs "
              f"at least {sum(minimum_slots.values())} for identified essentials and source coverage. "

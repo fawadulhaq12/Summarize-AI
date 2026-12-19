@@ -102,9 +102,64 @@ def covered_units(mode, item, units):
     return covered
 
 
-def workload_floor(sections):
+def summary_units_per_portion(length):
+    return {"Short": 2, "Medium": 4, "Detailed": 8}[length]
+
+
+def source_requirements(sections):
+    """Count distinct substantive evidence, retaining essential facts over repetition."""
+    units = inventory(sections)
+    meaningful = Counter(unit.section for unit in units if unit.importance != "supplementary")
+    essentials = Counter(unit.section for unit in units if unit.importance == "essential")
+    return {section["id"]: max(1, essentials[section["id"]]) if meaningful[section["id"]] else 0
+            for section in sections}
+
+
+def coverage_sections(sections, mode, summary_length="Short"):
+    """Prepare bounded source groups without changing the selected source identifiers."""
+    requirements = source_requirements(sections)
+    selected = [section for section in sections if requirements[section["id"]]]
+    # If only examples or very short excerpts were intentionally selected, retain them.
+    if not selected:
+        selected = list(sections)
+    if mode != "summary":
+        return selected
+    section_limit, word_limit = {"Short": (2, 180), "Medium": (3, 320), "Detailed": (4, 640)}[summary_length]
+    unit_limit = summary_units_per_portion(summary_length)
+    groups, current, words, units = [], [], 0, 0
+    original_units = inventory(selected)
+
+    def objectives(section):
+        candidates = [unit for unit in original_units if unit.section == section["id"] and unit.importance != "supplementary"]
+        important = [unit.id for unit in candidates if unit.importance == "essential"]
+        return important or ([max(candidates, key=lambda unit: len(tokens(unit.evidence))).id] if candidates else [])
+
+    def finish():
+        if len(current) == 1:
+            groups.append(current[0])
+        elif current:
+            groups.append({"id": "+".join(section["id"] for section in current),
+                           "label": " / ".join(section["label"].split(" · ")[0] for section in current),
+                           "text": "\n\n".join(section["text"] for section in current),
+                           "required_unit_ids": [unit for section in current for unit in objectives(section)]})
+
+    for section in selected:
+        count = len(section["text"].split())
+        required = max(1, requirements[section["id"]])
+        if current and (len(current) >= section_limit or words + count > word_limit or units + required > unit_limit):
+            finish()
+            current, words, units = [], 0, 0
+        current.append(section)
+        words += count
+        units += required
+    finish()
+    return groups
+
+
+def workload_floor(sections, mode=None, summary_length="Short"):
     amounts = Counter(unit.section for unit in inventory(sections) if unit.importance == "essential")
-    return {section["id"]: max(1, amounts[section["id"]]) for section in sections}
+    grouping = summary_units_per_portion(summary_length) if mode == "summary" else 1
+    return {section["id"]: max(1, (max(amounts[section["id"]], len(section.get("required_unit_ids", ()))) + grouping - 1) // grouping) for section in sections}
 
 
 def partition_sections(text: str) -> list[dict]:

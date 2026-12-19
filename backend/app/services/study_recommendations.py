@@ -6,7 +6,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
-from itertools import chain
 from math import ceil
 from uuid import UUID
 
@@ -70,7 +69,7 @@ class RecommendationPolicy:
     preset_intervals: tuple[int, ...] = (10, 15, 30, 60)
     max_days: int = 90
     words_per_extra_day: int = 1250
-    topics_per_day: int = 3
+
 
     def effort(self, mode: Mode) -> LearningEffort:
         return {
@@ -195,6 +194,7 @@ def analyze_source(
         word_count=words, topic_count=topics, section_count=len(sections),
         complexity=complexity, method=method, technical_terms=len(terms),
         definitions=definitions, formulas=formulas, evidence_units=len(units),
+        unique_word_count=min(words, sum(extractor_service.count_words(line) for line in units.values())),
     )
 
 
@@ -220,71 +220,86 @@ def _availability(saved: dict | None, policy: RecommendationPolicy) -> Availabil
 
 
 def _workload(analysis: StudySourceAnalysis, mode: Mode, policy: RecommendationPolicy) -> tuple[int, int]:
+    words = analysis.unique_word_count or analysis.word_count
     lower = 0
     for band in policy.bands:
         upper = band.upper_words
         if upper is None:
-            days = band.min_days + (analysis.word_count - lower) // policy.words_per_extra_day
+            days = band.min_days + (words - lower) // policy.words_per_extra_day
             break
-        if analysis.word_count < upper:
-            days = band.min_days + (analysis.word_count - lower) * (band.max_days - band.min_days + 1) // (upper - lower)
+        if words < upper:
+            days = band.min_days + (words - lower) * (band.max_days - band.min_days + 1) // (upper - lower)
             break
         lower = upper
-    if analysis.word_count >= 500:
+    if words >= 500:
         if analysis.complexity == "Complex":
             days += ceil(days / 5)
         if mode == "quiz" and analysis.complexity != "Simple":
             days += 1
-        if analysis.topic_count:
-            days = max(days, ceil(analysis.topic_count / policy.topics_per_day))
-    return min(days, policy.max_days), band.daily_limit
+    raw_band = next(candidate for candidate in policy.bands if candidate.upper_words is None or analysis.word_count < candidate.upper_words)
+    return min(days, policy.max_days), max(band.daily_limit, raw_band.daily_limit)
 
 
 def _propose(
     source_id: UUID, topic_ids: list[str], analysis: StudySourceAnalysis,
     request: StudyRecommendationRequest, now: datetime, today: date,
     availability: Availability, policy: RecommendationPolicy, essential_floor: int = 0,
+    delivery: dict | None = None, existing_plans: list[dict] | None = None, used_today: int = 0,
 ) -> RecommendedStudySchedule | None:
     duration, daily_cap = _workload(analysis, request.content_type, policy)
-    short_document_limit = policy.bands[0].upper_words
-    # Keep short recommendations within their calibrated band even when page
-    # or slide boundaries require more separate items than the window can fit.
-    max_duration = (
-        duration if short_document_limit is not None and analysis.word_count < short_document_limit
-        else policy.max_days
-    )
+    max_duration = policy.max_days
     effort = policy.effort(request.content_type)
     # Repeated prose counts toward reading effort but cannot support repeated learning items.
     evidence = analysis.evidence_units + analysis.formulas
-    word_budget = ceil(analysis.word_count / effort.words_per_item)
+    word_budget = ceil((analysis.unique_word_count or analysis.word_count) / effort.words_per_item)
     if request.content_type == "flashcards":
         word_budget = max(word_budget, analysis.definitions)
-    coverage_floor = max(len(topic_ids), essential_floor)
-    budget = min(max(evidence, essential_floor), max(coverage_floor, word_budget))
-    if budget < coverage_floor:
-        return None
+    coverage_floor = max(1, essential_floor)
+    budget = max(coverage_floor, min(max(evidence, essential_floor), max(coverage_floor, word_budget)))
     maximum_items = max(1, effort.items_per_session - (1 if analysis.complexity == "Complex" else 0))
+    preferences = request.preferences
+    summary_length = preferences.summary_length if preferences else 'Short'
+    requested_quantity = preferences.items_per_session if preferences and request.content_type != 'summary' else None
     daily_cap = min(daily_cap, availability.saved_maximum or daily_cap)
     quantity_field = {"quiz": "quiz_count", "flashcards": "flashcard_count", "keyPoints": "key_point_count"}
     window = availability.window_end - availability.window_start
+    if requested_quantity is not None and requested_quantity > (20 if request.content_type == "keyPoints" else 50):
+        return None
     if window < effort.minutes_per_item:
         return None
     if availability.saved_interval and availability.saved_interval <= window:
         daily_cap = min(daily_cap, window // availability.saved_interval)
+    delivery_zone = schedule_zone(delivery.get("timezone", request.timezone)) if delivery else schedule_zone(request.timezone)
+    booked = Counter({now.astimezone(delivery_zone).date(): used_today})
+    if delivery and delivery.get("daily_limit"):
+        for plan in existing_plans or []:
+            if plan.get("status") != "active" or not plan.get("config", {}).get("reminders", True):
+                continue
+            for session in plan.get("sessions", []):
+                stamp = datetime.fromisoformat(session["at"])
+                if stamp > now:
+                    booked[stamp.astimezone(delivery_zone).date()] += 1
     for offset in range(8):
         start = today + timedelta(days=offset)
         if start.isoweekday() not in availability.weekdays:
             continue
-        for days in chain(range(duration, max_duration + 1), range(duration - 1, 0, -1)):
+        shorter = None
+        for days in range(1, max_duration + 1):
             eligible = sum(
                 (start + timedelta(days=i)).isoweekday() in availability.weekdays for i in range(days)
             )
             if not 0 < eligible <= budget:
                 continue
-            daily_target = min(daily_cap, max(1, ceil(budget / (eligible * maximum_items))))
-            for frequency in range(daily_target, 0, -1):
+            candidates = []
+            for frequency in range(1, daily_cap + 1):
                 spacing = min(720, window // frequency)
-                quantity = min(maximum_items, budget // (eligible * frequency), spacing // effort.minutes_per_item)
+                # The last review batch may contain intentional repeated material.
+                # A workload of 17 must not require a schedule with exactly 17 slots.
+                quantity = min(maximum_items, ceil(budget / (eligible * frequency)), spacing // effort.minutes_per_item)
+                if requested_quantity is not None:
+                    quantity = requested_quantity
+                    if quantity * effort.minutes_per_item > spacing:
+                        continue
                 if quantity < 1 or quantity * eligible * frequency < coverage_floor:
                     continue
                 effort_minutes = quantity * effort.minutes_per_item
@@ -294,11 +309,12 @@ def _propose(
                     effort_minutes,
                 )
                 end = start + timedelta(days=days - 1)
+                selected_days = sorted({(start + timedelta(days=i)).isoweekday() for i in range(days)}.intersection(availability.weekdays))
                 config = StudyConfig(
                     source_id=source_id, content_type=request.content_type, timezone=request.timezone,
-                    start_date=start, end_date=end, weekdays=list(availability.weekdays),
+                    start_date=start, end_date=end, weekdays=selected_days,
                     window_start=availability.window_start, window_end=availability.window_end,
-                    frequency=frequency, interval=interval, reminders=True, topics=topic_ids,
+                    frequency=frequency, interval=interval, reminders=True, topics=topic_ids, summary_length=summary_length,
                     **({quantity_field[request.content_type]: quantity} if request.content_type in quantity_field else {}),
                 )
                 try:
@@ -307,41 +323,101 @@ def _propose(
                     slots = [instant for instant, _ in schedule(config, now)]
                 except HTTPException:
                     continue
+                if delivery:
+                    local_slots = [slot.astimezone(delivery_zone) for slot in slots]
+                    if delivery.get("quiet_enabled"):
+                        a, b = delivery["quiet_start"], delivery["quiet_end"]
+                        def is_quiet(stamp):
+                            minute = stamp.hour * 60 + stamp.minute
+                            return a <= minute < b if a < b else minute >= a or minute < b
+                        if any(is_quiet(stamp) for stamp in local_slots):
+                            continue
+                    limit = delivery.get("daily_limit")
+                    counts = Counter(stamp.date() for stamp in local_slots)
+                    if limit and any(count + booked[day] > limit for day, count in counts.items()):
+                        continue
                 if len(slots) * quantity < coverage_floor:
                     continue
-                return RecommendedStudySchedule(
-                    duration_days=days, start_date=start, end_date=end, weekdays=list(availability.weekdays),
+                recommendation = RecommendedStudySchedule(
+                    duration_days=days, start_date=start, end_date=end, weekdays=selected_days,
                     window_start=config.window_start, window_end=config.window_end, interval=interval,
-                    frequency=frequency, items_per_session=quantity, session_times=slots, session_count=len(slots),
+                    frequency=frequency, items_per_session=quantity, session_times=slots, session_count=len(slots), summary_length=summary_length,
                 )
+                # Prioritize coverage and avoid unnecessary review repetition. Prefer
+                # moderate-sized batches when several schedules cover the same material.
+                review_slots = len(slots) * quantity
+                comfortable_quantity = max(1, ceil(maximum_items / 2))
+                score = (abs(review_slots - budget), abs(quantity - comfortable_quantity), frequency)
+                candidates.append((score, recommendation))
+            if candidates:
+                best = min(candidates, key=lambda candidate: candidate[0])[1]
+                if days >= duration:
+                    return best
+                shorter = best
+        if shorter is not None:
+            return shorter
     return None
 
 
 def recommend_study(
     source: dict, request: StudyRecommendationRequest, clock: datetime | Callable[[], datetime],
     saved_config: dict | None = None, policy: RecommendationPolicy = RecommendationPolicy(),
+    delivery: dict | None = None, existing_plans: list[dict] | None = None, used_today: int = 0,
 ) -> StudyRecommendationResponse:
     zone = schedule_zone(request.timezone)
+    preferences = request.preferences
+    if preferences and preferences.topics is not None:
+        requested = set(preferences.topics)
+        if not requested or not requested.issubset({section["id"] for section in source["sections"]}):
+            raise HTTPException(422, "Choose valid source concepts for a recommendation.")
+        source = {**source, "sections": [section for section in source["sections"] if section["id"] in requested]}
     analysis = source_analysis(source, enhance=settings.STUDY_RECOMMENDATION_USE_GEMINI)
     now = clock() if callable(clock) else clock
     today = now.astimezone(zone).date()
-    availability = _availability(saved_config, policy)
+    availability_input = saved_config
+    if preferences:
+        availability_input = {"weekdays": list(range(1, 8)), "window_start": policy.default_window[0],
+                              "window_end": policy.default_window[1], **preferences.model_dump(exclude_none=True)}
+    availability = _availability(availability_input, policy)
+    if delivery and delivery.get("timezone") == request.timezone:
+        start, end = availability.window_start, availability.window_end
+        if delivery.get("quiet_enabled"):
+            quiet_start, quiet_end = delivery["quiet_start"], delivery["quiet_end"]
+            allowed = [(quiet_end, quiet_start - 1)] if quiet_start > quiet_end else [(0, quiet_start - 1), (quiet_end, 1439)]
+            overlap = [(max(start, low), min(end, high)) for low, high in allowed]
+            viable = [window for window in overlap if window[1] > window[0]]
+            explicit_window = saved_config is not None or (preferences and (preferences.window_start is not None or preferences.window_end is not None))
+            if not viable and not explicit_window:
+                viable = [window for window in allowed if window[1] > window[0]]
+            if viable:
+                start, end = max(viable, key=lambda window: window[1] - window[0])
+            else:
+                end = start
+        limit = delivery.get("daily_limit")
+        maximum = min(availability.saved_maximum or 60, limit) if limit else availability.saved_maximum
+        availability = Availability(availability.weekdays, start, end, availability.saved_interval, maximum)
     source_id = UUID(str(source["id"]))
-    from app.services.study_coverage import workload_floor
+    from app.services.study_coverage import coverage_sections, workload_floor
     topics = [section["id"] for section in source["sections"]]
-    floor = sum(workload_floor(source["sections"]).values())
+    summary_length = preferences.summary_length if preferences else "Short"
+    effective = coverage_sections(source["sections"], request.content_type, summary_length)
+    floor = sum(workload_floor(effective, request.content_type, summary_length).values())
     result = None
     assumptions = [
         "Basic word-count and text analysis." if analysis.method == "basic" else "Gemini-enhanced complexity estimate.",
-        "Uses a previously confirmed study window and weekdays." if availability != _availability(None, policy)
+        "Uses a previously confirmed study window and weekdays." if saved_config and not preferences
+        else "Uses the current study window and weekday constraints." if availability != _availability(None, policy)
         else "Uses the editable default study window with no weekday restrictions.",
+        f"{floor} estimated learning items cover the substantive source material; compact summary portions can cover related sections.",
         "Learning effort and distinct learning items are estimates.",
     ]
+    if delivery:
+        assumptions.append("Account Quiet Hours and daily reminder capacity include existing active study plans.")
     if analysis.complexity is None:
         explanation = "There is insufficient readable material to estimate a workload."
     else:
         result = _propose(source_id, topics, analysis, request, now.astimezone(timezone.utc), today,
-                          availability, policy, floor if floor > len(topics) else 0)
+                          availability, policy, floor, delivery, existing_plans, used_today)
         topic = (f"{analysis.topic_count} identifiable topics" if analysis.topic_count is not None
                  else f"{analysis.section_count} source sections")
         explanation = f"{analysis.word_count:,} extracted words, {topic}, and estimated {analysis.complexity.lower()} complexity."
@@ -350,11 +426,6 @@ def recommend_study(
             if floor > len(topics):
                 assumptions.append(f"The identified essentials and source sections need at least {floor} learning slots. "
                                    "Increase sessions or items, or narrow Concept Focus.")
-            if policy.bands[0].upper_words is not None and analysis.word_count < policy.bands[0].upper_words:
-                assumptions.append(
-                    "Short recommendations stay within their target period. If more sessions are needed "
-                    "to cover the source sections, you can choose a longer period manually."
-                )
         elif result.duration_days < _workload(analysis, request.content_type, policy)[0]:
             assumptions.append("The period was shortened to match the amount of distinct material.")
         if result is not None and result.start_date > today:
