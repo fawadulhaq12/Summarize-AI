@@ -19,6 +19,7 @@ class RouteNames {
 
   // Details & Modals
   static const String notifications = 'notifications';
+  static const String taskDetails = 'task-details';
   static const String analytics = 'analytics';
   static const String plagiarism = 'plagiarism';
   static const String settings = 'settings';

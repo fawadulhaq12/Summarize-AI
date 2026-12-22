@@ -26,13 +26,17 @@ class StudyNotificationsRepository implements NotificationsRepository {
       id.contains('/') ? _study.updateHistory(id) : _other.markAsRead(id);
 
   @override
+  Future<void> markAsUnread(String id) => id.contains('/')
+      ? _study.updateHistory(id, read: false)
+      : _other.markAsUnread(id);
+
+  @override
   Future<void> deleteNotification(String id) => id.contains('/')
       ? _study.updateHistory(id, hide: true)
       : _other.deleteNotification(id);
 
   @override
   Future<void> markAllAsRead() async {
-    await _study.markHistoryRead();
-    await _other.markAllAsRead();
+    await Future.wait([_study.markHistoryRead(), _other.markAllAsRead()]);
   }
 }

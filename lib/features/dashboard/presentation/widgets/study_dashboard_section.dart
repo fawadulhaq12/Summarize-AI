@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/router/route_names.dart';
@@ -39,7 +40,7 @@ class StudyDashboardSection extends StatelessWidget {
               child: _StudyShortcutCard(
                 title: 'Practice MCQs',
                 subtitle: 'Test comprehension',
-                icon: Icons.quiz_rounded,
+                icon: LearningCategoryIcons.quiz,
                 color: const Color(0xFF8B5CF6),
                 bgColor: const Color(0xFFF5F3FF),
                 onTap: () {
@@ -159,7 +160,10 @@ class _StudyShortcutCard extends StatelessWidget {
                   color: bgColor,
                   borderRadius: AppSpacing.roundedSm,
                 ),
-                child: Icon(icon, color: color, size: 20),
+                child: switch (LearningCategory.forIcon(icon)) {
+                  final category? => LearningCategoryIcon(category, size: 38),
+                  null => Icon(icon, color: color, size: 20),
+                },
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(

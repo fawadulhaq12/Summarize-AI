@@ -3,7 +3,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
-import 'package:summarizeai/core/widgets/app_button.dart';
 import 'package:summarizeai/features/study_plan/domain/models/study_plan_model.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_plan_provider.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_schedule_clock.dart';
@@ -114,9 +113,9 @@ void main() {
           matching: find.byIcon(Icons.check_rounded),
         );
         expect(tester.getRect(indicator).top, titleRect.top);
-        final continueButton = find.widgetWithText(AppButton, 'Continue');
+        final continueButton = find.widgetWithText(FilledButton, 'Continue');
         final footer = tester.getRect(continueButton);
-        for (final action in ['Back', 'Continue']) {
+        for (final action in ['Continue']) {
           final text = find.text(action);
           expect(
             tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
@@ -125,11 +124,11 @@ void main() {
           expect(
             tester.getRect(text).bottom,
             lessThanOrEqualTo(
-              tester.getRect(find.widgetWithText(AppButton, action)).bottom,
+              tester.getRect(find.widgetWithText(FilledButton, action)).bottom,
             ),
           );
         }
-        expect(tester.widget<AppButton>(continueButton).onPressed, isNotNull);
+        expect(tester.widget<FilledButton>(continueButton).onPressed, isNotNull);
         await tester.tap(title);
         await tester.pumpAndSettle();
         expect(
@@ -143,7 +142,7 @@ void main() {
         await tester.tap(find.text('Clear All'));
         await tester.pumpAndSettle();
         expect(find.text('0 of 4 selected'), findsOneWidget);
-        expect(tester.widget<AppButton>(continueButton).onPressed, isNull);
+        expect(tester.widget<FilledButton>(continueButton).onPressed, isNull);
         await tester.tap(find.text('Select All'));
         await tester.pumpAndSettle();
         expect(container.read(provider).selectedTopics, rawTopics.toSet());

@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -382,13 +383,10 @@ class TodaySmartRecallCard extends ConsumerWidget {
           prefs.copyWith(minIntervalMinutes: minutes, isPaused: false),
         );
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '⚡ Notification interval updated to every ${minutes ~/ 60} hour(s)!',
-          ),
-          duration: const Duration(seconds: 2),
-        ),
+      ScaffoldMessenger.of(context).showFeedback(
+        '⚡ Notification interval updated to every ${minutes ~/ 60} hour(s)!',
+        tone: FeedbackTone.success,
+        duration: const Duration(seconds: 2),
       );
     }
   }

@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 from fastapi import HTTPException, UploadFile, status
 import httpx
 from pypdf import PdfReader
+from pypdf.errors import FileNotDecryptedError
 from pptx import Presentation
 import trafilatura
 
@@ -63,14 +64,19 @@ class TextExtractorService:
         """
         try:
             reader = PdfReader(io.BytesIO(file_bytes))
+            total_pages = len(reader.pages)
+        except FileNotDecryptedError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This PDF is password-protected. Upload an unlocked copy.",
+            ) from None
         except Exception as e:
             logger.warning(f"Error parsing PDF {filename}: {e}")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Could not open or parse the PDF file: {e}",
-            )
+                detail="Could not read this PDF. Open it and save a new copy before retrying.",
+            ) from None
 
-        total_pages = len(reader.pages)
         if total_pages == 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -155,8 +161,8 @@ class TextExtractorService:
             logger.warning(f"Error parsing PPTX {filename}: {e}")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Could not open or parse the PowerPoint file: {e}",
-            )
+                detail="Could not read this PowerPoint file. Upload an unlocked, readable .pptx copy.",
+            ) from None
 
         slide_texts = []
         doc_title: Optional[str] = None

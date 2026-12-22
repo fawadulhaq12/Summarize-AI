@@ -55,7 +55,7 @@ class ComingSoonScreen extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'Coming Soon in RecallAI',
+                'Coming Soon in Summarize AI',
                 style: AppTypography.of(context).titleSmall!.copyWith(
                   color: AppColors.of(context).primaryAccent,
                   fontWeight: FontWeight.w600,

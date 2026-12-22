@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../tasks/domain/models/task_model.dart';
+import '../../../tasks/presentation/screens/tasks_screen.dart';
 import '../../../tasks/presentation/providers/tasks_provider.dart';
 
 class BookStudyPlannerCard extends ConsumerWidget {
@@ -180,34 +182,46 @@ class BookStudyPlannerCard extends ConsumerWidget {
           else
             ...tasks.map((task) {
               return InkWell(
-                onTap: tasksState.busy.contains(task.id) || tasksState.isLoading
-                    ? null
-                    : () async {
-                        try {
-                          await ref
-                              .read(tasksNotifierProvider.notifier)
-                              .setTaskCompleted(task.id, true);
-                        } catch (error) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(taskErrorMessage(error))),
-                            );
-                          }
-                        }
-                      },
+                onTap: () => TaskDetailsScreen.open(context, task.id),
                 borderRadius: AppSpacing.roundedSm,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4.0),
                   child: Row(
                     children: [
-                      Icon(
-                        task.isCompleted
-                            ? Icons.check_circle_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                        color: task.isCompleted
-                            ? AppColors.of(context).success
-                            : AppColors.of(context).textTertiary,
-                        size: 20,
+                      Semantics(
+                        button: true,
+                        label: 'Mark complete',
+                        child: InkWell(
+                          onTap:
+                              tasksState.busy.contains(task.id) ||
+                                  tasksState.isLoading
+                              ? null
+                              : () async {
+                                  try {
+                                    await ref
+                                        .read(tasksNotifierProvider.notifier)
+                                        .setTaskCompleted(task.id, true);
+                                  } catch (error) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showFeedback(
+                                        taskErrorMessage(error),
+                                        tone: FeedbackTone.error,
+                                      );
+                                    }
+                                  }
+                                },
+                          child: Icon(
+                            task.isCompleted
+                                ? Icons.check_circle_rounded
+                                : Icons.radio_button_unchecked_rounded,
+                            color: task.isCompleted
+                                ? AppColors.of(context).success
+                                : AppColors.of(context).textTertiary,
+                            size: 20,
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 class UploadFileInfo {
@@ -92,13 +91,15 @@ class UploadFileInfo {
       }
     }
 
-    // Attempt text extraction
+    // Binary documents are extracted once by the backend. A local byte scan
+    // blocks the UI and cannot reliably read structured formats.
     String? extracted;
-    if (isValidType && isValidSize) {
-      extracted = _extractContent(name: name, ext: ext, bytes: bytes, path: path);
+    if (isValidType && isValidSize && ext == 'txt' && bytes != null) {
+      final decoded = utf8.decode(bytes, allowMalformed: true).trim();
+      if (decoded.isNotEmpty) extracted = decoded;
     }
 
-    final topics = _deriveTopics(name: name, extractedText: extracted);
+    final topics = _deriveTopics(name);
 
     return UploadFileInfo(
       name: name,
@@ -114,90 +115,7 @@ class UploadFileInfo {
     );
   }
 
-  static String _extractContent({
-    required String name,
-    required String ext,
-    Uint8List? bytes,
-    String? path,
-  }) {
-    // 1. If plain text (.txt), read directly
-    if (ext == 'txt') {
-      if (bytes != null && bytes.isNotEmpty) {
-        try {
-          final decoded = utf8.decode(bytes, allowMalformed: true).trim();
-          if (decoded.isNotEmpty) return decoded;
-        } catch (_) {}
-      }
-      if (path != null) {
-        try {
-          final file = File(path);
-          if (file.existsSync()) {
-            final content = file.readAsStringSync().trim();
-            if (content.isNotEmpty) return content;
-          }
-        } catch (_) {}
-      }
-    }
-
-    // 2. Extract ASCII text stream from PDF / DOCX / PPT / PPTX if bytes available
-    if (bytes != null && bytes.isNotEmpty) {
-      try {
-        final buffer = StringBuffer();
-        int consecutiveChars = 0;
-        final currentWord = StringBuffer();
-
-        for (final b in bytes) {
-          if ((b >= 32 && b <= 126) || b == 10 || b == 13) {
-            currentWord.writeCharCode(b);
-            consecutiveChars++;
-          } else {
-            if (consecutiveChars >= 4) {
-              final word = currentWord.toString().trim();
-              if (word.length >= 3 && !word.contains(RegExp(r'[\/\\<>{}]'))) {
-                buffer.write('$word ');
-              }
-            }
-            consecutiveChars = 0;
-            currentWord.clear();
-          }
-        }
-
-        final extractedRaw = buffer.toString().trim();
-        // If we found meaningful text sequences (e.g. > 15 words)
-        final words = extractedRaw.split(RegExp(r'\s+')).where((w) => w.length >= 3).toList();
-        if (words.length >= 15) {
-          return words.take(400).join(' ');
-        }
-      } catch (_) {}
-    }
-
-    // 3. Structured fallback grounded in the document's actual filename
-    final cleanBaseName = name.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
-    final subject = cleanBaseName
-        .replaceAll(RegExp(r'[-_]'), ' ')
-        .split(RegExp(r'\s+'))
-        .map((w) => w.isNotEmpty ? '${w[0].toUpperCase()}${w.substring(1)}' : '')
-        .join(' ');
-
-    return '''# $subject
-
-## 1. Overview & Core Foundations
-This document provides a comprehensive analysis of $subject. The primary objective is to synthesize essential principles, operational structures, and foundational definitions essential for in-depth mastery.
-
-## 2. Key Mechanisms & Methodology
-Analysis of primary workflows, systematic interactions, and critical procedural frameworks governing $subject. Understanding these mechanics is vital for problem solving and analytical evaluation.
-
-## 3. High-Yield Insights & Applications
-Direct examination of practical considerations, diagnostic anchors, and critical takeaways. Systematic recall of these parameters ensures high retention and exam readiness.
-
-## 4. Summary & Conclusions
-$subject emphasizes structured conceptual integration, linking primary theoretical principles to measurable outcomes and practical application.''';
-  }
-
-  static List<String> _deriveTopics({
-    required String name,
-    String? extractedText,
-  }) {
+  static List<String> _deriveTopics(String name) {
     final cleanBaseName = name.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
     final subject = cleanBaseName
         .replaceAll(RegExp(r'[-_]'), ' ')

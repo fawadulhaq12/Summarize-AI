@@ -1,5 +1,3 @@
-import 'dart:convert';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,21 +5,21 @@ import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../core/widgets/app_brand_mark.dart';
+import '../../../../core/widgets/profile_avatar.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
 import '../../../notifications/presentation/providers/notifications_provider.dart';
 
 class DashboardHeader extends ConsumerWidget {
   final String userName;
+  final DateTime now;
   final String? avatarUrl;
-  final int streakDays;
-  final ValueChanged<String>? onSearchChanged;
 
   const DashboardHeader({
     super.key,
     required this.userName,
+    required this.now,
     this.avatarUrl,
-    this.streakDays = 5,
-    this.onSearchChanged,
   });
 
   @override
@@ -51,19 +49,7 @@ class DashboardHeader extends ConsumerWidget {
             Expanded(
               child: Row(
                 children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      borderRadius: AppSpacing.roundedSm,
-                    ),
-                    child: const Icon(
-                      Icons.auto_stories_rounded,
-                      color: Colors.white,
-                      size: 17,
-                    ),
-                  ),
+                  const AppBrandMark(size: 32),
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
@@ -87,8 +73,13 @@ class DashboardHeader extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  onPressed: () => context.pushNamed(RouteNames.notifications),
-                  tooltip: 'Notifications',
+                  onPressed: () {
+                    ref.invalidate(notificationsListProvider);
+                    context.pushNamed(RouteNames.notifications);
+                  },
+                  tooltip: unreadCount == 0
+                      ? 'Notifications'
+                      : 'Notifications ($unreadCount unread)',
                   icon: Stack(
                     clipBehavior: Clip.none,
                     children: [
@@ -148,46 +139,31 @@ class DashboardHeader extends ConsumerWidget {
                     ],
                   ),
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 38,
-                    minHeight: 38,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 48,
+                    height: 48,
                   ),
                 ),
-                const SizedBox(width: AppSpacing.xs),
-                Semantics(
-                  button: true,
-                  label: 'Profile',
-                  child: InkWell(
-                    onTap: () => context.pushNamed(RouteNames.profile),
-                    borderRadius: BorderRadius.circular(22),
-                    child: Tooltip(
-                      message: 'Profile',
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        alignment: Alignment.center,
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: accent, width: 1.5),
-                          ),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: colors.primaryContainer,
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: _buildHeaderAvatar(
-                              currentAvatarUrl,
-                              colors,
-                              accent,
-                            ),
-                          ),
-                        ),
-                      ),
+                IconButton(
+                  tooltip: 'Profile',
+                  onPressed: () => context.pushNamed(RouteNames.profile),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 48,
+                    height: 48,
+                  ),
+                  icon: Container(
+                    width: 38,
+                    height: 38,
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: accent, width: 1.5),
+                    ),
+                    child: ProfileAvatar(
+                      name: userFullName,
+                      url: currentAvatarUrl,
+                      size: 34,
                     ),
                   ),
                 ),
@@ -195,97 +171,33 @@ class DashboardHeader extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.md),
-
-        // Welcome / Hero Greeting with Streak Indicator
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _getTimeOfDayGreeting(),
-                    style: AppTypography.of(context).bodySmall!.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    greetingText,
-                    style: AppTypography.of(context).headlineMedium!.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: colors.onSurface,
-                      fontSize: 22,
-                      letterSpacing: -0.3,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Ready to make today productive?',
-                    style: AppTypography.of(context).bodySmall!.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-
-            // Streak Indicator in Greeting Row
-            GestureDetector(
-              onTap: () => context.pushNamed(RouteNames.analytics),
-              child: Tooltip(
-                message: 'View Streak & Analytics',
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: AppSpacing.roundedFull,
-                    border: Border.all(
-                      color: colors.primary.withValues(alpha: 0.35),
-                      width: 1.0,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.primary.withValues(alpha: 0.08),
-                        blurRadius: 4,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('🔥', style: TextStyle(fontSize: 12)),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${streakDays}d streak',
-                        style: AppTypography.of(context).labelSmall!.copyWith(
-                          color: accent,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          _getTimeOfDayGreeting(),
+          style: AppTypography.of(context).bodySmall!.copyWith(
+            color: colors.onSurfaceVariant,
+            fontSize: 13,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          greetingText,
+          style: AppTypography.of(context).headlineMedium!.copyWith(
+            fontWeight: FontWeight.w800,
+            color: colors.onSurface,
+            fontSize: 22,
+            letterSpacing: -0.3,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Ready to make today productive?',
+          style: AppTypography.of(context).bodySmall!.copyWith(
+            color: colors.onSurfaceVariant,
+            fontSize: 13,
+            fontWeight: FontWeight.w400,
+          ),
         ),
       ],
     );
@@ -298,7 +210,7 @@ class DashboardHeader extends ConsumerWidget {
   }
 
   String _getTimeOfDayGreeting() {
-    final hour = DateTime.now().hour;
+    final hour = now.toLocal().hour;
     if (hour < 12) {
       return 'Good Morning,';
     } else if (hour < 17) {
@@ -306,47 +218,5 @@ class DashboardHeader extends ConsumerWidget {
     } else {
       return 'Good Evening,';
     }
-  }
-
-  Widget _buildHeaderAvatar(String? url, ColorScheme colors, Color accent) {
-    if (url == null || url.trim().isEmpty) {
-      return Center(child: Icon(Icons.person_rounded, color: accent, size: 20));
-    }
-    if (url.startsWith('data:image')) {
-      try {
-        final commaIndex = url.indexOf(',');
-        final base64Str = commaIndex != -1
-            ? url.substring(commaIndex + 1)
-            : url;
-        final bytes = base64Decode(base64Str);
-        return Image.memory(
-          bytes,
-          fit: BoxFit.cover,
-          width: 36,
-          height: 36,
-          errorBuilder: (_, __, ___) => Center(
-            child: Icon(Icons.person_rounded, color: accent, size: 20),
-          ),
-        );
-      } catch (_) {}
-    }
-    return CachedNetworkImage(
-      imageUrl: url,
-      fit: BoxFit.cover,
-      width: 36,
-      height: 36,
-      placeholder: (_, __) => Container(
-        color: colors.primaryContainer,
-        child: Center(
-          child: Icon(Icons.person_rounded, color: accent, size: 20),
-        ),
-      ),
-      errorWidget: (_, __, ___) => Container(
-        color: colors.primaryContainer,
-        child: Center(
-          child: Icon(Icons.person_rounded, color: accent, size: 20),
-        ),
-      ),
-    );
   }
 }

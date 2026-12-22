@@ -127,7 +127,8 @@ def test_two_weeks_monday_wednesday_friday():
     assert sum(plan.quantity(mode) for _, mode in slots) == 54
     assert {instant.isoweekday() for instant, _ in slots} == {1, 3, 5}
     assert len(set(instant.date() for instant, _ in slots)) == 6
-    assert [instant.hour for instant, _ in slots[:3]] == [5, 6, 7]
+    assert [instant.hour for instant, _ in slots[:3]] == [4, 5, 6]
+    assert [instant.hour for instant, _ in slots[3:6]] == [5, 6, 7]
 
 
 @pytest.mark.parametrize("mode", ["quiz", "flashcards", "summary", "keyPoints"])
@@ -135,6 +136,25 @@ def test_plan_schedules_only_its_selected_content_type(mode):
     slots = study_material.schedule(config(content_type=mode), now)
     assert len(slots) == 18
     assert {scheduled_mode for _, scheduled_mode in slots} == {mode}
+
+
+@pytest.mark.parametrize("mode", ["quiz", "flashcards", "summary", "keyPoints"])
+def test_next_minute_and_short_intervals_for_each_format(mode):
+    zone = ZoneInfo("Asia/Kathmandu")
+    clock = datetime(2032, 5, 4, 10, 58, 41, tzinfo=zone)
+    plan = config(start_date=clock.date(), end_date=clock.date(), weekdays=[clock.isoweekday()],
+                  timezone="Asia/Kathmandu", window_start=659, window_end=666,
+                  interval=3, frequency=3, content_type=mode)
+    slots = study_material.schedule(plan, clock)
+    assert [(instant.astimezone(zone).strftime("%H:%M"), kind) for instant, kind in slots] == [
+        ("10:59", mode), ("11:02", mode), ("11:05", mode),
+    ]
+    timestamps = [int(instant.timestamp() * 1000) for instant, _ in slots]
+    assert len(study_material.schedule(plan.model_copy(update={"interval": 1, "frequency": 8}), clock)) == 8
+    later = clock.replace(hour=11, minute=4, second=20)
+    assert [instant.astimezone(zone).minute for instant, _ in study_material.schedule(plan, later)] == [5]
+    with pytest.raises(HTTPException, match="Review and confirm"):
+        study_material.schedule(plan.model_copy(update={"confirmed_slots": timestamps}), later, require_confirmation=True)
 
 
 @pytest.mark.parametrize("invalid", [
@@ -154,8 +174,8 @@ def test_api_rejects_invalid_or_multiple_types(invalid):
 
 
 def test_expired_and_impossible_schedules_rejected():
-    with pytest.raises(HTTPException, match="active window"):
-        study_material.schedule(config(interval=181), now)
+    with pytest.raises(HTTPException, match="End time must be after start time"):
+        study_material.schedule(config(window_start=720, window_end=720), now)
     with pytest.raises(HTTPException, match="future sessions"):
         study_material.schedule(config(), datetime(2027, 1, 1, tzinfo=timezone.utc))
 
@@ -165,9 +185,9 @@ def test_same_day_cutoff_tomorrow_and_device_clock():
     plan = config(end_date=date(2026, 11, 30), timezone="Asia/Karachi",
                   window_start=1051, window_end=1081, frequency=3, interval=10)
     assert len(study_material.schedule(plan, local_now)) == 3
-    for invalid_start in (1040, 1045, 1050):
-        with pytest.raises(HTTPException, match="starts too soon"):
-            study_material.schedule(plan.model_copy(update={"window_start": invalid_start}), local_now)
+    for elapsed_start in (1040, 1044, 1045):
+        remaining = study_material.schedule(plan.model_copy(update={"window_start": elapsed_start}), local_now)
+        assert len(remaining) == 3 and remaining[0][0] == local_now + timedelta(minutes=1)
     tomorrow = plan.model_copy(update={
         "start_date": date(2026, 12, 1), "end_date": date(2026, 12, 1),
         "weekdays": [2], "window_start": 60, "window_end": 120,
@@ -180,10 +200,10 @@ def test_same_day_cutoff_tomorrow_and_device_clock():
 def test_recurring_window_skips_elapsed_today_and_preserves_later_days():
     local_now = datetime(2026, 11, 30, 6, 0, tzinfo=timezone.utc)
     slots = study_material.schedule(config(end_date=date(2026, 12, 2)), local_now)
-    assert [instant.hour for instant, _ in slots] == [7, 5, 6, 7]
-    assert [instant.day for instant, _ in slots] == [30, 2, 2, 2]
+    assert [instant.hour for instant, _ in slots] == [6, 6, 5, 6, 7]
+    assert [instant.day for instant, _ in slots] == [30, 30, 2, 2, 2]
     shifted = config(timezone="UTC-04:00", end_date=date(2026, 12, 2))
-    assert study_material.schedule(shifted, local_now)[0][0].hour == 14
+    assert study_material.schedule(shifted, local_now)[0][0].hour == 13
 
 
 @pytest.mark.parametrize("zone_name,start,days,frequency,selected_offsets", [
@@ -221,8 +241,8 @@ def test_calendar_period_respects_local_dates_weekdays_and_quantity(
 
 @pytest.mark.parametrize("zone_name,local_day,from_minute,to_minute,frequency,valid", [
     ("UTC", date(2028, 2, 29), 1416, 1439, 2, True),
-    ("Asia/Kathmandu", date(2029, 6, 1), 1416, 1439, 3, False),
-    ("Pacific/Auckland", date(2030, 12, 31), 1415, 1439, 1, False),
+    ("Asia/Kathmandu", date(2029, 6, 1), 1416, 1439, 4, False),
+    ("Pacific/Auckland", date(2030, 12, 31), 1405, 1409, 1, False),
     ("America/Los_Angeles", date(2032, 9, 20), 1429, 1439, 1, True),
 ])
 def test_same_day_cutoff_and_remaining_time(zone_name, local_day, from_minute, to_minute, frequency, valid):
@@ -249,7 +269,7 @@ def test_same_day_cutoff_and_remaining_time(zone_name, local_day, from_minute, t
     ("Australia/Eucla", date(2028, 2, 29)),
     ("America/New_York", date(2030, 12, 31)),
 ])
-def test_multiday_lead_time_crosses_midnight_without_moving_saved_dates(zone_name, date_at_end):
+def test_multiday_window_after_midnight_preserves_selected_dates(zone_name, date_at_end):
     zone = ZoneInfo(zone_name)
     next_day = date_at_end + timedelta(days=1)
     end = next_day + timedelta(days=1)
@@ -261,7 +281,7 @@ def test_multiday_lead_time_crosses_midnight_without_moving_saved_dates(zone_nam
     )
     slots = study_material.schedule(plan, local_now.astimezone(timezone.utc))
     assert [(instant.astimezone(zone).date(), instant.astimezone(zone).minute) for instant, _ in slots] == [
-        (next_day, 4), (end, 2), (end, 4),
+        (next_day, 2), (next_day, 4), (end, 2), (end, 4),
     ]
     assert (plan.start_date, plan.end_date) == (date_at_end, end)
 
@@ -355,13 +375,11 @@ def test_dst_gap_is_rejected_and_fold_is_scheduled_once(zone_name, spring, fall)
     fold_minute = fold_hour * 60 + 30
     repeated = gap.model_copy(update={"start_date": fall, "end_date": fall, "weekdays": [fall.isoweekday()],
                                       "window_start": fold_minute - 30, "window_end": fold_minute})
-    expected = datetime.combine(fall, time(fold_hour, 30), zone).astimezone(timezone.utc)
+    expected = datetime.combine(fall, time(fold_hour), zone).astimezone(timezone.utc)
     assert study_material.schedule(repeated, datetime.combine(fall, time.min, zone)) == [(expected, "quiz")]
     near_fold = datetime.combine(fall, time(fold_hour, 58), zone)
     cutoff = study_material.schedule_cutoff(near_fold)
-    assert (cutoff - near_fold.astimezone(timezone.utc)).total_seconds() == (
-        study_material.settings.STUDY_SCHEDULE_LEAD_SECONDS
-    )
+    assert cutoff == near_fold.astimezone(timezone.utc)
 
 
 def test_generation_expiry_reuses_content_on_corrected_retry(monkeypatch):
@@ -459,8 +477,9 @@ def test_generation_mixed_invalid_response_and_outage_is_retryable(monkeypatch):
 def test_authenticated_plan_progress_and_ownership(monkeypatch):
     records = {}
     identity = [str(uuid4())]
+    clock = [now]
     app.dependency_overrides[study_plans.owner] = lambda: identity[0]
-    monkeypatch.setattr(study_plans, "utc_now", lambda: now)
+    monkeypatch.setattr(study_plans, "utc_now", lambda: clock[0])
     monkeypatch.setattr(study_plans, "row", lambda table, owner, key: records.get((table, owner, str(key))))
 
     def insert(table, record):
@@ -482,7 +501,7 @@ def test_authenticated_plan_progress_and_ownership(monkeypatch):
         if mode == "flashcards":
             batch = [{"front": f"Eclipse concept {index}?", "back": "Umbra"} for index in indices]
         else:
-            batch = [{"question": f"Eclipse question {index}?", "options": ["Umbra", "Corona", "Axis", "Ray"],
+            batch = [{"question": f"Eclipse question {index}?", "options": ["Umbra", "Corona", "Axis"],
                       "correct": [0], "explanation": quote, "evidence": quote} for index in indices]
         field = "front" if mode == "flashcards" else "question"
         seen.extend(item[field] for item in batch)
@@ -506,26 +525,27 @@ def test_authenticated_plan_progress_and_ownership(monkeypatch):
         assert "modes" not in created.json()["config"]
         assert {event["mode"] for event in created.json()["events"]} == {"quiz"}
         assert client.post(root, json=request).json() == created.json()
-        assert generated == [3]
+        assert created.json()["config"]["quiz_count"] == 1
+        assert generated == [1]
         plan = root + "/" + request["id"]
         assert client.patch(plan + "/status", json={"status": "paused"}).json()["events"][0]["status"] == "paused"
         assert client.patch(plan + "/status", json={"status": "active"}).status_code == 200
         session = plan + "/sessions/" + created.json()["events"][0]["id"]
         questions = client.get(session).json()["items"]
+        assert len(questions) == 1 and len(questions[0]["options"]) == 3
         assert all("correct" not in item and "explanation" not in item for item in questions)
+        clock[0] = datetime.fromisoformat(client.get(session).json()["at"]) + timedelta(seconds=1)
         assert client.put(session + "/progress", json={"answers": {}}).status_code == 422
         finished = client.put(session + "/progress", json={"answers": {item["id"]: [0] for item in questions}})
-        assert finished.json()["progress"]["score"] == 3
-        settings = {key: value for key, value in request.items() if key != "id"}
-        edited = client.put(plan, json=settings | {"end_date": "2026-12-02"})
-        assert edited.status_code == 200
+        assert finished.json()["progress"]["score"] == 1
+        settings = created.json()["config"]
+        edited = client.put(plan, json=settings | {"start_date": "2026-12-02", "end_date": "2026-12-02"})
+        assert edited.status_code == 200, edited.text
         assert edited.json()["events"][0]["status"] == "completed"
-        assert client.get(session).json()["progress"]["score"] == 3
-        changed = client.put(plan, json=settings | {"end_date": "2026-12-02", "content_type": "flashcards"})
-        assert changed.status_code == 200
-        assert changed.json()["config"]["content_type"] == "flashcards"
-        assert {item["mode"] for item in changed.json()["events"] if item["reminders"]} == {"flashcards"}
-        assert client.get(session).json()["progress"]["score"] == 3
+        assert client.get(session).json()["progress"]["score"] == 1
+        changed = client.put(plan, json=settings | {"end_date": "2026-12-02", "content_type": "flashcards", "flashcard_count": 3})
+        assert changed.status_code == 422
+        assert client.get(session).json()["progress"]["score"] == 1
         original = identity[0]
         identity[0] = str(uuid4())
         assert client.get(session).status_code == 404
@@ -533,5 +553,81 @@ def test_authenticated_plan_progress_and_ownership(monkeypatch):
         identity[0] = original
         assert client.patch(plan + "/status", json={"status": "deleted"}).status_code == 200
         assert client.get(session).status_code == 404
+    finally:
+        app.dependency_overrides.pop(study_plans.owner, None)
+
+
+def test_cancel_session_leaves_plan_and_other_sessions_intact(monkeypatch):
+    user_id = str(uuid4())
+    plan_id = uuid4()
+    s1, s2, s3 = uuid4(), uuid4(), uuid4()
+    future_1 = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    future_2 = (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat()
+    past_3 = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    stored = {
+        "id": str(plan_id),
+        "user_id": user_id,
+        "source_id": str(uuid4()),
+        "title": "Biology Notes",
+        "status": "active",
+        "revision": 1,
+        "config": {
+            "content_type": "quiz",
+            "timezone": "UTC",
+            "reminders": True,
+            "start_date": date.today().isoformat(),
+            "end_date": (date.today() + timedelta(days=7)).isoformat(),
+            "weekdays": [1, 2, 3, 4, 5, 6, 7],
+            "window_start": 0,
+            "window_end": 1439,
+        },
+        "sessions": [
+            {"id": str(s1), "mode": "quiz", "at": future_1, "preview": "Topic A", "items": []},
+            {"id": str(s2), "mode": "quiz", "at": future_2, "preview": "Topic B", "items": []},
+            {"id": str(s3), "mode": "quiz", "at": past_3, "preview": "Topic C", "items": []},
+        ],
+        "progress": {
+            str(s3): {"completed": True, "score": 3, "out_of": 3},
+        },
+    }
+
+    monkeypatch.setattr(study_plans, "plan", lambda uid, pid: stored if uid == user_id and str(pid) == stored["id"] else None)
+
+    def fake_update(data, changes):
+        stored.update(changes)
+        stored["revision"] += 1
+        return stored
+
+    monkeypatch.setattr(study_plans, "update", fake_update)
+    app.dependency_overrides[study_plans.owner] = lambda: user_id
+    try:
+        client = TestClient(app)
+        # Cancel only s1
+        resp = client.delete(f"/api/v1/study-plans/{plan_id}/sessions/{s1}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "active"
+        statuses = {e["id"]: e["status"] for e in body["events"]}
+        assert statuses[str(s1)] == "cancelled"
+        assert statuses[str(s2)] == "scheduled"
+        assert statuses[str(s3)] == "completed"
+
+        # Completed session cannot be cancelled
+        completed_resp = client.delete(f"/api/v1/study-plans/{plan_id}/sessions/{s3}")
+        assert completed_resp.status_code == 409
+
+        # Pause + resume keeps s1 cancelled and restores s2
+        pause_resp = client.patch(f"/api/v1/study-plans/{plan_id}/status", json={"status": "paused"})
+        assert pause_resp.status_code == 200
+        paused_statuses = {e["id"]: e["status"] for e in pause_resp.json()["events"]}
+        assert paused_statuses[str(s1)] == "cancelled"
+        assert paused_statuses[str(s2)] == "paused"
+
+        resume_resp = client.patch(f"/api/v1/study-plans/{plan_id}/status", json={"status": "active"})
+        assert resume_resp.status_code == 200
+        resumed_statuses = {e["id"]: e["status"] for e in resume_resp.json()["events"]}
+        assert resumed_statuses[str(s1)] == "cancelled"
+        assert resumed_statuses[str(s2)] == "scheduled"
+        assert resumed_statuses[str(s3)] == "completed"
     finally:
         app.dependency_overrides.pop(study_plans.owner, None)

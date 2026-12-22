@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/route_names.dart';
@@ -122,31 +123,34 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'All Synthesized Summaries',
-                              style: AppTypography.of(context).titleMedium!
-                                  .copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.of(context).textPrimary,
-                                    fontSize: 16,
-                                  ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${summaries.length} total ${summaries.length == 1 ? "summary" : "summaries"} generated',
-                              style: AppTypography.of(context).bodySmall!
-                                  .copyWith(
-                                    color: AppColors.of(
-                                      context,
-                                    ).foreground(const Color(0xFF4A5542)),
-                                    fontSize: 12.5,
-                                  ),
-                            ),
-                          ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'All Synthesized Summaries',
+                                style: AppTypography.of(context).titleMedium!
+                                    .copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.of(context).textPrimary,
+                                      fontSize: 16,
+                                    ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${summaries.length} total ${summaries.length == 1 ? "summary" : "summaries"} generated',
+                                style: AppTypography.of(context).bodySmall!
+                                    .copyWith(
+                                      color: AppColors.of(
+                                        context,
+                                      ).foreground(const Color(0xFF4A5542)),
+                                      fontSize: 12.5,
+                                    ),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         // Saved Filter Chip
                         FilterChip(
                           label: Text(
@@ -257,10 +261,9 @@ class _SummaryHistoryScreenState extends ConsumerState<SummaryHistoryScreen> {
                         child: Center(
                           child: Column(
                             children: [
-                              Icon(
-                                Icons.auto_awesome_outlined,
-                                size: 40,
-                                color: AppColors.of(context).textTertiary,
+                              const LearningCategoryIcon(
+                                LearningCategory.summary,
+                                size: 44,
                               ),
                               const SizedBox(height: 12),
                               Text(

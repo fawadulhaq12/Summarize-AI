@@ -1,3 +1,6 @@
+import java.net.URI
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -47,4 +50,27 @@ dependencies {
 
 flutter {
     source = "../.."
+}
+
+// Flutter communicates --dart-define values through this Gradle property.
+val phoneApiDefines = providers.gradleProperty("dart-defines")
+val verifyReleaseApiEndpoint = tasks.register("verifyReleaseApiEndpoint") {
+    doLast {
+        val apiUrl = phoneApiDefines.orNull.orEmpty().split(',')
+            .filter { it.isNotEmpty() }
+            .map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
+            .lastOrNull { it.startsWith("API_BASE_URL=") }
+            ?.substringAfter('=')
+        val uri = apiUrl?.let { runCatching { URI(it) }.getOrNull() }
+        val host = uri?.host?.lowercase()?.trimEnd('.')
+        check(uri?.scheme == "https" && host != null && '.' in host &&
+            host !in setOf("10.0.2.2", "10.0.3.2", "0.0.0.0") && !host.startsWith("127.") &&
+            !host.endsWith(".localhost") && uri.userInfo == null && uri.query == null && uri.fragment == null &&
+            uri.path.trimEnd('/').endsWith("/api/v1")) {
+            "Android release builds require the hosted FastAPI URL. Set --dart-define=API_BASE_URL=https://<api-host>/api/v1."
+        }
+    }
+}
+tasks.matching { it.name.startsWith("compileFlutterBuild") && it.name.endsWith("Release") }.configureEach {
+    dependsOn(verifyReleaseApiEndpoint)
 }

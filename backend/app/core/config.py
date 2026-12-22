@@ -1,6 +1,6 @@
 from pathlib import Path
 from typing import List, Optional, Union
-from pydantic import Field, field_validator
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
@@ -15,7 +15,6 @@ class Settings(BaseSettings):
     ENVIRONMENT: Optional[str] = None
     API_V1_PREFIX: str = "/api/v1"
     API_PREFIX: Optional[str] = None
-    STUDY_SCHEDULE_LEAD_SECONDS: int = Field(default=300, ge=0, le=3600)
     STUDY_RECOMMENDATION_USE_GEMINI: bool = False
     STUDY_CREATION_DB_PATH: Path = _BACKEND_DIR / ".study_creation.sqlite3"
 

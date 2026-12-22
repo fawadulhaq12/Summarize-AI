@@ -28,6 +28,7 @@ import '../../features/study/presentation/screens/study_screen.dart';
 import '../../features/action_items/presentation/screens/action_items_screen.dart';
 import '../../features/summarizer/domain/models/summary_source.dart';
 import '../../features/study_plan/presentation/screens/study_session_screen.dart';
+import '../../features/study_plan/presentation/screens/study_quiz_sessions_screen.dart';
 import '../../features/summarizer/presentation/screens/generated_summary_screen.dart';
 import '../../features/summarizer/presentation/screens/summary_history_screen.dart';
 import '../../features/summarizer/presentation/screens/summary_workspace_screen.dart';
@@ -186,6 +187,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const ProfileTypeScreen(),
       ),
 
+      GoRoute(
+        path: RoutePaths.taskDetails,
+        name: RouteNames.taskDetails,
+        builder: (_, state) => TaskDetailsScreen(taskId: state.pathParameters['taskId']!),
+      ),
+
       // Main Stateful Shell with 5 branches
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
@@ -210,6 +217,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: RoutePaths.study,
                 name: RouteNames.study,
                 builder: (context, state) => const RevisionCalendarScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'quiz-sessions/:planId',
+                    name: 'studyQuizSessions',
+                    builder: (context, state) => StudyQuizSessionsScreen(
+                      planId: state.pathParameters['planId']!,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -463,6 +479,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => StudySessionScreen(
           planId: state.pathParameters['planId']!,
           sessionId: state.pathParameters['sessionId']!,
+          fromNotification: state.uri.queryParameters['notification'] == '1',
+          fromInbox: state.uri.queryParameters['inbox'] == '1',
+          fromQuizSessions: state.uri.queryParameters['quizSessions'] == '1',
+          questionId: state.uri.queryParameters['question'],
         ),
       ),
       GoRoute(

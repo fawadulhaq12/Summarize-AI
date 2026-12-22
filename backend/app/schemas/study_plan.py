@@ -26,7 +26,8 @@ class StudyConfig(BaseModel):
     confirmed_slots: list[StrictInt] | None = Field(default=None, exclude=True, min_length=1, max_length=240)
     reminders: bool
     topics: list[str] = Field(min_length=1, max_length=128)
-    quiz_count: int = Field(default=5, ge=1, le=50)
+    quiz_count: int = Field(default=1, ge=1, le=50)
+    quiz_session_policy: Literal["single_mcq", "assigned_batch"] | None = None
     quiz_difficulty: Literal["Easy", "Medium", "Hard", "Mixed"] = "Medium"
     difficulty_locked: bool | None = None
     quiz_type: Literal["Single-Answer Multiple Choice", "Multiple-Answer Multiple Choice", "True / False"] = "Single-Answer Multiple Choice"
@@ -43,6 +44,20 @@ class StudyConfig(BaseModel):
     def quantity(self, mode: Mode) -> int:
         return {"quiz": self.quiz_count, "flashcards": self.flashcard_count,
                 "summary": 1, "keyPoints": self.key_point_count}[mode]
+
+    def with_assigned_quiz(self, *, new_plan=False):
+        if self.content_type != "quiz":
+            return self
+        if new_plan:
+            return self.model_copy(update={
+                "quiz_count": 1,
+                "quiz_type": "Single-Answer Multiple Choice",
+                "quiz_session_policy": "single_mcq",
+            })
+        single = self.quiz_count == 1 and self.quiz_type == "Single-Answer Multiple Choice"
+        return self.model_copy(update={
+            "quiz_session_policy": "single_mcq" if single else "assigned_batch",
+        })
 
 
 class CreateStudyPlan(StudyConfig):

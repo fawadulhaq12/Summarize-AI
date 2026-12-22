@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -197,6 +198,14 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
     );
   }
 
+  LearningCategory? _metricCategory(String metric) => switch (metric) {
+    'quiz_accuracy' || 'correct' || 'incorrect' => LearningCategory.quiz,
+    'flashcards' => LearningCategory.flashcards,
+    'summaries' => LearningCategory.summary,
+    'key_points' => LearningCategory.keyPoints,
+    _ => null,
+  };
+
   Widget _metrics(
     BuildContext context,
     Map daily,
@@ -222,10 +231,13 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
                         : '${daily[entry.key] ?? 0}',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  Text(
-                    entry.value,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                  Row(children: [
+                    if (_metricCategory(entry.key) case final category?) ...[
+                      LearningCategoryIcon(category, size: 24),
+                      const SizedBox(width: AppSpacing.xxs),
+                    ],
+                    Expanded(child: Text(entry.value, style: Theme.of(context).textTheme.bodySmall)),
+                  ]),
                 ],
               ),
             ),

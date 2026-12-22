@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 from contextlib import closing, contextmanager
+from threading import Event
 from time import time
 
 from app.core.config import settings
@@ -11,6 +12,7 @@ from app.core.config import settings
 LEASE_SECONDS = 210
 MAX_ATTEMPTS = 2
 RETENTION_SECONDS = 24 * 60 * 60
+wake_worker = Event()
 
 
 @contextmanager
@@ -49,12 +51,32 @@ def get(owner, plan_id):
         return read(db, owner, plan_id)
 
 
+def states(owner):
+    with connection() as db:
+        return {row["id"]: (row["stage"], row["error"], row["error_code"]) for row in db.execute(
+            "SELECT id, stage, error, error_code FROM study_creation WHERE owner = ?", (owner,),
+        )}
+
+
+def recover_legacy_verification_failures(detail, summary_assignment_detail):
+    # Only this legacy error confused provider verification with source capacity.
+    # New verification failures have a different code and cannot re-enter here.
+    with connection() as db:
+        return db.execute("""
+            UPDATE study_creation SET stage='pending', updated=?, lease=0,
+              attempts=0, error=NULL, error_code=NULL
+            WHERE stage='failed' AND error_code=422 AND (
+                error=? OR (error=? AND json_extract(request, '$.content_type')='summary')
+            )
+        """, (time(), detail, summary_assignment_detail)).rowcount
+
+
 def enqueue(owner, plan_id, request, config, content_settings):
     now = time()
     serialized = json.dumps(config, sort_keys=True, separators=(",", ":"))
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("DELETE FROM study_creation WHERE updated < ? AND lease < ?",
+        db.execute("DELETE FROM study_creation WHERE stage IN ('completed', 'failed') AND updated < ? AND lease < ?",
                    (now - RETENTION_SECONDS, now))
         existing = read(db, owner, plan_id)
         if existing and existing["stage"] != "failed":
@@ -74,6 +96,27 @@ def enqueue(owner, plan_id, request, config, content_settings):
 
 def can_start(job):
     return job["stage"] not in {"completed", "failed"} and job["lease"] <= time()
+
+
+def runnable(limit=8):
+    with connection() as db:
+        return [(row["owner"], row["id"]) for row in db.execute(
+            """SELECT owner, id FROM study_creation
+               WHERE stage NOT IN ('completed', 'failed') AND lease <= ?
+               ORDER BY COALESCE(json_extract(request, '$.confirmed_slots[0]'), 9007199254740991), updated LIMIT ?""",
+            (time(), limit),
+        )]
+
+
+def defer_retry(job):
+    now = time()
+    if job["attempts"] >= MAX_ATTEMPTS:
+        return False
+    with connection() as db:
+        return db.execute("""
+            UPDATE study_creation SET stage='pending', updated=?, lease=?, error=NULL, error_code=NULL
+            WHERE owner=? AND id=? AND lease=? AND attempts=? AND lease>?
+        """, (now, now + 3, job["owner"], job["id"], job["lease"], job["attempts"], now)).rowcount == 1
 
 
 def claim(owner, plan_id):

@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from app.api.v1.endpoints import auth, documents, health, profile, study_plans, study_push, summaries, tasks
 from app.api.v1.endpoints import learning_practice
+from app.api.v1.endpoints import notifications
 
 api_router = APIRouter()
 
@@ -14,3 +15,4 @@ api_router.include_router(study_plans.router, prefix="/study-plans", tags=["Stud
 api_router.include_router(tasks.router, prefix="/tasks", tags=["Tasks"])
 api_router.include_router(study_push.router, prefix="/study-push", tags=["Study Notifications"])
 api_router.include_router(learning_practice.router, prefix="/practice", tags=["Learning Practice"])
+api_router.include_router(notifications.router, prefix="/notifications", tags=["Notifications"])

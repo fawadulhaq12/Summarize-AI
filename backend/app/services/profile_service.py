@@ -1,25 +1,22 @@
 import logging
+from fastapi import HTTPException
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 from app.core.supabase_client import (
     get_supabase_admin_client,
-    get_supabase_client,
     is_supabase_configured,
 )
 from app.schemas.profile import ProfileResponse
 
 logger = logging.getLogger(__name__)
 
-# In-memory store for fallback/testing when Supabase remote is offline, mocked, or initializing
+# In-memory store for explicitly unconfigured development and testing.
 _mock_profiles_db: Dict[str, Dict[str, Any]] = {}
 
-
-def _get_active_client():
-    """Prefers admin client with elevated service role privileges, falling back to anon client."""
-    try:
-        return get_supabase_admin_client()
-    except Exception:
-        return get_supabase_client()
+# Supabase Auth manages this server-only field. An empty string records removal
+# and prevents an older profile row or OAuth picture from resurfacing.
+AVATAR_METADATA_KEY = "summarize_ai_avatar_url"
+LEGACY_STOCK_AVATAR = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
 
 
 def get_or_create_profile(
@@ -27,6 +24,7 @@ def get_or_create_profile(
     email: str,
     full_name: Optional[str] = None,
     user_metadata: Optional[Dict[str, Any]] = None,
+    app_metadata: Optional[Dict[str, Any]] = None,
 ) -> ProfileResponse:
     """
     Fetches the profile for the given user_id from public.profiles,
@@ -39,9 +37,17 @@ def get_or_create_profile(
         or email.split("@")[0].capitalize()
     )
 
+    def resolved_avatar(legacy_url=None):
+        if app_metadata is not None and AVATAR_METADATA_KEY in app_metadata:
+            return app_metadata[AVATAR_METADATA_KEY] or None
+        if legacy_url and legacy_url != LEGACY_STOCK_AVATAR and legacy_url.startswith(("https://", "http://", "data:image/")):
+            return legacy_url
+        oauth_url = (user_metadata or {}).get("avatar_url") or (user_metadata or {}).get("picture")
+        return oauth_url if isinstance(oauth_url, str) and oauth_url.startswith("https://") else None
+
     if is_supabase_configured():
         try:
-            supabase = _get_active_client()
+            supabase = get_supabase_admin_client()
             response = supabase.table("profiles").select("*").eq("id", user_id).execute()
             rows = response.data or []
 
@@ -52,7 +58,7 @@ def get_or_create_profile(
                     full_name=data.get("full_name") or resolved_name,
                     email=data.get("email") or email,
                     phone=data.get("phone"),
-                    avatar_url=data.get("avatar_url"),
+                    avatar_url=resolved_avatar(data.get("avatar_url")),
                     profile_type=data.get("profile_type") or "student",
                     experience_mode=data.get("experience_mode") or "study",
                     theme_mode=data.get("theme_mode") or "light",
@@ -73,11 +79,17 @@ def get_or_create_profile(
                 "notifications_enabled": True,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
-            insert_resp = supabase.table("profiles").insert(new_profile).execute()
-            inserted_data = (insert_resp.data or [new_profile])[0]
-            return ProfileResponse(**inserted_data)
+            insert_resp = supabase.table("profiles").upsert(
+                new_profile, on_conflict="id", ignore_duplicates=True,
+            ).execute()
+            if not insert_resp.data:
+                # Another request or the auth trigger created the row first.
+                insert_resp = supabase.table("profiles").select("*").eq("id", user_id).execute()
+            inserted_data = insert_resp.data[0]
+            return ProfileResponse(**(inserted_data | {"avatar_url": resolved_avatar()}))
         except Exception as exc:
-            logger.warning(f"Error querying public.profiles in Supabase: {exc}. Using fallback.")
+            logger.warning("Profile storage read failed (%s).", getattr(exc, "code", type(exc).__name__))
+            raise HTTPException(503, "Profile storage is temporarily unavailable. Please try again.") from exc
 
     # Fallback in-memory profile
     if user_id not in _mock_profiles_db:
@@ -95,7 +107,7 @@ def get_or_create_profile(
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
 
-    return ProfileResponse(**_mock_profiles_db[user_id])
+    return ProfileResponse(**(_mock_profiles_db[user_id] | {"avatar_url": resolved_avatar()}))
 
 
 def update_profile(
@@ -107,12 +119,16 @@ def update_profile(
 
     if is_supabase_configured():
         try:
-            supabase = _get_active_client()
+            supabase = get_supabase_admin_client()
             resp = supabase.table("profiles").update(clean_data).eq("id", user_id).execute()
             if resp.data:
                 return ProfileResponse(**resp.data[0])
+            raise HTTPException(404, "Your profile is no longer available. Sign in again.")
+        except HTTPException:
+            raise
         except Exception as exc:
-            logger.warning(f"Error updating public.profiles in Supabase: {exc}. Using fallback.")
+            logger.warning("Profile storage update failed (%s).", getattr(exc, "code", type(exc).__name__))
+            raise HTTPException(503, "Profile storage is temporarily unavailable. Please try again.") from exc
 
     # Fallback update
     profile = _mock_profiles_db.get(user_id, {

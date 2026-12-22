@@ -72,7 +72,7 @@ The seven-step wizard is the central implementation:
 
 The recommendation is optional and never continuously overwrites manual input. `study_recommendations.py` uses document statistics and distinct evidence, topic count, estimated complexity, learning format, quantity and available dates/windows. Basic source-statistics analysis is the default; enhanced Gemini analysis can be enabled. Preferences and account delivery limits, existing plans and Quiet Hours influence feasibility. The result is checked using the real scheduler. Recommendations are engineering heuristics rather than experimentally established optimal learning schedules.
 
-Calendar-day policy: a one-day plan ends on its selected date. Multi-day durations are inclusive calendar date ranges, in the user's timezone. No rolling 24-hour extension, expired timestamps, duplicate sessions or silent schedule changes. Flutter and FastAPI use a default five-minute lead time (`STUDY_SCHEDULE_LEAD_SECONDS=300`). Server UTC time is authoritative when accepting a schedule, including after AI generation. Persist timezone identifiers and UTC instants. Respect selected weekdays, interval, daily count and the existing schedule limits (up to 90 calendar days, 240 sessions and 1,500 review opportunities). The frontend can configure future dates within the scheduler's existing limits. Keep the seven steps and preserve inputs on navigation or failure.
+Calendar-day policy: a one-day plan ends on its selected date. Multi-day durations are inclusive calendar date ranges, in the user's timezone. No rolling 24-hour extension, expired timestamps, duplicate sessions or silent schedule changes. Flutter and FastAPI use the actual current time. Today can use the first future minute inside the selected window, even when its start has passed. Server UTC time is authoritative when accepting a schedule. Persist timezone identifiers and UTC instants. Respect selected weekdays, interval, daily count and the existing schedule limits (up to 90 calendar days, 240 sessions and 1,500 review opportunities). The frontend can configure future dates within the scheduler's existing limits. Keep the seven steps and preserve inputs on navigation or failure.
 
 Content and coverage: `study_coverage.py` inventories source evidence, removes duplicate statements and identifies important definitions, formulas and other substantive material. Short summary sections can be grouped into bounded portions. `study_material.py` generates and validates typed Gemini outputs against source evidence; source excerpts can recover supported formats under certain failures. Quiz questions must use the configured answer structure and difficulty. Selected source sections and essential content remain covered. Learning content must never be fabricated to satisfy a quantity.
 
@@ -138,14 +138,23 @@ Invoke-RestMethod http://127.0.0.1:8000/api/v1/ready
 flutter run -d chrome --web-port=7357 --dart-define=API_BASE_URL=http://127.0.0.1:8000/api/v1
 ```
 
+If Chrome opens a blank page and the debug console reports `Library not defined: org-dartlang-app:/web_entrypoint.dart` or receives HTML instead of `web_entrypoint.dart.js`, the Flutter 3.35.3 development module loader is failing before the application starts. The verified local alternative uses a compiled JavaScript build and the existing loopback origin:
+
+```powershell
+flutter build web --no-pub --dart-define=API_BASE_URL=http://127.0.0.1:8000/api/v1
+backend\.venv\Scripts\python.exe -m http.server 7357 --bind 127.0.0.1 --directory build/web
+```
+
+Stop the previous development server before binding port 7357. Open `http://localhost:7357/` in Chrome. This launch mode requires rebuilding after code changes. The debug module-loader failure itself still needs SDK-level diagnosis if hot reload is required.
+
 Local app: [http://127.0.0.1:7357](http://127.0.0.1:7357). Interactive backend docs: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). These links work only when their local services are running. Use the same web origin consistently for Chrome notification subscriptions and auth redirects. Include that exact origin in backend `CORS_ORIGINS` and configure Supabase authentication redirects. For a web-server device instead of Chrome, `flutter run -d web-server --web-port=7357` with the same API define is supported. For release web builds, an explicitly configured HTTPS API or same-origin `/api/v1` reverse proxy is needed. No active public deployment was verified for this documentation.
 
 Backend `.env` configuration (names only, never values):
 
 - Required service settings: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`.
-- Optional/operational settings: `APP_ENV`, `API_V1_PREFIX`, `CORS_ORIGINS`, `GEMINI_MODEL`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_SECRET` (where required by the existing auth configuration), `STUDY_SCHEDULE_LEAD_SECONDS`, `STUDY_RECOMMENDATION_USE_GEMINI`, `STUDY_CREATION_DB_PATH` and optional `SMTP_*` settings for configured email delivery.
+- Optional/operational settings: `APP_ENV`, `API_V1_PREFIX`, `CORS_ORIGINS`, `GEMINI_MODEL`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_SECRET` (where required by the existing auth configuration), `STUDY_RECOMMENDATION_USE_GEMINI`, `STUDY_CREATION_DB_PATH` and optional `SMTP_*` settings for configured email delivery.
 - Flutter may receive the project's public Supabase URL and anonymous key through `--dart-define=SUPABASE_URL=...` and `--dart-define=SUPABASE_ANON_KEY=...` if required by local auth configuration. Only public client configuration belongs in a frontend bundle. Never pass the Supabase service-role key, Gemini API key, private push key, JWT signing secret, SMTP password or private credentials into the client.
-- Keep the frontend `STUDY_SCHEDULE_LEAD_SECONDS` define aligned with the backend if changing the default. The browser API base override must include `/api/v1`.
+- The browser API base override must include `/api/v1`.
 
 ### Native Android development (when explicitly requested)
 
@@ -159,6 +168,8 @@ flutter run -d <device-id> --dart-define=API_BASE_URL=http://127.0.0.1:8000/api/
 ```
 
 For the Android emulator (when requested) the default API resolves to `10.0.2.2:8000/api/v1`. For a physical device, use the reverse mapping or a secure LAN connection with the correct API prefix. Do not use external tunneling for ordinary local Android tests. Chrome is the default when the user requests laptop-only testing. An Android build or install is not part of documentation work.
+
+A phone build using `http://127.0.0.1:8000/api/v1` requires both the PC FastAPI process and an active `adb reverse tcp:8000 tcp:8000` mapping. The mapping may be lost when wireless debugging disconnects, the phone changes Wi-Fi address, or ADB restarts. After reconnecting, check `adb reverse --list` and restore the mapping if needed. Test `/api/v1/health` on the PC before troubleshooting authentication. Automatic app retries cannot recreate a PC-side ADB tunnel. Independent mobile use needs a continuously available HTTPS backend and a build configured with that endpoint.
 
 ## Tests and verified status
 

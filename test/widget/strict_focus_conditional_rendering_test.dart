@@ -66,7 +66,8 @@ void main() {
           documentTitle: 'Calculus & Mechanics.pdf',
           summaryType: SummaryType.detailedSummary,
           summaryLength: SummaryLength.medium,
-          content: 'This document examines limits, derivatives, and particle mechanics.',
+          content:
+              'This document examines limits, derivatives, and particle mechanics.',
           keyPoints: const [
             'Limits define the continuity of real functions.',
             'Derivatives measure instantaneous rates of change.',
@@ -74,7 +75,8 @@ void main() {
           definitions: const [
             DefinitionItem(
               term: 'Derivative',
-              definition: 'The limit of the difference quotient as delta approaches zero.',
+              definition:
+                  'The limit of the difference quotient as delta approaches zero.',
             ),
           ],
           formulas: const [
@@ -84,9 +86,15 @@ void main() {
             ),
           ],
           examPoints: const ['Expect limit definition question on midterm'],
-          simpleExplanation: 'Think of a derivative like your speedometer reading at a single second.',
-          stepByStep: const ['Step 1: Set up quotient', 'Step 2: Evaluate limit'],
-          focusAreas: const ['key_definitions'], // User selected ONLY key_definitions
+          simpleExplanation:
+              'Think of a derivative like your speedometer reading at a single second.',
+          stepByStep: const [
+            'Step 1: Set up quotient',
+            'Step 2: Evaluate limit',
+          ],
+          focusAreas: const [
+            'key_definitions',
+          ], // User selected ONLY key_definitions
           sourceReferences: const ['Page 1', 'Page 2'],
           createdAt: DateTime.now(),
         );
@@ -108,21 +116,26 @@ void main() {
 
         // 1. Core summary elements MUST be rendered
         expect(
-          find.text('This document examines limits, derivatives, and particle mechanics.'),
+          find.text(
+            'This document examines limits, derivatives, and particle mechanics.',
+          ),
           findsOneWidget,
         );
-        expect(find.text('Core Takeaways & Findings'), findsOneWidget);
-        expect(find.text('Limits define the continuity of real functions.'), findsOneWidget);
+        expect(find.text('Key points'), findsOneWidget);
+        expect(
+          find.text('Limits define the continuity of real functions.'),
+          findsOneWidget,
+        );
 
         // 2. Selected Focus Card (Key Definitions) MUST be rendered
-        expect(find.text('Key Definitions & Vocabulary'), findsOneWidget);
+        expect(find.text('Key definitions'), findsOneWidget);
         expect(find.text('Derivative'), findsOneWidget);
 
         // 3. Unselected Focus Cards MUST NOT be rendered
-        expect(find.text('Formulas & Math'), findsNothing);
-        expect(find.text('Exam High-Yield Points'), findsNothing);
-        expect(find.text('Simple Explanation (Plain English)'), findsNothing);
-        expect(find.text('Step-by-Step Explanation'), findsNothing);
+        expect(find.text('Formulas & math'), findsNothing);
+        expect(find.text('Exam key points'), findsNothing);
+        expect(find.text('Simple explanation'), findsNothing);
+        expect(find.text('Step-by-step explanation'), findsNothing);
       },
     );
 
@@ -145,7 +158,10 @@ void main() {
             'Treaty of Westphalia established state sovereignty principles.',
           ],
           definitions: const [
-            DefinitionItem(term: 'Sovereignty', definition: 'Exclusive authority over territory.'),
+            DefinitionItem(
+              term: 'Sovereignty',
+              definition: 'Exclusive authority over territory.',
+            ),
           ],
           focusAreas: const [], // ZERO focus areas selected
           sourceReferences: const ['Page 4'],
@@ -169,17 +185,19 @@ void main() {
 
         // Core summary MUST be present
         expect(
-          find.text('Overview of modern world history and diplomatic treaties.'),
+          find.text(
+            'Overview of modern world history and diplomatic treaties.',
+          ),
           findsOneWidget,
         );
-        expect(find.text('Core Takeaways & Findings'), findsOneWidget);
+        expect(find.text('Key points'), findsOneWidget);
 
         // ALL 5 focus cards MUST be absent
-        expect(find.text('Key Definitions & Vocabulary'), findsNothing);
-        expect(find.text('Formulas & Math'), findsNothing);
-        expect(find.text('Exam High-Yield Points'), findsNothing);
-        expect(find.text('Simple Explanation (Plain English)'), findsNothing);
-        expect(find.text('Step-by-Step Explanation'), findsNothing);
+        expect(find.text('Key definitions'), findsNothing);
+        expect(find.text('Formulas & math'), findsNothing);
+        expect(find.text('Exam key points'), findsNothing);
+        expect(find.text('Simple explanation'), findsNothing);
+        expect(find.text('Step-by-step explanation'), findsNothing);
       },
     );
 
@@ -195,7 +213,10 @@ void main() {
           content: 'Physics overview content',
           keyPoints: const ['Key point 1'],
           definitions: const [
-            DefinitionItem(term: 'Velocity', definition: 'Rate of displacement change.'),
+            DefinitionItem(
+              term: 'Velocity',
+              definition: 'Rate of displacement change.',
+            ),
           ],
           focusAreas: const ['key_definitions'],
           sourceReferences: const ['Ref 1'],
@@ -206,9 +227,7 @@ void main() {
           ProviderScope(
             child: MaterialApp(
               theme: AppTheme.lightTheme,
-              home: Scaffold(
-                body: RecentSummaryCard(summary: summary),
-              ),
+              home: Scaffold(body: RecentSummaryCard(summary: summary)),
             ),
           ),
         );
@@ -217,7 +236,7 @@ void main() {
         // Tag should dynamically display "Key Definitions"
         expect(find.text('Key Definitions'), findsOneWidget);
         // And definitely NOT hardcoded "Simple Explanation (Plain English)"
-        expect(find.text('Simple Explanation (Plain English)'), findsNothing);
+        expect(find.text('Simple explanation'), findsNothing);
       },
     );
 
@@ -235,10 +254,17 @@ void main() {
           documentTitle: 'Cellular Respiration.pdf',
           summaryType: SummaryType.detailedSummary,
           summaryLength: SummaryLength.medium,
-          content: 'Cellular respiration is the set of metabolic reactions that convert biochemical energy into ATP.',
-          keyPoints: const ['Glycolysis produces 2 ATP net.', 'Oxidative phosphorylation produces 32-34 ATP.'],
+          content:
+              'Cellular respiration is the set of metabolic reactions that convert biochemical energy into ATP.',
+          keyPoints: const [
+            'Glycolysis produces 2 ATP net.',
+            'Oxidative phosphorylation produces 32-34 ATP.',
+          ],
           definitions: const [
-            DefinitionItem(term: 'Glycolysis', definition: 'The breakdown of glucose by enzymes.'),
+            DefinitionItem(
+              term: 'Glycolysis',
+              definition: 'The breakdown of glucose by enzymes.',
+            ),
           ],
           focusAreas: const ['key_definitions'],
           sourceReferences: const ['Page 12'],
@@ -261,16 +287,15 @@ void main() {
         await tester.pumpAndSettle();
 
         // 1. Overview card title MUST be "Executive Overview"
-        expect(find.text('Executive Overview'), findsOneWidget);
+        expect(find.text('Overview'), findsOneWidget);
 
         // 2. Overview card title MUST NOT say "Simple Explanation (Plain English)"
-        expect(find.text('Simple Explanation (Plain English)'), findsNothing);
+        expect(find.text('Simple explanation'), findsNothing);
 
         // 3. Clean lightweight metadata should display source, length, reading time, and difficulty
-        expect(find.text('PDF'), findsOneWidget);
-        expect(find.text('Medium'), findsOneWidget);
-        expect(find.text('Intermediate'), findsOneWidget);
-        expect(find.textContaining('min read'), findsOneWidget);
+        expect(find.textContaining('PDF'), findsOneWidget);
+        expect(find.text('Medium · Intermediate'), findsOneWidget);
+        expect(find.textContaining('min read'), findsNothing);
       },
     );
 
@@ -288,10 +313,15 @@ void main() {
           documentTitle: 'Literature & Poetry.pdf',
           summaryType: SummaryType.detailedSummary,
           summaryLength: SummaryLength.short,
-          content: 'Analysis of Romantic period poetry and emotional expression.',
-          keyPoints: const ['Romanticism emphasized emotion and nature over rationalism.'],
+          content:
+              'Analysis of Romantic period poetry and emotional expression.',
+          keyPoints: const [
+            'Romanticism emphasized emotion and nature over rationalism.',
+          ],
           formulas: const [], // No formulas in this literature text!
-          focusAreas: const ['formulas_math'], // User explicitly selected formulas_math
+          focusAreas: const [
+            'formulas_math',
+          ], // User explicitly selected formulas_math
           sourceReferences: const ['Page 1'],
           createdAt: DateTime.now(),
         );
@@ -313,7 +343,7 @@ void main() {
 
         // Honest contextual message MUST be displayed
         expect(
-          find.text('No mathematical formulas or quantitative relationships found in the provided source material.'),
+          find.text('No mathematical formulas found in the source material.'),
           findsOneWidget,
         );
       },
@@ -357,8 +387,14 @@ void main() {
         expect(mediumSummary.wordCount! < detailedSummary.wordCount!, isTrue);
 
         // Key points count must strictly satisfy: Short < Medium < Detailed
-        expect(shortSummary.keyPoints.length < mediumSummary.keyPoints.length, isTrue);
-        expect(mediumSummary.keyPoints.length < detailedSummary.keyPoints.length, isTrue);
+        expect(
+          shortSummary.keyPoints.length < mediumSummary.keyPoints.length,
+          isTrue,
+        );
+        expect(
+          mediumSummary.keyPoints.length < detailedSummary.keyPoints.length,
+          isTrue,
+        );
 
         // Core summary content must be different
         expect(shortSummary.content != mediumSummary.content, isTrue);
@@ -367,4 +403,3 @@ void main() {
     );
   });
 }
-

@@ -30,7 +30,23 @@ void main() {
                   {'id': 'topic', 'label': 'Notes'},
                 ],
               },
-              _ => {'events': []},
+              _ => {
+                'events': [
+                  {
+                    'id': 'test-session',
+                    'plan_id': 'plan',
+                    'source_id': 'source',
+                    'title': 'Notes',
+                    'at': '2031-04-04T10:00:00Z',
+                    'status': 'scheduled',
+                    'mode': 'quiz',
+                    'preview': '',
+                    'reminders': false,
+                    'plan_status': 'active',
+                    'content_state': 'preparing',
+                  },
+                ],
+              },
             };
             handler.resolve(
               Response(requestOptions: options, statusCode: 200, data: data),
@@ -51,7 +67,16 @@ void main() {
         topicIds: {'Notes': 'topic'},
         confirmedSlots: slots,
       );
-      await repo.submit(plan, 'UTC');
+      var gotPendingReceipt = false;
+      await repo.submit(
+        plan,
+        'UTC',
+        onPersisted: (events) {
+          gotPendingReceipt =
+              events.single.planId == 'plan' && !events.single.contentReady;
+        },
+      );
+      expect(gotPendingReceipt, isTrue);
       expect(saved, containsPair('interval', 120));
       expect(saved, containsPair('interval_unit', 'hours'));
       expect(saved, containsPair('frequency', 5));
@@ -84,7 +109,20 @@ void main() {
           onRequest: (options, handler) {
             request = options;
             handler.resolve(
-              Response(requestOptions: options, statusCode: 200, data: {}),
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'stage': 'pending',
+                  'events': [
+                    {
+                      'at': '2026-11-30T10:00:00Z',
+                      'status': 'scheduled',
+                      'content_state': 'preparing',
+                    },
+                  ],
+                },
+              ),
             );
           },
         ),
@@ -106,7 +144,7 @@ void main() {
       );
       await repo.submit(plan, 'Asia/Karachi');
       expect(plan.totalPlanNotifications, 18);
-      expect(request!.path, '/study-plans');
+      expect(request!.path, '/study-plans/creation-jobs');
       expect(request!.data, containsPair('weekdays', [1, 3, 5]));
       expect(request!.data, containsPair('frequency', 3));
       expect(request!.data, containsPair('content_type', 'quiz'));

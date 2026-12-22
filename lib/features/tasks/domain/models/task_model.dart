@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 
 enum TaskPriority {
+  none('None', AppColors.textTertiary),
   low('Low', AppColors.success),
   medium('Medium', AppColors.warning),
   high('High', AppColors.error);
@@ -39,6 +40,20 @@ class TaskModel {
   }) : assignedCategory = category;
 
   String get category => assignedCategory ?? 'General Study';
+
+  TaskModel withCompletion(bool completed, DateTime changedAt) => TaskModel(
+    id: id,
+    title: title,
+    description: description,
+    category: assignedCategory,
+    priority: priority,
+    dueDate: dueDate,
+    dueAt: dueAt,
+    createdAt: createdAt,
+    isCompleted: completed,
+    completedAt: completed ? changedAt : null,
+    reminderAt: reminderAt,
+  );
 
   factory TaskModel.fromJson(Map<String, dynamic> json) {
     DateTime? timestamp(String key) => json[key] == null

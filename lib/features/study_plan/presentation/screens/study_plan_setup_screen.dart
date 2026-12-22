@@ -1,3 +1,6 @@
+import '../../../../core/widgets/app_feedback.dart';
+import 'dart:async';
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
@@ -9,7 +12,6 @@ import '../../../../core/services/document_picker_service.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_scaffold.dart';
@@ -18,6 +20,7 @@ import '../../../documents/domain/models/upload_file_info.dart';
 import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../data/repositories/api_study_plan_repository.dart';
 import '../../domain/models/study_plan_model.dart';
+import '../../domain/models/review_event_model.dart';
 import '../../domain/models/study_recommendation.dart';
 import '../../domain/services/study_reminders.dart';
 import '../../domain/services/study_push.dart';
@@ -26,9 +29,9 @@ import '../../../../shared/providers/core_providers.dart';
 import '../../domain/services/study_schedule_rules.dart';
 import '../providers/study_plan_provider.dart';
 import '../providers/study_schedule_clock.dart';
-import '../widgets/app_calendar.dart';
 import '../widgets/study_recommendation_card.dart';
-import '../widgets/study_schedule_number_field.dart';
+import '../widgets/study_material_upload_card.dart';
+import '../widgets/study_reminder_frequency.dart';
 import '../widgets/study_schedule_review.dart';
 import '../widgets/study_time_picker.dart';
 
@@ -124,7 +127,7 @@ class StudyPlanSetupScreen extends ConsumerStatefulWidget {
 
     final step = wizard._step;
     if (!wizard._canNavigate(step)) return false;
-    if (step == _StudyPlanStep.material) return wizard._confirmExit();
+    if (step.index <= wizard._firstAccessibleStep.index) return wizard._confirmExit();
     wizard._goToStep(_StudyPlanStep.values[step.index - 1]);
     return false;
   }
@@ -144,9 +147,10 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
   bool _allowRouteExit = false;
   bool _isProcessing = false;
   bool _isPickingFile = false;
-  bool _shortPeriodWarningDismissed = false;
-  bool _isCustomMode = false;
-  StudyRecommendation? _appliedRecommendation;
+  bool _openedFromOriginalSummary = false;
+  _StudyPlanStep get _firstAccessibleStep => _openedFromOriginalSummary
+      ? _StudyPlanStep.format
+      : _StudyPlanStep.material;
   StudyPlanModel? _periodDraft;
   String? _recommendationSettings;
   StudyRecommendationKey? _settingsKey;
@@ -159,13 +163,21 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
     'frequency': plan.maxNotifications,
     'items_per_session': plan.itemsPerSession,
     'summary_length': plan.summaryLength,
-    'topics': [for (final entry in plan.topicIds.entries) if (plan.selectedTopics.contains(entry.key)) entry.value],
+    'topics': [
+      for (final entry in plan.topicIds.entries)
+        if (plan.selectedTopics.contains(entry.key)) entry.value,
+    ],
   };
 
-  ProviderListenable<AsyncValue<StudyRecommendation>> _recommendationProvider(StudyRecommendationKey key) {
+  ProviderListenable<AsyncValue<StudyRecommendation>> _recommendationProvider(
+    StudyRecommendationKey key,
+  ) {
     final settings = _recommendationSettings;
     if (_settingsKey == key && settings != null) {
-      return configuredStudyRecommendationProvider((key: key, settings: settings));
+      return configuredStudyRecommendationProvider((
+        key: key,
+        settings: settings,
+      ));
     }
     return studyRecommendationProvider(key);
   }
@@ -173,16 +185,21 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
   void _refreshRecommendation(StudyRecommendationKey key) {
     final settings = _recommendationSettings;
     if (_settingsKey == key && settings != null) {
-      ref.invalidate(configuredStudyRecommendationProvider((key: key, settings: settings)));
+      ref.invalidate(
+        configuredStudyRecommendationProvider((key: key, settings: settings)),
+      );
     } else {
       ref.invalidate(studyRecommendationProvider(key));
     }
   }
+
   String? _sourceError;
   String? _saveError;
-  StudySaveStage? _saveStage;
   UploadFileInfo? _pendingUpload;
+  int? _uploadPercent;
+  bool _extractingMaterial = false;
   static const _contentWidth = 600.0;
+  static const _wizardMargin = 20.0;
   static const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   @override
@@ -230,7 +247,6 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
 
   StudyScheduleRules _rules() => StudyScheduleRules(
     ref.read(studyClockProvider)(),
-    ref.read(studyScheduleLeadProvider),
   );
 
   String? _scheduleError(StudyPlanModel plan, int step) {
@@ -251,6 +267,8 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
     setState(() {
       _isProcessing = true;
       _sourceError = null;
+      _uploadPercent = null;
+      _extractingMaterial = file == null;
     });
     try {
       final notifier = ref.read(
@@ -269,9 +287,34 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
           file: file,
           documentId: file == null ? widget.documentId : null,
           summaryId: file == null ? widget.summaryId : null,
+          onSendProgress: file == null
+              ? null
+              : (sent, total) {
+                  if (!mounted || total <= 0) return;
+                  final percent = (sent * 100 ~/ total).clamp(0, 100).toInt();
+                  if (percent == _uploadPercent) return;
+                  setState(() {
+                    _uploadPercent = percent;
+                    _extractingMaterial = sent >= total;
+                  });
+                },
         );
       }
-      if (mounted) setState(() => _pendingUpload = null);
+      if (mounted) {
+        final fromSummary = file == null &&
+            widget.summaryId != null &&
+            widget.initialStep == _StudyPlanStep.format.index;
+        setState(() {
+          _pendingUpload = null;
+          if (fromSummary) {
+            _openedFromOriginalSummary = true;
+            _initialPlan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
+          }
+        });
+        if (fromSummary && _step == _StudyPlanStep.material) {
+          _goToStep(_StudyPlanStep.format);
+        }
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -298,12 +341,9 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: AppColors.of(context).error,
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showFeedback(message, tone: FeedbackTone.error);
   }
 
   bool _canNavigate(_StudyPlanStep from) =>
@@ -317,19 +357,25 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
   void _goToStep(_StudyPlanStep step) {
     final plan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
     if (_step == _StudyPlanStep.period) _periodDraft = plan;
-    if (step == _StudyPlanStep.period && _settingsKey != _recommendationKey(plan)) {
+    if (step == _StudyPlanStep.period &&
+        _settingsKey != _recommendationKey(plan)) {
       _recommendationSettings = null;
       _settingsKey = null;
     }
-    if (step == _StudyPlanStep.period && _step.index > step.index && _periodDraft != null) {
+    if (step == _StudyPlanStep.period &&
+        _step.index > step.index &&
+        _periodDraft != null) {
       final previous = _draftSettings(_periodDraft!);
       final current = _draftSettings(plan);
       final key = _recommendationKey(plan);
       final changes = <String, dynamic>{
         if (_settingsKey == key && _recommendationSettings != null)
-          ...Map<String, dynamic>.from(jsonDecode(_recommendationSettings!) as Map),
+          ...Map<String, dynamic>.from(
+            jsonDecode(_recommendationSettings!) as Map,
+          ),
         for (final entry in current.entries)
-          if (jsonEncode(entry.value) != jsonEncode(previous[entry.key])) entry.key: entry.value,
+          if (jsonEncode(entry.value) != jsonEncode(previous[entry.key]))
+            entry.key: entry.value,
       };
       if (changes.isNotEmpty) {
         _settingsKey = _recommendationKey(plan);
@@ -342,6 +388,9 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       _step = step;
       _saveError = null;
     });
+    if (step == _StudyPlanStep.review && widget.editPlanId == null) {
+      unawaited(ref.read(studyPlanSetupNotifierProvider(widget.documentId).notifier).warmFirstSession());
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _stepChangePending = false;
     });
@@ -361,8 +410,10 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
           plan,
           checkQuantity: step.index >= _StudyPlanStep.content.index,
         );
+    final canAdjustContent = step == _StudyPlanStep.frequency &&
+        plan.capacityError(available.sessionCount) != null;
     return available.error ??
-        (available.needsConfirmation(plan)
+        (available.needsConfirmation(plan) && !canAdjustContent
             ? 'Review and confirm the available sessions in Step 5.'
             : null);
   }
@@ -393,7 +444,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
 
   Future<void> _prevStep(_StudyPlanStep from) async {
     if (!_canNavigate(from)) return;
-    if (from != _StudyPlanStep.material) {
+    if (from.index > _firstAccessibleStep.index) {
       _goToStep(_StudyPlanStep.values[from.index - 1]);
       return;
     }
@@ -472,51 +523,50 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       studyPlanSetupNotifierProvider(widget.documentId).notifier,
     );
     final config = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
-    if (_scheduleError(config, 6) case final error?) {
+    if (!notifier.remindersOnlyChanged && _scheduleError(config, 6) != null) {
+      final error = _scheduleError(config, 6);
       setState(() => _saveError = error);
       return;
     }
     final enabled = ref.read(notificationPreferenceProvider);
     final timer = Stopwatch()..start();
-    void showStage(StudySaveStage stage) {
-      if (!mounted || _saveStage == stage) return;
-      developer.log(
-        '${stage.name} after ${timer.elapsedMilliseconds} ms',
-        name: 'StudyPlanSetup',
-      );
-      setState(() => _saveStage = stage);
-    }
-
     setState(() {
       _isProcessing = true;
       _saveError = null;
-      _saveStage = StudySaveStage.validating;
     });
+    final messenger = ScaffoldMessenger.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final creating = widget.editPlanId == null;
+    final owner = ref.read(authNotifierProvider).valueOrNull?.id;
+    final browserClient =
+        enabled &&
+            config.notificationsEnabled &&
+            studyPushSupported &&
+            owner != null
+        ? ref.read(dioClientProvider).dio
+        : null;
+    Future<StudyPushFailure?> registerBrowser() async {
+      if (container.read(authNotifierProvider).valueOrNull?.id != owner ||
+          !container.read(notificationPreferenceProvider)) {
+        return null;
+      }
+      try {
+        await enableStudyPush(browserClient!, owner!);
+        return null;
+      } on StudyPushFailure catch (failure) {
+        return failure;
+      } catch (_) {
+        return StudyPushFailure.registrationFailed;
+      }
+    }
+
+    // Start permission handling from the original button gesture. Report its
+    // result separately, once the plan has actually been saved.
+    final browserRegistration = browserClient == null
+        ? null
+        : registerBrowser();
     try {
-      var chromeRegistered = false;
-      if (enabled && config.notificationsEnabled && studyPushSupported) {
-        final owner = ref.read(authNotifierProvider).valueOrNull?.id;
-        if (owner != null) {
-          try {
-            await enableStudyPush(ref.read(dioClientProvider).dio, owner);
-            chromeRegistered = true;
-          } catch (_) {
-            // Saving the plan remains available when browser delivery is unavailable.
-          }
-        }
-      }
-      if (enabled && config.notificationsEnabled && StudyReminders.supported) {
-        if (!await StudyReminders.requestPermission()) {
-          if (mounted) {
-            setState(
-              () => _saveError =
-                  'Android notification permission is off. Enable it or turn off reminders in the preview.',
-            );
-          }
-          return;
-        }
-      }
-      final success = await notifier.savePlan(onStage: showStage);
+      final success = await notifier.savePlan();
       if (!mounted) return;
       if (!success) {
         setState(
@@ -526,45 +576,106 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
         );
         return;
       }
-      var message = widget.editPlanId == null
-          ? 'Study plan created.'
-          : 'Study plan updated.';
-      if (enabled && config.notificationsEnabled && StudyReminders.supported) {
-        showStage(StudySaveStage.scheduling);
-        try {
-          final events = await ref.read(calendarEventsProvider.future);
-          if (!mounted) return;
-          final now = _rules().now;
-          final missed = notifier.savedSchedule.any(
-            (time) => !time.isAfter(now),
-          );
-          await StudyReminders.reconcile(events, enabled: enabled);
-          message = missed
-              ? 'Study plan saved. Some reminder times passed before registration. Edit the plan to reschedule them.'
-              : '$message Android reminders scheduled.';
-        } catch (_) {
-          message =
-              'Plan saved. Android reminders could not be registered. Reopen the app to retry.';
-        }
-      } else if (enabled && config.notificationsEnabled && studyPushSupported) {
-        message = chromeRegistered
-            ? '$message Chrome study reminders registered.'
-            : 'Plan saved. Chrome reminders are unavailable. Check site notification permission and enable reminders in Settings.';
-      } else if (config.notificationsEnabled) {
-        message = enabled
-            ? 'Plan saved. Scheduled sessions are available in the planner. Device reminders require Android.'
-            : 'Plan saved. Device reminders are off in Settings.';
+      if (creating && notifier.savedSchedule.isNotEmpty) {
+        ref
+            .read(calendarViewNotifierProvider.notifier)
+            .selectDate(notifier.savedSchedule.first.toLocal());
       }
-      if (!mounted) return;
       developer.log(
-        'Completed in ${timer.elapsedMilliseconds} ms',
+        'Study plan persisted in ${timer.elapsedMilliseconds} ms',
         name: 'StudyPlanSetup',
       );
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      messenger.showFeedback(
+        creating ? 'Study plan saved.' : 'Study plan updated.',
+        tone: FeedbackTone.success,
+      );
+      if (browserRegistration != null) {
+        Future<void> reportBrowser(Future<StudyPushFailure?> pending) async {
+          final failure = await pending;
+          if (!messenger.mounted ||
+              container.read(authNotifierProvider).valueOrNull?.id != owner ||
+              !container.read(notificationPreferenceProvider)) {
+            return;
+          }
+          if (failure == null) {
+            messenger.resolveFeedback('browser-study-reminders');
+            messenger.showFeedback(
+              'This browser is registered for study reminders.',
+              tone: FeedbackTone.success,
+            );
+          } else {
+            messenger.showFeedback(
+              failure.message,
+              tone: FeedbackTone.warning,
+              title: 'Study reminders aren’t enabled',
+              incident: 'browser-study-reminders',
+              persistent: true,
+              action: failure == StudyPushFailure.unsupported
+                  ? null
+                  : SnackBarAction(
+                      label: 'Retry',
+                      onPressed: () =>
+                          unawaited(reportBrowser(registerBrowser())),
+                    ),
+            );
+          }
+        }
+
+        unawaited(reportBrowser(browserRegistration));
+      }
+      if (StudyReminders.supported) {
+        Future<void> registerAndroid() async {
+          try {
+            if (container.read(authNotifierProvider).valueOrNull?.id != owner) {
+              return;
+            }
+            if (enabled &&
+                config.notificationsEnabled &&
+                !await StudyReminders.requestPermission()) {
+              messenger.showFeedback(
+                'Allow notifications for Summarize AI in Android Settings, then choose Retry.',
+                tone: FeedbackTone.warning,
+                title: 'Notification permission is off',
+                persistent: true,
+                incident: 'android-study-reminders',
+                action: SnackBarAction(
+                  label: 'Retry',
+                  onPressed: () => unawaited(registerAndroid()),
+                ),
+              );
+              return;
+            }
+            final events = enabled
+                ? await container.read(calendarEventsProvider.future)
+                : <ReviewEventModel>[];
+            if (container.read(authNotifierProvider).valueOrNull?.id != owner) {
+              return;
+            }
+            await StudyReminders.reconcile(events, enabled: enabled);
+            messenger.resolveFeedback('android-study-reminders');
+          } catch (_) {
+            messenger.showFeedback(
+              'Couldn’t refresh reminders. Your study plan is saved.',
+              tone: FeedbackTone.warning,
+              title: 'Reminders need attention',
+              persistent: true,
+              incident: 'android-study-reminders',
+              action: SnackBarAction(
+                label: 'Retry',
+                onPressed: () => unawaited(registerAndroid()),
+              ),
+            );
+          }
+        }
+
+        unawaited(registerAndroid());
+      }
       _allowRouteExit = true;
-      context.pop();
+      if (creating) {
+        context.goNamed(RouteNames.study);
+      } else {
+        context.pop();
+      }
     } catch (error) {
       if (mounted) {
         setState(
@@ -578,7 +689,6 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       if (mounted) {
         setState(() {
           _isProcessing = false;
-          _saveStage = null;
         });
       }
     }
@@ -592,10 +702,29 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       studyPlanSetupNotifierProvider(widget.documentId).notifier,
     );
 
-    final preview = _currentStep >= 4
+    var preview = _currentStep >= 4
         ? _rules().preview(plan, checkQuantity: _currentStep >= 5)
         : const StudySchedulePreview();
-    final recommendationKey = _currentStep == 2
+    if (_currentStep == 6 && notifier.remindersOnlyChanged) {
+      final events = ref.watch(calendarEventsProvider).valueOrNull;
+      if (events != null) {
+        final slots = <DateTime, List<DateTime>>{};
+        for (final event in events) {
+          if (event.planId != plan.id ||
+              !event.scheduledDateTime.isAfter(_rules().now) ||
+              event.status == ReviewSessionStatus.completed ||
+              event.status == ReviewSessionStatus.cancelled) {
+            continue;
+          }
+          final at = event.scheduledDateTime.toLocal();
+          slots
+              .putIfAbsent(DateTime(at.year, at.month, at.day), () => [])
+              .add(at);
+        }
+        preview = StudySchedulePreview(slotsByDay: slots);
+      }
+    }
+    final recommendationKey = (_currentStep == 2 || (_currentStep > 2 && _periodDraft != null))
         ? _recommendationKey(plan)
         : null;
     final recommendation = recommendationKey == null
@@ -612,120 +741,73 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
         recommendationKey,
       ),
       _StudyPlanStep.window => _buildStep4TimeWindow(plan, notifier),
-      _StudyPlanStep.frequency => _buildStep5Frequency(plan, notifier, preview),
+      _StudyPlanStep.frequency => StudyReminderFrequency(
+        plan: plan,
+        preview: preview,
+        notifier: notifier,
+        adjustSchedule: () => _goToStep(_StudyPlanStep.period),
+        contentSettings: () => _goToStep(_StudyPlanStep.content),
+        formatDate: (date) => '${date.day} ${_getMonth(date.month)}',
+      ),
       _StudyPlanStep.content => _buildStep6Configuration(plan, notifier),
       _StudyPlanStep.review => _buildStep7Review(plan, preview),
     };
 
     final isLastStep = step == _StudyPlanStep.review;
-    final wrapScheduleActions =
-        (_currentStep == 4 || _currentStep == 5 || isLastStep) &&
-        MediaQuery.textScalerOf(context).scale(16) > 16;
-
-    final scheduleError = _stepScheduleError(plan, step, preview);
-    final capacityShortfall = _currentStep >= 4 &&
-        plan.requiredLearningSlots > preview.sessionCount * plan.itemsPerSession;
+    final isMaterialStep = step == _StudyPlanStep.material;
+    final usesSageLayout =
+        isMaterialStep || step == _StudyPlanStep.period || step == _StudyPlanStep.window || step == _StudyPlanStep.frequency;
+    final palette = AppColors.of(context);
+    final scheduleError = isLastStep && notifier.remindersOnlyChanged
+        ? null
+        : _stepScheduleError(plan, step, preview);
+    final capacityShortfall =
+        _currentStep >= 4 && plan.capacityError(preview.sessionCount) != null;
     final canProceed =
-        scheduleError == null && _hasStepInputs(plan, step) && !_isProcessing;
+        scheduleError == null &&
+        _hasStepInputs(plan, step) &&
+        !_isProcessing &&
+        !(isLastStep && _saveNeedsAdjustment);
 
     final scaffold = AppScaffold(
-      backgroundColor: AppColors.of(context).background,
+      backgroundColor: usesSageLayout && !palette.isDark
+          ? const Color(0xFFF1F5E7)
+          : isLastStep
+          ? palette.secondaryLight
+          : palette.background,
       appBar: AppTransparentAppBar(
         title: 'Create Study Plan',
+        titleTextStyle: AppTypography.of(context).titleLarge!.copyWith(
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
+          color: palette.textPrimary,
+        ),
+        iconColor: palette.textPrimary,
         fallbackRouteName: RouteNames.study,
         onBackPressed: () => _prevStep(step),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          decoration: BoxDecoration(
-            color: AppColors.of(context).surface,
-            border: Border(
-              top: BorderSide(color: AppColors.of(context).border),
-            ),
-          ),
-          child: _currentStep == 0
-              ? Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: FractionallySizedBox(
-                        widthFactor: 0.85,
-                        child: AppButton(
-                          label: 'Continue',
-                          isLoading: _isProcessing,
-                          onPressed: canProceed ? () => _nextStep(step) : null,
-                          backgroundColor: AppColors.primaryDark,
-                          textColor: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              : Row(
-                  children: [
-                    Expanded(
-                      child: AppButton.outline(
-                        label: 'Back',
-                        wrapLabel: wrapScheduleActions,
-                        onPressed: _isProcessing ? null : () => _prevStep(step),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      flex: 2,
-                      child: AppButton(
-                        label: isLastStep
-                            ? (widget.editPlanId == null
-                                  ? 'Create Study Plan'
-                                  : 'Save Changes')
-                            : 'Continue',
-                        wrapLabel: wrapScheduleActions,
-                        isLoading: _isProcessing && !isLastStep,
-                        onPressed: canProceed
-                            ? (isLastStep
-                                  ? _handleSavePlan
-                                  : () => _nextStep(step))
-                            : null,
-                        backgroundColor: AppColors.primaryDark,
-                        textColor: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-        ),
+      bottomNavigationBar: _buildWizardFooter(
+        label: isLastStep
+            ? (widget.editPlanId == null ? 'Create Study Plan' : 'Save Changes')
+            : 'Continue',
+        advance: !isLastStep,
+        loading: _isProcessing && !isMaterialStep && !isLastStep,
+        onPressed: canProceed
+            ? (isLastStep ? _handleSavePlan : () => _nextStep(step))
+            : null,
       ),
       body: Column(
         children: [
-          // Progress Indicator
-          Container(
-            color: AppColors.of(context).surface,
-            padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(_StudyPlanStep.values.length, (index) {
-                final isActive = index <= _currentStep;
-                return Expanded(
-                  child: Container(
-                    height: 4,
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    decoration: BoxDecoration(
-                      color: isActive
-                          ? AppColors.primary
-                          : AppColors.of(context).border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                );
-              }),
-            ),
-          ),
-
-          if (isLastStep && (_saveStage != null || _saveError != null))
+          _buildWizardProgress(),
+          if (isLastStep && _saveError != null && !_isProcessing)
             _buildSaveFeedback(canProceed),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+              padding: isLastStep
+                  ? const EdgeInsets.fromLTRB(16, 16, 16, 12)
+                  : usesSageLayout
+                  ? const EdgeInsets.fromLTRB(_wizardMargin, 28, _wizardMargin, 24)
+                  : const EdgeInsets.all(AppSpacing.lg),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: _contentWidth),
@@ -733,22 +815,14 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       content,
-                      if (_currentStep >= 4 && !isLastStep && plan.requiredLearningSlots > 0)
+                      if (_currentStep == 5 && plan.requiredLearningSlots > 0)
                         _buildCapacityFeedback(plan, preview),
-                      if (_sourceError case final message?
-                          when _currentStep == 0)
-                        AppErrorView(
-                          title: 'Couldn’t open study material',
-                          message: _pendingUpload == null
-                              ? message
-                              : '${_pendingUpload!.name}\n$message',
-                          retryLabel: 'Retry',
-                          onRetry: () => _loadSource(file: _pendingUpload),
-                        ),
                       if (scheduleError != null &&
                           scheduleError != _saveError &&
                           _currentStep != 4 &&
-                          !(capacityShortfall && scheduleError.startsWith('Your schedule provides')) &&
+                          !(capacityShortfall &&
+                              scheduleError ==
+                                  plan.capacityError(preview.sessionCount)) &&
                           plan.effectiveStartDate != null)
                         Padding(
                           padding: const EdgeInsets.only(top: AppSpacing.md),
@@ -760,32 +834,23 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
                                 ),
                           ),
                         ),
-                      if (_currentStep == 2) ...[
-                        const SizedBox(height: AppSpacing.md),
-                        Text(
-                          'Study Days',
-                          style: AppTypography.of(context).titleSmall!,
-                        ),
-                        Wrap(
-                          spacing: AppSpacing.xs,
-                          children: [
-                            for (var i = 0; i < _dayNames.length; i++)
-                              FilterChip(
-                                label: Text(_dayNames[i]),
-                                selected: plan.applicableWeekdays.contains(i + 1) && plan.weekdays.contains(i + 1),
-                                onSelected: !plan.applicableWeekdays.contains(i + 1) ? null : (_) => notifier.toggleWeekday(i + 1),
-                              ),
-                          ],
-                        ),
-                      ],
-                      if (isLastStep)
+                      if (isLastStep) ...[
+                        const SizedBox(height: 16),
                         SwitchListTile(
-                          title: const Text('Study reminders'),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: Text(
+                            'Study reminders',
+                            style: AppTypography.of(context).titleSmall,
+                          ),
+                          activeThumbColor: Colors.white,
+                          activeTrackColor: AppColors.of(context).primaryAccent,
                           value: plan.notificationsEnabled,
                           onChanged: _isProcessing
                               ? null
                               : notifier.setNotificationsEnabled,
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -800,21 +865,73 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _prevStep(step);
       },
-      child: scaffold,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ExcludeSemantics(
+            excluding: _isProcessing && isLastStep,
+            child: scaffold,
+          ),
+          if (_isProcessing && isLastStep) ...[
+            const ModalBarrier(dismissible: false, color: Colors.black54),
+            Center(child: _buildCreationDialog()),
+          ],
+        ],
+      ),
     );
   }
 
+  Widget _buildCreationDialog() => Semantics(
+    liveRegion: true,
+    child: Material(
+      color: Colors.white,
+      elevation: 12,
+      borderRadius: BorderRadius.circular(20),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minWidth: 156,
+          maxWidth: 156,
+          minHeight: 145,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SizedBox.square(
+                dimension: 44,
+                child: CircularProgressIndicator(
+                  color: AppColors.primaryDark,
+                  backgroundColor: AppColors.primaryLight,
+                  strokeWidth: 3,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                widget.editPlanId == null ? 'Creating plan…' : 'Saving plan…',
+                textAlign: TextAlign.center,
+                style: AppTypography.of(context).bodyMedium?.copyWith(
+                  color: Colors.black87,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  bool get _saveNeedsAdjustment =>
+      _saveError != null &&
+      RegExp(
+        r'distinct|essential learning|learning items to cover|learning slots|per reminder',
+        caseSensitive: false,
+      ).hasMatch(_saveError!);
+
   Widget _buildSaveFeedback(bool canRetry) {
-    final message = switch (_saveStage) {
-      StudySaveStage.validating => 'Validating your study plan…',
-      StudySaveStage.pending => 'Waiting to prepare your study plan…',
-      StudySaveStage.preparing => 'Preparing your learning content…',
-      StudySaveStage.organizing => 'Organizing revision sessions…',
-      StudySaveStage.saving => 'Saving your study plan…',
-      StudySaveStage.updating => 'Updating your study plan…',
-      StudySaveStage.scheduling => 'Scheduling notifications…',
-      null => _saveError!,
-    };
+    final message = _saveError!;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -835,8 +952,14 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
                 spacing: AppSpacing.xs,
                 children: [
                   Text(message, style: AppTypography.of(context).bodyMedium!),
-                  if (_saveStage != null)
-                    const LinearProgressIndicator()
+                  if (_saveNeedsAdjustment)
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton(
+                        onPressed: () => _goToStep(_StudyPlanStep.content),
+                        child: const Text('Adjust Content Settings'),
+                      ),
+                    )
                   else if (canRetry)
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
@@ -854,6 +977,132 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
     );
   }
 
+  Widget _buildWizardProgress() {
+    final colors = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(_wizardMargin, 7, _wizardMargin, 0),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _contentWidth),
+          child: Semantics(
+            label: 'Step ${_currentStep + 1} of ${_StudyPlanStep.values.length}',
+            child: Row(
+              children: [
+                for (final step in _StudyPlanStep.values) ...[
+                  if (step.index > 0) const SizedBox(width: 4),
+                  Expanded(
+                    child: Container(
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: step.index <= _currentStep
+                            ? colors.foreground(AppColors.studyWizardPrimary)
+                            : colors.outline(const Color(0xFFCDD5BA)),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWizardFooter({
+    required String label,
+    required bool advance,
+    required bool loading,
+    required VoidCallback? onPressed,
+  }) {
+    final colors = AppColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(top: BorderSide(color: colors.outline(const Color(0xFFD1D7C4)))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(_wizardMargin, 15, _wizardMargin, 16),
+          child: Align(
+            alignment: Alignment.center,
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _contentWidth),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const ValueKey('study-wizard-action'),
+                  onPressed: onPressed,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.studyWizardPrimary,
+                    disabledBackgroundColor: colors.isDark
+                        ? colors.border
+                        : const Color(0xFFA1AE89),
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white,
+                    minimumSize: const Size(0, 46),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    textStyle: AppTypography.of(context).titleMedium!.copyWith(fontWeight: FontWeight.w800),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(child: Text(label, textAlign: TextAlign.center)),
+                      if (advance) ...[
+                        const SizedBox(width: 8),
+                        if (loading)
+                          const SizedBox.square(
+                            dimension: 17,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        else
+                          const Icon(Icons.arrow_forward_rounded),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMaterialProcessing() {
+    final file = _pendingUpload;
+    final progress = _extractingMaterial ? null : _uploadPercent;
+    return Semantics(
+      liveRegion: true,
+      child: AppCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (file != null) ...[
+              Text(file.name, style: AppTypography.of(context).titleMedium),
+              const SizedBox(height: 8),
+            ],
+            Text(
+              _extractingMaterial
+                  ? 'Preparing document…'
+                  : progress == null
+                  ? 'Uploading document…'
+                  : 'Uploading document… $progress%',
+            ),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: progress == null ? null : progress / 100),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildStep1AddMaterial(
     StudyPlanModel plan,
     StudyPlanSetupNotifier notifier,
@@ -862,20 +1111,40 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Step 1 of 7',
+          'Step ${_currentStep + 1} of ${_StudyPlanStep.values.length}',
           style: AppTypography.of(
             context,
-          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
+          ).labelMedium!.copyWith(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            color: AppColors.of(context).foreground(AppColors.studyWizardPrimary),
+          ),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          'Add Study Material',
+          'Add study material',
           style: AppTypography.of(
             context,
-          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
+          ).titleLarge!.copyWith(fontSize: 24, fontWeight: FontWeight.w800),
         ),
-        const SizedBox(height: AppSpacing.md),
-        if (plan.documentId != null && plan.documentId!.isNotEmpty)
+        const SizedBox(height: 6),
+        Text('Choose a document to get started.', style: AppTypography.of(context).bodyLarge),
+        const SizedBox(height: 22),
+        if (_sourceError case final message?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: AppErrorView(
+              title: 'Couldn’t open study material',
+              message: _pendingUpload == null
+                  ? message
+                  : '${_pendingUpload!.name}\n$message',
+              retryLabel: 'Retry',
+              onRetry: () => _loadSource(file: _pendingUpload),
+            ),
+          ),
+        if (_isProcessing)
+          _buildMaterialProcessing()
+        else if (plan.documentId != null && plan.documentId!.isNotEmpty)
           AppCard(
             padding: const EdgeInsets.all(AppSpacing.md),
             child: Row(
@@ -940,12 +1209,10 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
                                 _sourceError = null;
                               });
                               notifier.clearDocument();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Document removed'),
-                                  behavior: SnackBarBehavior.floating,
-                                  duration: Duration(seconds: 2),
-                                ),
+                              ScaffoldMessenger.of(context).showFeedback(
+                                'Document removed',
+                                tone: FeedbackTone.success,
+                                duration: Duration(seconds: 2),
                               );
                             },
                       style: TextButton.styleFrom(
@@ -964,63 +1231,8 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
             ),
           )
         else
-          InkWell(
-            onTap: _isProcessing || widget.editPlanId != null
-                ? null
-                : _pickFile,
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              decoration: BoxDecoration(
-                color: AppColors.of(context).surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: AppColors.of(context).border,
-                  style: BorderStyle.solid,
-                ),
-              ),
-              child: Column(
-                children: [
-                  Icon(
-                    Icons.upload_file_rounded,
-                    size: 48,
-                    color: AppColors.of(context).primaryAccent,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Text(
-                    'Upload Study Material',
-                    style: AppTypography.of(
-                      context,
-                    ).titleMedium!.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'PDF, PPTX, DOCX, TXT',
-                    style: AppTypography.of(context).bodySmall!.copyWith(
-                      color: AppColors.of(context).textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: AppColors.of(context).border),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'Browse Files',
-                      style: AppTypography.of(
-                        context,
-                      ).labelMedium!.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          StudyMaterialUploadCard(
+            onBrowse: widget.editPlanId == null ? _pickFile : null,
           ),
       ],
     );
@@ -1081,13 +1293,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        mode.icon,
-                        color: isSelected
-                            ? AppColors.of(context).primaryDarkAccent
-                            : AppColors.of(context).textSecondary,
-                        size: 32,
-                      ),
+                      LearningCategoryIcon(mode.category, size: 44),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
                         mode.label,
@@ -1131,915 +1337,520 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
     AsyncValue<StudyRecommendation>? recommendationState,
     StudyRecommendationKey? recommendationKey,
   ) {
+    final colors = AppColors.of(context);
+    final type = AppTypography.of(context);
+    final olive = colors.foreground(AppColors.studyWizardPrimary);
+    final outline = colors.outline(const Color(0xFFD6D9CE));
+    final title = type.titleLarge!.copyWith(fontSize: 18, fontWeight: FontWeight.w800);
     final rules = _rules();
-    final recommendation = recommendationState?.valueOrNull;
-    final proposed = recommendation?.schedule;
-    final days = proposed?.duration;
-    final words = recommendation?.wordCount ?? plan.wordCount;
-    final loading = recommendationState?.isLoading ?? false;
-    void applyRecommendation() {
-      if (recommendation == null || proposed == null) return;
-      if (!notifier.applyRecommendation(recommendation)) {
-        if (recommendationKey != null) {
-          _refreshRecommendation(recommendationKey);
-        }
-        _showError(
-          'The suggested schedule is no longer available. Review the refreshed recommendation or choose times manually.',
-        );
-        return;
-      }
-      setState(() {
-        _appliedRecommendation = recommendation;
-        _isCustomMode = false;
-        _shortPeriodWarningDismissed = false;
-      });
-    }
-
-    final isCustom =
-        _isCustomMode ||
-        (plan.totalDays != 1 &&
-            plan.totalDays != 7 &&
-            plan.totalDays != 14 &&
-            plan.totalDays != 30);
-
-    final isUsingRecommended =
-        proposed != null &&
-        _appliedRecommendation?.sourceId == plan.documentId &&
-        _appliedRecommendation?.contentType == plan.contentType &&
-        _appliedRecommendation?.schedule?.matches(plan) == true &&
-        proposed.matches(plan);
-
-    final baseStart = plan.effectiveStartDate ?? rules.today;
-    bool canApplyDuration(int days) =>
-        rules.allowsDate(baseStart) &&
-        rules.allowsDate(StudyScheduleRules.endForDuration(baseStart, days));
-
-    void applyDuration(int days) {
-      setState(() => _isCustomMode = false);
-      notifier.setDateRange(
-        baseStart,
-        StudyScheduleRules.endForDuration(baseStart, days),
-      );
-    }
-
-    // Preset configurations
-    final presets = [
-      {
-        'label': days == 1 ? '1 Day · Recommended' : '1 Day',
-        'days': 1,
-        'isSelected':
-            !isCustom && plan.effectiveEndDate != null && plan.totalDays == 1,
-        'onTap': () => applyDuration(1),
-      },
-      {
-        'label': days == 7 ? '1 Week · Recommended' : '1 Week',
-        'days': 7,
-        'isSelected': !isCustom && plan.totalDays == 7,
-        'onTap': () => applyDuration(7),
-      },
-      {
-        'label': days == 14 ? '2 Weeks · Recommended' : '2 Weeks',
-        'days': 14,
-        'isSelected': !isCustom && plan.totalDays == 14,
-        'onTap': () => applyDuration(14),
-      },
-      {
-        'label': days == 30 ? '1 Month · Recommended' : '1 Month',
-        'days': 30,
-        'isSelected': !isCustom && plan.totalDays == 30,
-        'onTap': () => applyDuration(30),
-      },
-      {
-        'label': 'Custom',
-        'days': -1,
-        'isSelected': isCustom,
-        'onTap': () {
-          setState(() => _isCustomMode = true);
-        },
-      },
-    ];
+    final start = plan.effectiveStartDate;
+    final end = plan.effectiveEndDate;
+    final calendarDays = start == null || end == null ? 0 : plan.totalDays;
+    final studyDays = calendarDays == 0 ? 0 : plan.selectedStudyDays;
+    final baseStart = start != null && rules.allowsDate(start) ? start : rules.today;
+    final eligible = plan.applicableWeekdays;
+    final suggestion = recommendationState?.valueOrNull;
+    const presets = [(1, '1 Day'), (7, '1 Week'), (14, '2 Weeks'), (30, '1 Month')];
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Step 3 of 7',
-          style: AppTypography.of(
-            context,
-          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
+        Text('Step 3 of 7', style: type.labelLarge!.copyWith(color: olive, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        Text('Study period', style: type.titleLarge!.copyWith(fontSize: 27, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 16),
+        StudyRecommendationCard(
+          recommendation: suggestion,
+          loading: recommendationState?.isLoading ?? false,
+          applied: suggestion?.schedule?.matches(plan) ?? false,
+          onApply: () {
+            if (suggestion != null && !notifier.applyRecommendation(suggestion)) {
+              if (recommendationKey != null) _refreshRecommendation(recommendationKey);
+              _showError('That recommendation is no longer available. Choose dates manually or apply the refreshed suggestion.');
+            }
+          },
         ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          'Choose your study period',
-          style: AppTypography.of(
-            context,
-          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          'Select how long you want to spread your revision.',
-          style: AppTypography.of(
-            context,
-          ).bodyMedium!.copyWith(color: AppColors.of(context).textSecondary),
-        ),
-        const SizedBox(height: AppSpacing.md),
-
-        // Document Workload Context Card
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        const SizedBox(height: 22),
+        Text('Duration', style: title),
+        const SizedBox(height: 12),
+        DecoratedBox(
           decoration: BoxDecoration(
-            color: AppColors.of(context).surface,
+            color: colors.surface,
+            border: Border.all(color: outline),
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.of(context).border),
           ),
-          child: Row(
-            children: [
-              Icon(
-                _getFileIcon(plan.fileName),
-                size: 20,
-                color: AppColors.of(context).primaryAccent,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  '${plan.fileName ?? plan.documentTitle ?? "Document"}'
-                  '${words == null ? '' : ' • ${_formatNumber(words)} extracted words'}',
-                  style: AppTypography.of(context).bodySmall!.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.of(context).textPrimary,
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Row(
+              children: [
+                for (final (index, (days, label)) in presets.indexed) ...[
+                  if (index > 0)
+                    SizedBox(
+                      width: 1,
+                      height: 26,
+                      child: ColoredBox(
+                        color: calendarDays != days && calendarDays != presets[index - 1].$1
+                            ? outline
+                            : Colors.transparent,
+                      ),
+                    ),
+                  Expanded(
+                    child: _periodChoice(
+                      label: label,
+                      selected: calendarDays == days,
+                      filled: true,
+                      onTap: rules.allowsDate(StudyScheduleRules.endForDuration(baseStart, days))
+                          ? () => notifier.setDateRange(baseStart, StudyScheduleRules.endForDuration(baseStart, days))
+                          : null,
+                    ),
                   ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _periodDateTile('Start date', start, () => _pickPeriodDate(plan, notifier, startField: true))),
+              const SizedBox(width: 10),
+              Expanded(child: _periodDateTile('End date', end, () => _pickPeriodDate(plan, notifier, startField: false))),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.md),
-
-        StudyRecommendationCard(
-          recommendation: recommendation,
-          loading: loading,
-          applied: isUsingRecommended,
-          onApply: applyRecommendation,
-        ),
-        const SizedBox(height: AppSpacing.md),
-
-        // Quick Duration Presets Row
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: presets.map((preset) {
-            final isSelected = preset['isSelected'] as bool;
-            final label = preset['label'] as String;
-            final onTap = preset['onTap'] as VoidCallback;
-            final days = preset['days'] as int;
-            final available = days < 0 || canApplyDuration(days);
-
-            return Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: available ? onTap : null,
-                borderRadius: BorderRadius.circular(8),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? AppColors.primaryDark
-                        : AppColors.of(context).surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isSelected
-                          ? AppColors.primaryDark
-                          : AppColors.of(context).border,
-                      width: 1.2,
-                    ),
-                  ),
-                  child: Text(
-                    label,
-                    style: AppTypography.of(context).labelMedium!.copyWith(
-                      color: available
-                          ? (isSelected
-                                ? Colors.white
-                                : AppColors.of(context).textPrimary)
-                          : Theme.of(context).disabledColor,
-                      fontWeight: isSelected
-                          ? FontWeight.w700
-                          : FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-
-        // Date-Range Calendar
-        AppCalendar(
-          startDate: plan.startDate,
-          endDate: plan.endDate,
-          firstDate: rules.today,
-          lastDate: StudyScheduleRules.day(rules.today, 365),
-          selectableDay: rules.allowsDate,
-          currentDate: rules.today,
-          onRangeChanged: (start, end) {
-            setState(() => _isCustomMode = true);
-            notifier.setDateRange(start, end);
-          },
-        ),
-
-        // Study Period Range Summary Card
-        if (plan.effectiveStartDate != null) ...[
-          const SizedBox(height: AppSpacing.md),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.of(context).primaryLight.withValues(alpha: 0.3),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: AppColors.primary.withValues(alpha: 0.3),
-              ),
+        const SizedBox(height: 22),
+        Row(
+          children: [
+            Expanded(child: Text('Study days', style: title)),
+            TextButton(
+              onPressed: eligible.isEmpty || eligible.every(plan.weekdays.contains)
+                  ? null
+                  : notifier.selectAllStudyDays,
+              child: Text('Select all', style: type.labelLarge!.copyWith(color: olive, fontWeight: FontWeight.w700)),
             ),
-            child: Row(
+          ],
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            for (var index = 0; index < _dayNames.length; index++) ...[
+              if (index > 0) const SizedBox(width: 5),
+              Expanded(
+                child: _periodChoice(
+                  label: _dayNames[index],
+                  selected: eligible.contains(index + 1) && plan.weekdays.contains(index + 1),
+                  onTap: eligible.contains(index + 1)
+                      ? () => notifier.toggleWeekday(index + 1)
+                      : null,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 22),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border.all(color: outline),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Text.rich(
+            TextSpan(
+              style: type.bodyMedium!.copyWith(color: colors.textPrimary),
               children: [
-                Icon(
-                  Icons.calendar_month_rounded,
-                  color: AppColors.of(context).primaryDarkAccent,
+                TextSpan(
+                  text: '$studyDays ${studyDays == 1 ? 'study day' : 'study days'}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Study period',
-                        style: AppTypography.of(context).labelMedium!.copyWith(
-                          color: AppColors.of(context).textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        plan.endDate == null
-                            ? '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year} → Select an end date'
-                            : (plan.totalDays == 1
-                                  ? '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year}'
-                                  : '${plan.effectiveStartDate!.day} ${_getMonth(plan.effectiveStartDate!.month)} ${plan.effectiveStartDate!.year} → ${plan.effectiveEndDate!.day} ${_getMonth(plan.effectiveEndDate!.month)} ${plan.effectiveEndDate!.year}'),
-                        style: AppTypography.of(context).titleSmall!.copyWith(
-                          color: AppColors.of(context).primaryDarkAccent,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: plan.endDate == null
-                        ? AppColors.of(context).textSecondary
-                        : AppColors.primaryDark,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    plan.endDate == null
-                        ? 'Selecting...'
-                        : (plan.totalDays == 1
-                              ? '1 day'
-                              : '${plan.totalDays} days'),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
+                TextSpan(
+                  text: '  ·  $calendarDays ${calendarDays == 1 ? 'calendar day' : 'calendar days'}',
+                  style: TextStyle(color: colors.textSecondary),
                 ),
               ],
             ),
           ),
-        ],
-
-        // Subtle Large Document Warning (if selected duration is much shorter than recommended)
-        if (days != null &&
-            days > 3 &&
-            plan.effectiveEndDate != null &&
-            plan.totalDays < (days / 2).round() &&
-            !_shortPeriodWarningDismissed) ...[
-          const SizedBox(height: AppSpacing.md),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.of(context).warning.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: AppColors.of(context).warning.withValues(alpha: 0.4),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      color: AppColors.of(context).warning,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'This is a short period for the document. You can keep ${plan.totalDays} days and customize the workload.',
-                        style: AppTypography.of(context).bodySmall!.copyWith(
-                          color: AppColors.of(context).textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () {
-                        setState(() => _shortPeriodWarningDismissed = true);
-                      },
-                      child: Text(
-                        'Keep ${plan.totalDays} days',
-                        style: TextStyle(
-                          color: AppColors.of(context).textSecondary,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      onPressed: !loading ? applyRecommendation : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryDark,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        minimumSize: const Size(0, 32),
-                      ),
-                      child: Text(
-                        'Use Recommended $days days',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ],
     );
+  }
+
+  Widget _periodChoice({
+    required String label,
+    required bool selected,
+    required VoidCallback? onTap,
+    bool filled = false,
+  }) {
+    final colors = AppColors.of(context);
+    const olive = AppColors.studyWizardPrimary;
+    final accent = colors.foreground(olive);
+    final background = selected
+        ? (filled ? olive : colors.primaryLight)
+        : (filled ? Colors.transparent : colors.surface);
+    final foreground = onTap == null
+        ? colors.textSecondary.withValues(alpha: 0.55)
+        : selected ? (filled ? Colors.white : accent) : colors.textPrimary;
+    final radius = BorderRadius.circular(8);
+    return Semantics(
+      key: ValueKey('study-period-$label'),
+      button: true,
+      selected: selected,
+      enabled: onTap != null,
+      child: Material(
+        color: background,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: filled ? BorderSide.none : BorderSide(
+            color: selected ? accent : colors.outline(const Color(0xFFD6D9CE)),
+          ),
+        ),
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(label, style: AppTypography.of(context).labelLarge!.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: foreground,
+                  )),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _periodDateTile(String label, DateTime? date, VoidCallback onTap) {
+    final colors = AppColors.of(context);
+    final type = AppTypography.of(context);
+    final radius = BorderRadius.circular(9);
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: colors.outline(const Color(0xFFD6D9CE))),
+      ),
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(label, style: type.bodySmall!.copyWith(color: colors.textSecondary)),
+                    const SizedBox(height: 5),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        date == null ? 'Choose date' : '${date.day} ${_getMonth(date.month)} ${date.year}',
+                        style: type.titleLarge!.copyWith(fontSize: 19, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 5),
+              Icon(Icons.calendar_month_outlined, size: 22, color: colors.foreground(AppColors.studyWizardPrimary)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickPeriodDate(
+    StudyPlanModel plan,
+    StudyPlanSetupNotifier notifier, {
+    required bool startField,
+  }) async {
+    final rules = _rules();
+    final previousStart = plan.effectiveStartDate;
+    final previousEnd = plan.effectiveEndDate;
+    final start = previousStart != null && rules.allowsDate(previousStart) ? previousStart : null;
+    final first = startField ? rules.today : start ?? rules.today;
+    final horizon = StudyScheduleRules.day(rules.today, 365);
+    final periodLimit = StudyScheduleRules.endForDuration(first, 90);
+    final last = startField || horizon.isBefore(periodLimit) ? horizon : periodLimit;
+    final current = (startField ? previousStart : previousEnd) ?? first;
+    final initial = current.isBefore(first) ? first : current.isAfter(last) ? last : current;
+
+    final picked = await showDatePicker(
+      context: context,
+      currentDate: rules.today,
+      firstDate: first,
+      lastDate: last,
+      initialDate: initial,
+      helpText: startField ? 'Select start date' : 'Select end date',
+    );
+    if (!mounted || picked == null || _step != _StudyPlanStep.period) return;
+    if (!_rules().allowsDate(picked)) {
+      _showError('Choose a current or future study date.');
+      return;
+    }
+    if (startField) {
+      final end = previousEnd != null && !previousEnd.isBefore(picked) &&
+              !previousEnd.isAfter(StudyScheduleRules.endForDuration(picked, 90))
+          ? previousEnd
+          : null;
+      notifier.setDateRange(picked, end);
+    } else {
+      notifier.setDateRange(start, picked);
+    }
   }
 
   Widget _buildStep4TimeWindow(
     StudyPlanModel plan,
     StudyPlanSetupNotifier notifier,
   ) {
+    final colors = AppColors.of(context);
+    final type = AppTypography.of(context);
+    final olive = colors.foreground(AppColors.studyWizardPrimary);
+    final start = TimeOfDay(hour: plan.activeStartHour, minute: plan.activeStartMinute);
+    final end = TimeOfDay(hour: plan.activeEndHour, minute: plan.activeEndMinute);
+    final remaining = _rules().remainingTodayMinutes(plan);
+    final duration = plan.activeWindowMinutes;
+    final hint = switch (remaining) {
+      0 when duration > 0 && plan.totalDays > 1 =>
+        'No time remains in today’s window. Reminders can still start on a later selected day.',
+      final int minutes when minutes > 0 && minutes < duration =>
+        'The start time has passed. Reminders will use the remaining window today (${StudyPlanModel.durationLabel(minutes)}).',
+      _ => 'Reminders are scheduled only in this window.',
+    };
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Step 4 of 7',
-          style: AppTypography.of(
-            context,
-          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          'When should we send notifications?',
-          style: AppTypography.of(
-            context,
-          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: AppSpacing.xl),
-        Row(
-          children: [
-            Expanded(
-              child: _buildTimePickerBox(
-                context: context,
-                plan: plan,
-                label: 'FROM',
-                hour: plan.activeStartHour,
-                minute: plan.activeStartMinute,
-                onChanged: (time) {
-                  notifier.setActiveHours(
-                    startHour: time.hour,
-                    startMinute: time.minute,
-                    endHour: plan.activeEndHour,
-                    endMinute: plan.activeEndMinute,
-                  );
-                },
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Icon(
-              Icons.arrow_forward_rounded,
-              color: AppColors.of(context).textSecondary,
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: _buildTimePickerBox(
-                context: context,
-                plan: plan,
-                label: 'TO',
-                hour: plan.activeEndHour,
-                minute: plan.activeEndMinute,
-                onChanged: (time) {
-                  notifier.setActiveHours(
-                    startHour: plan.activeStartHour,
-                    startMinute: plan.activeStartMinute,
-                    endHour: time.hour,
-                    endMinute: time.minute,
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xl),
-        if (plan.activeWindowMinutes > 0)
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.of(context).primaryLight,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.access_time_filled_rounded,
-                  color: AppColors.of(context).primaryDarkAccent,
+        Text('Step 4 of 7', style: type.labelLarge!.copyWith(color: olive, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        Text('Study time', style: type.titleLarge!.copyWith(fontSize: 27, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 3),
+        Text('Choose your reminder hours.', style: type.bodyMedium!.copyWith(color: colors.textSecondary)),
+        const SizedBox(height: 26),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _buildTimePickerBox(
+                  label: 'Start time',
+                  time: start,
+                  onTap: () => _pickStudyTime(plan, notifier, start, isStart: true),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Flexible(
-                  child: Text(
-                    'Study window: ${plan.windowDurationLabel}${_rules().remainingTodayMinutes(plan) == null ? '' : '\nToday remaining: ${StudyPlanModel.durationLabel(_rules().remainingTodayMinutes(plan)!)}'}',
-                    style: AppTypography.of(context).titleSmall!.copyWith(
-                      color: AppColors.of(context).primaryDarkAccent,
-                      fontWeight: FontWeight.w600,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _buildTimePickerBox(
+                  label: 'End time',
+                  time: end,
+                  onTap: () => _pickStudyTime(plan, notifier, end, isStart: false),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 23),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: colors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.schedule_rounded, color: olive, size: 23),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Daily study window', style: type.labelLarge!.copyWith(fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      duration > 0 ? plan.windowDurationLabel : '—',
+                      textAlign: TextAlign.end,
+                      style: type.titleMedium!.copyWith(color: olive, fontWeight: FontWeight.w800),
                     ),
                   ),
-                ),
-              ],
-            ),
-          )
-        else
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.of(context).error.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.error_outline_rounded,
-                  color: AppColors.of(context).error,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Text(
-                  'End time must be after start time.',
-                  style: AppTypography.of(context).titleSmall!.copyWith(
-                    color: AppColors.of(context).error,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _buildStudyTimeline(start.hour * 60 + start.minute, end.hour * 60 + end.minute),
+            ],
           ),
+        ),
+        const SizedBox(height: 15),
+        Text(hint, style: type.bodyMedium!.copyWith(color: colors.textSecondary)),
       ],
     );
   }
 
   Widget _buildTimePickerBox({
-    required BuildContext context,
-    required StudyPlanModel plan,
     required String label,
-    required int hour,
-    required int minute,
-    required ValueChanged<TimeOfDay> onChanged,
+    required TimeOfDay time,
+    required VoidCallback onTap,
   }) {
-    final period = hour >= 12 ? 'PM' : 'AM';
-    final h = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour);
-    final m = minute.toString().padLeft(2, '0');
-    final timeStr = '$h:$m $period';
-
-    return InkWell(
-      onTap: () async {
-        final time = await showDialog<TimeOfDay>(
-          context: context,
-          builder: (_) => StudyTimePicker(
-            plan: plan,
-            isStart: label == 'FROM',
-            initialTime: TimeOfDay(hour: hour, minute: minute),
-          ),
-        );
-        if (mounted &&
-            time != null &&
-            _rules().allowsTime(
-              plan,
-              time.hour * 60 + time.minute,
-              isStart: label == 'FROM',
-            )) {
-          onChanged(time);
-        }
-      },
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: AppColors.of(context).surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.of(context).border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: AppTypography.of(context).labelMedium!.copyWith(
-                color: AppColors.of(context).textSecondary,
+    final colors = AppColors.of(context);
+    final type = AppTypography.of(context);
+    final radius = BorderRadius.circular(10);
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: colors.outline(const Color(0xFFBFC8B7))),
+      ),
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(label, style: type.bodySmall!.copyWith(color: colors.textSecondary)),
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        MaterialLocalizations.of(context).formatTimeOfDay(time),
+                        style: type.titleLarge!.copyWith(fontSize: 21, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              timeStr,
-              style: AppTypography.of(
-                context,
-              ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
-            ),
-          ],
+              const SizedBox(width: 6),
+              Icon(Icons.schedule_rounded, color: colors.foreground(AppColors.studyWizardPrimary), size: 23),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildStep5Frequency(
-    StudyPlanModel plan,
-    StudyPlanSetupNotifier notifier,
-    StudySchedulePreview preview,
-  ) {
-    final count = plan.maxNotifications;
-    final canIncrease =
-        count > 0 && count < StudyPlanModel.maxDailyNotifications;
-    final unit = plan.customIntervalUnit;
-    final needsConfirmation = preview.needsConfirmation(plan);
-    final todayOnly =
-        plan.totalDays == 1 && plan.effectiveStartDate == _rules().today;
-    final feedback =
-        preview.error ??
-        (needsConfirmation
-            ? 'Only ${preview.sessionCount} reminders fit. Confirm or adjust the study window.${todayOnly ? ' You can also choose tomorrow.' : ''}'
-            : preview.isPartial(plan)
-            ? 'Planned reminders confirmed.'
-            : 'Reminders will be at least ${plan.intervalMinutes} minutes apart, with up to $count each day.');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Step 5 of 7',
-          style: AppTypography.of(
-            context,
-          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          'How often should we notify you?',
-          style: AppTypography.of(
-            context,
-          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: AppSpacing.xl),
-
-        Text(
-          'Minimum time between reminders',
-          style: AppTypography.of(
-            context,
-          ).titleSmall!.copyWith(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Wrap(
-          spacing: AppSpacing.md,
-          runSpacing: AppSpacing.md,
-          children: [...StudyScheduleRules.intervalOptions, null].map((mins) {
-            final isSelected = mins == null
-                ? unit != null
-                : unit == null && plan.intervalMinutes == mins;
-            return Semantics(
-              selected: isSelected,
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: mins == null
-                      ? notifier.selectCustomInterval
-                      : () => notifier.setIntervalMinutes(mins),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Ink(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
+  Widget _buildStudyTimeline(int start, int end) {
+    final colors = AppColors.of(context);
+    const labels = ['12 AM', '6 AM', '12 PM', '6 PM', '12 AM'];
+    const minutesInDay = 24 * 60;
+    return ExcludeSemantics(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final labelWidth = width / labels.length;
+          final trackWidth = width - labelWidth;
+          final trackLeft = labelWidth / 2;
+          return SizedBox(
+            height: 44,
+            child: Stack(
+              children: [
+                Positioned(
+                  left: trackLeft,
+                  width: trackWidth,
+                  top: 0,
+                  height: 11,
+                  child: DecoratedBox(
+                    key: const ValueKey('study-time-timeline-track'),
                     decoration: BoxDecoration(
-                      color: isSelected
-                          ? AppColors.primary
-                          : AppColors.of(context).surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isSelected
-                            ? AppColors.primary
-                            : AppColors.of(context).border,
-                        width: 1.5,
-                      ),
+                      color: colors.tintedSurface(const Color(0xFFE6EDD6)),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Text(
-                      mins == null
-                          ? 'Custom'
-                          : (mins == 60 ? '1 hour' : '$mins min'),
-                      style: AppTypography.of(context).titleSmall!.copyWith(
-                        color: isSelected
-                            ? Colors.white
-                            : AppColors.of(context).textPrimary,
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w600,
+                  ),
+                ),
+                if (end > start)
+                  Positioned(
+                    left: trackLeft + trackWidth * start / minutesInDay,
+                    width: trackWidth * (end - start) / minutesInDay,
+                    top: 0,
+                    height: 11,
+                    child: DecoratedBox(
+                      key: const ValueKey('study-time-timeline-window'),
+                      decoration: BoxDecoration(
+                        color: colors.foreground(AppColors.studyWizardPrimary),
+                        borderRadius: BorderRadius.circular(6),
                       ),
                     ),
                   ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-        if (unit != null) ...[
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: StudyScheduleNumberField(
-                  key: const ValueKey('custom-interval-input'),
-                  label: 'Interval',
-                  value: plan.customIntervalInput,
-                  onChanged: notifier.setCustomIntervalInput,
-                  style: AppTypography.of(context).bodyMedium!,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              DropdownButton<StudyIntervalUnit>(
-                key: const ValueKey('custom-interval-unit'),
-                value: unit,
-                onChanged: (unit) {
-                  if (unit != null) notifier.setCustomIntervalUnit(unit);
-                },
-                items: [
-                  for (final option in StudyIntervalUnit.values)
-                    DropdownMenuItem(value: option, child: Text(option.label)),
-                ],
-              ),
-            ],
-          ),
-        ],
-
-        const SizedBox(height: AppSpacing.xl),
-
-        Text(
-          'Maximum notifications per day',
-          style: AppTypography.of(
-            context,
-          ).titleSmall!.copyWith(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.of(context).surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.of(context).border, width: 1.5),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: plan.maxNotifications > 1
-                      ? () => notifier.setMaxNotifications(
-                          plan.maxNotifications - 1,
-                        )
-                      : null,
-                  borderRadius: const BorderRadius.horizontal(
-                    left: Radius.circular(10),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Icon(
-                      Icons.remove_rounded,
-                      color: plan.maxNotifications > 1
-                          ? AppColors.of(context).primaryAccent
-                          : AppColors.of(
-                              context,
-                            ).textSecondary.withValues(alpha: 0.3),
-                      size: 24,
-                    ),
-                  ),
-                ),
-              ),
-              Container(
-                width: 56,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  border: Border.symmetric(
-                    vertical: BorderSide(
-                      color: AppColors.of(context).border,
-                      width: 1.5,
-                    ),
-                  ),
-                ),
-                child: StudyScheduleNumberField(
-                  key: const ValueKey('daily-notification-count'),
-                  label: 'Maximum notifications per day',
-                  value: plan.notificationCountText,
-                  onChanged: notifier.setNotificationCountInput,
-                  style: AppTypography.of(
-                    context,
-                  ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
-                  compact: true,
-                ),
-              ),
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: canIncrease
-                      ? () => notifier.setMaxNotifications(
-                          plan.maxNotifications + 1,
-                        )
-                      : null,
-                  borderRadius: const BorderRadius.horizontal(
-                    right: Radius.circular(10),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Icon(
-                      Icons.add_rounded,
-                      color: canIncrease
-                          ? AppColors.of(context).primaryAccent
-                          : Theme.of(context).disabledColor,
-                      size: 24,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        _buildSessionStats(plan, preview),
-        if (plan.contentType != null) ...[
-          const SizedBox(height: AppSpacing.md),
-          if (plan.contentType == LearningMode.summary)
-            _buildDropdown(label: 'Summary length', options: const ['Short', 'Medium', 'Detailed'], value: plan.summaryLength, onChanged: (value) { if (value != null) notifier.setSummaryLength(value); })
-          else
-            _buildDropdown(
-              label: '${plan.contentType == LearningMode.quiz ? 'Questions' : plan.contentType == LearningMode.flashcards ? 'Flashcards' : 'Key points'} per reminder',
-              options: ({3, 5, 10, 15, 20, if (plan.contentType != LearningMode.keyPoints) 50, plan.itemsPerSession}.toList()..sort()).map((count) => '$count').toList(),
-              value: '${plan.itemsPerSession}',
-              onChanged: (value) {
-                final count = int.tryParse(value ?? '');
-                if (count == null) return;
-                switch (plan.contentType) {
-                  case LearningMode.quiz: notifier.setQuizQuestionCount(count);
-                  case LearningMode.flashcards: notifier.setFlashcardCount(count);
-                  case LearningMode.keyPoints: notifier.setKeyPointCount(count);
-                  default: break;
-                }
-              },
-            ),
-        ],
-
-        const SizedBox(height: AppSpacing.xl),
-
-        if (preview.error != null || needsConfirmation)
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.of(context).warning.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: AppColors.of(context).warning.withValues(alpha: 0.3),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      color: AppColors.of(context).warning,
-                      size: 20,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        feedback,
-                        style: AppTypography.of(context).bodyMedium!.copyWith(
-                          color: AppColors.of(context).textPrimary,
-                          fontWeight: FontWeight.w600,
+                for (var index = 0; index < labels.length; index++)
+                  Positioned(
+                    left: trackWidth * index / (labels.length - 1),
+                    width: labelWidth,
+                    top: 15,
+                    bottom: 0,
+                    child: Column(
+                      children: [
+                        Container(width: 1, height: 6, color: colors.textSecondary),
+                        const SizedBox(height: 3),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(labels[index], style: AppTypography.of(context).labelSmall!.copyWith(color: colors.textSecondary)),
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (needsConfirmation) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  AppButton.outline(
-                    label:
-                        'Confirm ${preview.sessionCount} ${preview.sessionCount == 1 ? 'session' : 'sessions'}',
-                    wrapLabel: true,
-                    onPressed: () =>
-                        notifier.confirmAvailableSessions(preview.timestamps),
-                  ),
-                ],
-              ],
-            ),
-          )
-        else
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.sm,
-            ),
-            decoration: BoxDecoration(
-              color: AppColors.of(context).success.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: AppColors.of(context).success.withValues(alpha: 0.2),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.check_circle_outline_rounded,
-                  color: AppColors.of(context).success,
-                  size: 20,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    feedback,
-                    style: AppTypography.of(context).bodySmall!.copyWith(
-                      color: AppColors.of(context).textPrimary,
-                      fontWeight: FontWeight.w500,
+                      ],
                     ),
                   ),
-                ),
               ],
             ),
-          ),
-      ],
+          );
+        },
+      ),
     );
   }
 
-  Widget _buildSessionStats(StudyPlanModel plan, StudySchedulePreview preview) {
-    final style = AppTypography.of(context).bodySmall!.copyWith(
-      color: AppColors.of(context).textSecondary,
-      fontWeight: FontWeight.w500,
+  Future<void> _pickStudyTime(
+    StudyPlanModel plan,
+    StudyPlanSetupNotifier notifier,
+    TimeOfDay initial, {
+    required bool isStart,
+  }) async {
+    final time = await showModalBottomSheet<TimeOfDay>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: false,
+      barrierColor: Colors.black38,
+      backgroundColor: AppColors.of(context).surface,
+      clipBehavior: Clip.antiAlias,
+      constraints: const BoxConstraints(maxWidth: 560),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => StudyTimePicker(plan: plan, isStart: isStart, initialTime: initial),
     );
-    if (preview.sessionCount == 0) {
-      return Text('No future sessions currently fit.', style: style);
+    if (!mounted || time == null) return;
+    final current = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
+    final error = _rules().timeSelectionError(current, time.hour * 60 + time.minute, isStart: isStart);
+    if (error != null) {
+      _showError(error);
+      return;
     }
-    final first = preview.slots.first;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: AppSpacing.xs,
-      children: [
-        Text(
-          '${preview.sessionCount} planned reminders across ${preview.validDays} study ${preview.validDays == 1 ? 'day' : 'days'}',
-          style: style,
-        ),
-        Text(
-          'First: ${MaterialLocalizations.of(context).formatShortMonthDay(first)} · ${TimeOfDay.fromDateTime(first).format(context)}',
-          style: style,
-        ),
-      ],
+    notifier.setActiveHours(
+      startHour: isStart ? time.hour : current.activeStartHour,
+      startMinute: isStart ? time.minute : current.activeStartMinute,
+      endHour: isStart ? current.activeEndHour : time.hour,
+      endMinute: isStart ? current.activeEndMinute : time.minute,
     );
   }
 
@@ -2047,9 +1858,18 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
     StudyPlanModel plan,
     StudyPlanSetupNotifier notifier,
   ) {
-    final quizCounts = {3, 5, 10, 20, 50, plan.quizQuestionCount}.toList()
-      ..sort();
-    final keyPointCounts = {5, 10, 15, 20, plan.keyPointCount}.toList()..sort();
+    final quizCounts = _contentQuantities(
+      plan,
+      [1, 2, 3, 5, 10, 20, 50],
+      plan.quizQuestionCount,
+      50,
+    );
+    final keyPointCounts = _contentQuantities(
+      plan,
+      [5, 10, 15, 20],
+      plan.keyPointCount,
+      20,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2072,10 +1892,16 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
           _buildConfigSection(
             title: 'Quiz Settings',
             children: [
+              if (widget.editPlanId == null)
+                const Text('One question per reminder · Three answer options')
+              else if (plan.quizQuestionCount == 1 &&
+                  plan.quizQuestionType == 'Single-Answer Multiple Choice')
+                const Text('One multiple-choice question per reminder')
+              else
               _buildDropdown(
-                label: 'Number of Questions',
-                options: quizCounts.map((count) => '$count Questions').toList(),
-                value: '${plan.quizQuestionCount} Questions',
+                label: 'Questions per reminder',
+                options: quizCounts.map((count) => '$count ${count == 1 ? 'question' : 'questions'}').toList(),
+                value: '${plan.quizQuestionCount} ${plan.quizQuestionCount == 1 ? 'question' : 'questions'}',
                 onChanged: (val) {
                   if (val != null) {
                     notifier.setQuizQuestionCount(
@@ -2096,11 +1922,16 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Keep selected difficulty'),
-                subtitle: const Text('Override adaptive difficulty for this plan.'),
+                subtitle: const Text(
+                  'Override adaptive difficulty for this plan.',
+                ),
                 value: plan.difficultyLocked,
                 onChanged: notifier.setDifficultyLocked,
               ),
               const SizedBox(height: AppSpacing.md),
+              if (widget.editPlanId != null &&
+                  (plan.quizQuestionCount != 1 ||
+                      plan.quizQuestionType != 'Single-Answer Multiple Choice'))
               _buildDropdown(
                 label: 'Question Type',
                 options: [
@@ -2187,17 +2018,21 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
           ),
         ],
       ),
-      child: ExpansionTile(
-        title: Text(
-          title,
-          style: AppTypography.of(
-            context,
-          ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              title,
+              style: AppTypography.of(
+                context,
+              ).titleSmall!.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            ...children,
+          ],
         ),
-        initiallyExpanded: true,
-        childrenPadding: const EdgeInsets.all(AppSpacing.lg).copyWith(top: 0),
-        shape: const Border(),
-        children: children,
       ),
     );
   }
@@ -2262,6 +2097,27 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
     );
   }
 
+  List<int> _contentQuantities(
+    StudyPlanModel plan,
+    List<int> presets,
+    int selected,
+    int maximum,
+  ) {
+    final limit = (plan.estimatedDistinctItems ?? maximum).clamp(1, maximum);
+    final reminders = _rules().preview(plan, checkQuantity: false).sessionCount;
+    final minimum = reminders == 0
+        ? 1
+        : (plan.requiredLearningSlots + reminders - 1) ~/ reminders;
+    return {
+      1,
+      2,
+      ...presets,
+      minimum.clamp(1, limit),
+      limit,
+      selected,
+    }.where((count) => count <= limit || count == selected).toList()..sort();
+  }
+
   Widget _buildFlashcardCountSelector(
     StudyPlanModel plan,
     StudyPlanSetupNotifier notifier,
@@ -2270,14 +2126,14 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Flashcards to Generate',
+          'Flashcards per reminder',
           style: AppTypography.of(
             context,
           ).titleSmall!.copyWith(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 4),
         Text(
-          'Creates a reusable notification pool.',
+          'Cards may be revisited across reminders.',
           style: AppTypography.of(
             context,
           ).bodySmall!.copyWith(color: AppColors.of(context).textSecondary),
@@ -2286,8 +2142,13 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
         Wrap(
           spacing: AppSpacing.md,
           runSpacing: AppSpacing.md,
-          children: ({10, 20, 30, 50, plan.flashcardCount}.toList()..sort())
-              .map((count) {
+          children:
+              _contentQuantities(
+                plan,
+                [10, 20, 30, 50],
+                plan.flashcardCount,
+                50,
+              ).map((count) {
                 final isSelected = plan.flashcardCount == count;
                 return Material(
                   color: Colors.transparent,
@@ -2325,8 +2186,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
                     ),
                   ),
                 );
-              })
-              .toList(),
+              }).toList(),
         ),
       ],
     );
@@ -2554,96 +2414,152 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
   }
 
   Widget _buildStep7Review(StudyPlanModel plan, StudySchedulePreview preview) {
+    final colors = AppColors.of(context);
+    final type = AppTypography.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Step 7 of 7',
-          style: AppTypography.of(
-            context,
-          ).labelMedium!.copyWith(color: AppColors.of(context).primaryAccent),
+        LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Review your plan',
+                  style: type.headlineMedium?.copyWith(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * 0.38,
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.primaryLight,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      'Step 7 of 7',
+                      textAlign: TextAlign.center,
+                      style: type.labelSmall?.copyWith(
+                        color: colors.primaryDarkAccent,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          'Review Study Plan',
-          style: AppTypography.of(
-            context,
-          ).titleLarge!.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: 12),
 
         StudyScheduleReview(
           plan: plan,
           preview: preview,
-          onEdit: _isProcessing ? null : (index) => _goToStep(_StudyPlanStep.values[index]),
-          coverageDetails: plan.requiredLearningSlots == 0 ? null : _buildCapacityFeedback(plan, preview, inline: true),
+          showCapacityWarning: !ref
+              .read(studyPlanSetupNotifierProvider(widget.documentId).notifier)
+              .remindersOnlyChanged,
+          onEdit: _isProcessing
+              ? null
+              : (index) => _goToStep(_StudyPlanStep.values[index]),
         ),
       ],
     );
   }
 
-  Widget _buildCapacityFeedback(StudyPlanModel plan, StudySchedulePreview preview, {bool inline = false}) {
+  Widget _buildCapacityFeedback(
+    StudyPlanModel plan,
+    StudySchedulePreview preview, {
+    bool inline = false,
+  }) {
     final available = preview.sessionCount * plan.itemsPerSession;
     final required = plan.requiredLearningSlots;
-    final insufficient = available < required;
+    final issue = plan.capacityError(preview.sessionCount);
+    final insufficient = issue != null;
     final colors = AppColors.of(context);
     final accent = insufficient ? colors.warning : colors.success;
     final preferences = ref.watch(studyCapacityPreferencesProvider).valueOrNull;
-    final delivery = preferences == null ? null : preview.deliveryUpperBound(
-      enabled: plan.notificationsEnabled && preferences['enabled'] == true,
-      dailyLimit: preferences['daily_limit'] as int?,
-      quietStart: preferences['quiet_enabled'] == true ? preferences['quiet_start'] as int? : null,
-      quietEnd: preferences['quiet_enabled'] == true ? preferences['quiet_end'] as int? : null,
-    );
+    final delivery = preferences == null
+        ? null
+        : preview.deliveryUpperBound(
+            enabled:
+                plan.notificationsEnabled && preferences['enabled'] == true,
+            dailyLimit: preferences['daily_limit'] as int?,
+            quietStart: preferences['quiet_enabled'] == true
+                ? preferences['quiet_start'] as int?
+                : null,
+            quietEnd: preferences['quiet_enabled'] == true
+                ? preferences['quiet_end'] as int?
+                : null,
+          );
     final details = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('$available available · $required estimated minimum',
-                style: AppTypography.of(context).bodyMedium?.copyWith(color: accent, fontWeight: FontWeight.w600)),
-            const SizedBox(height: AppSpacing.xs),
-            Text(insufficient
-                ? 'The selected source sections and essential material need more review slots. Adjust the schedule or content settings.'
-                : 'The planned review slots cover the estimated minimum. Generated material will still be checked for source coverage.',
-                style: AppTypography.of(context).bodySmall),
-            const SizedBox(height: AppSpacing.xs),
-            Text(delivery == null
-                ? 'Quiet Hours, account limits and other plans may affect actual notification delivery.'
-                : 'Up to $delivery of ${preview.sessionCount} notifications fit current account settings. Other active plans may use shared daily capacity.',
-                style: AppTypography.of(context).bodySmall),
-            if (insufficient && !inline) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Wrap(spacing: AppSpacing.sm, children: [
-                TextButton(onPressed: _isProcessing ? null : () => _goToStep(_StudyPlanStep.period), child: const Text('Study dates')),
-                if (_currentStep != 4) TextButton(onPressed: _isProcessing ? null : () => _goToStep(_StudyPlanStep.frequency), child: const Text('Notification frequency')),
-                if (_currentStep > 5) TextButton(onPressed: _isProcessing ? null : () => _goToStep(_StudyPlanStep.content), child: const Text('Content settings')),
-              ]),
-            ],
-          ],
-        );
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${preview.sessionCount} reminders x ${plan.itemsPerSession} items = $available review opportunities',
+          style: AppTypography.of(context).bodyMedium,
+        ),
+        Text(
+          '$required estimated items needed for source coverage',
+          style: AppTypography.of(context).bodySmall,
+        ),
+        if (plan.estimatedDistinctItems case final limit?)
+          Text(
+            'About $limit distinct items supported per reminder',
+            style: AppTypography.of(context).bodySmall,
+          ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          delivery == null
+              ? 'Account settings may affect notification delivery.'
+              : 'Up to $delivery of ${preview.sessionCount} reminders fit current account settings.',
+          style: AppTypography.of(context).bodySmall,
+        ),
+      ],
+    );
     if (inline) return details;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.md),
-      child: ExpansionTile(
-        initiallyExpanded: insufficient,
-        tilePadding: EdgeInsets.zero,
-        title: Text(insufficient ? 'More learning slots needed' : 'Learning coverage details', style: AppTypography.of(context).titleSmall?.copyWith(color: accent)),
-        children: [details],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (insufficient && _currentStep != 4) ...[
+            Text(
+              issue,
+              style: AppTypography.of(
+                context,
+              ).bodyMedium?.copyWith(color: accent),
+            ),
+            if ((plan.estimatedDistinctItems ?? 999) >= plan.itemsPerSession)
+              TextButton(
+                onPressed: () => _goToStep(_StudyPlanStep.frequency),
+                child: const Text('Adjust Schedule'),
+              ),
+          ],
+          ExpansionTile(
+            initiallyExpanded: false,
+            tilePadding: EdgeInsets.zero,
+            shape: const Border(),
+            collapsedShape: const Border(),
+            title: Text(
+              'Learning coverage details',
+              style: AppTypography.of(
+                context,
+              ).titleSmall?.copyWith(color: accent),
+            ),
+            children: [details],
+          ),
+        ],
       ),
     );
-  }
-
-  String _formatNumber(int number) {
-    final str = number.toString();
-    final buffer = StringBuffer();
-    int count = 0;
-    for (int i = str.length - 1; i >= 0; i--) {
-      buffer.write(str[i]);
-      count++;
-      if (count % 3 == 0 && i != 0) {
-        buffer.write(',');
-      }
-    }
-    return buffer.toString().split('').reversed.join('');
   }
 
   String _getMonth(int m) {

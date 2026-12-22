@@ -16,6 +16,13 @@ async function bindingFor(data) {
 const expired = data => !data.test && Date.now() >= Date.parse(data.expires);
 const choice = index => String.fromCharCode(65 + index);
 
+async function announceProgress(owner) {
+  try {
+    const tabs = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
+    for (const tab of tabs) tab.postMessage({type: 'studyQuizProgress', owner});
+  } catch (_) { /* The persisted change will also appear on refresh. */ }
+}
+
 async function receipt(data, binding, state) {
   if (!data.receipt || !binding) return;
   try {
@@ -56,17 +63,15 @@ async function show(data) {
     body = [item.question, ...item.options.map((option, i) => `${choice(i)}. ${option}`)].join('\n');
     if (data.feedback) {
       const result = data.feedback.accepted === data.feedback.correct ? 'Correct' : 'Incorrect';
-      body = `${result}. Answer ${choice(data.feedback.correct)}. ${data.feedback.explanation.slice(0, 180)}`;
-      if (index + 1 < data.items.length && !data.feedback.completed) {
+      const score = data.feedback.out_of == null ? '' : ` Score: ${data.feedback.score}/${data.feedback.out_of}.`;
+      const correctOption = item.options[data.feedback.correct];
+      body = `${result}. Answer ${choice(data.feedback.correct)}. ${correctOption}.${score}\n${data.feedback.explanation}`;
+      if (!data.feedback.completed && (data.feedback.next || (data.test && index + 1 < data.items.length))) {
         actions.push({action: 'next-quiz', title: 'Next Question'});
       }
-    } else if (data.directQuiz && (data.grant || item.demoFeedback) && (Notification.maxActions ?? 0) >= 2) {
-      if (data.group === 0 || data.group === 2) {
-        for (const answer of [data.group, data.group + 1]) {
-          actions.push({action: `answer-${answer}`, title: choice(answer)});
-        }
-      } else {
-        actions.push({action: 'group-0', title: 'A or B'}, {action: 'group-2', title: 'C or D'});
+    } else if (data.directQuiz && (data.grant || item.demoFeedback) && (Notification.maxActions ?? 0) >= 4) {
+      for (let answer = 0; answer < 4; answer++) {
+        actions.push({action: `answer-${answer}`, title: choice(answer)});
       }
     }
   } else if (data.mode === 'summary') {
@@ -146,6 +151,7 @@ async function interact(notification, action) {
     return;
   }
   const interaction = receipt(data, binding, 'interacted');
+  if (data.mode === 'task') await interaction;
   try {
     await handleAction(notification, action, data, binding);
   } finally {
@@ -163,22 +169,20 @@ async function handleAction(notification, action, data, binding) {
       } catch (_) { /* Open the task so the user can retry. */ }
     }
     notification.close();
-    await self.clients.openWindow(new URL(`#/tasks?taskId=${encodeURIComponent(data.task)}`, appUrl).href);
+    await self.clients.openWindow(new URL(`#/task-details/${encodeURIComponent(data.task)}`, appUrl).href);
     return;
   }
   if (data.mode === 'quiz' && data.directQuiz) {
-    if (action === 'group-0' || action === 'group-2') {
-      await show({...data, updated: true, group: Number(action.at(-1))});
-      return;
-    }
     if (action === 'next-quiz' && data.feedback) {
-      await show({...data, updated: true, group: null, feedback: null, index: (data.index || 0) + 1});
+      const next = data.feedback.next;
+      await show({...data, updated: true, feedback: null,
+        items: next ? [next] : data.items, index: next ? 0 : (data.index || 0) + 1});
       return;
     }
     if (/^answer-[0-3]$/.test(action) && !data.feedback) {
       const item = data.items[data.index || 0];
       const answer = Number(action.at(-1));
-      if (answer !== data.group && answer !== data.group + 1) return;
+      if ((Notification.maxActions ?? 0) < 4 || item.options.length !== 4) return;
       try {
         let feedback;
         if (data.test) {
@@ -191,6 +195,8 @@ async function handleAction(notification, action, data, binding) {
           });
           if (!response.ok) throw new Error('The quiz answer could not be saved.');
           feedback = await response.json();
+          // This message only prompts a fresh authenticated read in open app tabs.
+          await announceProgress(data.owner);
         }
         await show({...data, updated: true, feedback});
         return;
@@ -204,7 +210,9 @@ async function handleAction(notification, action, data, binding) {
       index: (data.index || 0) + (action === 'next' ? 1 : 0)});
     return;
   }
-  const target = new URL(`#/study-plans/${data.plan}/sessions/${data.session}`, appUrl);
+  const target = new URL(`#/study-plans/${data.plan}/sessions/${data.session}?notification=1`, appUrl);
+  const question = data.mode === 'quiz' ? data.items[data.index || 0]?.id : null;
+  if (question && !data.test) target.hash += `&question=${encodeURIComponent(question)}`;
   if (action === 'review') {
     if (data.test) {
       notification.close();
@@ -218,6 +226,7 @@ async function handleAction(notification, action, data, binding) {
       });
       if (response.ok) {
         notification.close();
+        await announceProgress(data.owner);
         return;
       }
     } catch (_) {

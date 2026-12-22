@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:summarizeai/app/theme/app_spacing.dart';
+
 import 'package:summarizeai/app/theme/app_theme.dart';
-import 'package:summarizeai/core/widgets/app_button.dart';
 import 'package:summarizeai/core/widgets/app_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:summarizeai/core/storage/storage_service.dart';
+import 'package:summarizeai/shared/providers/core_providers.dart';
 import 'package:summarizeai/features/study_plan/domain/models/study_plan_model.dart';
+import 'package:summarizeai/features/study_plan/data/repositories/api_study_plan_repository.dart';
+import 'package:summarizeai/features/study_plan/data/repositories/mock_study_plan_repository.dart';
 import 'package:summarizeai/features/study_plan/domain/services/study_schedule_rules.dart';
 import 'package:summarizeai/features/study_plan/presentation/widgets/study_schedule_review.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_plan_provider.dart';
@@ -13,8 +19,58 @@ import 'package:summarizeai/features/study_plan/presentation/providers/study_sch
 import 'package:summarizeai/features/study_plan/presentation/screens/study_plan_setup_screen.dart';
 
 void main() {
-  for (final (width, scale, dark, mode, quantity, total) in [
-    (320.0, 1.0, false, LearningMode.quiz, '5 MCQs', '20'),
+  testWidgets(
+    'save dialog blocks repeat submissions and dismisses on failure',
+    (tester) async {
+      final repo = _SlowStudyPlanRepository();
+      final provider = studyPlanSetupNotifierProvider(null);
+      final date = DateTime(2031, 12, 31);
+      SharedPreferences.setMockInitialValues({
+        'settings_notifications_enabled': false,
+      });
+      final storage = await StorageService.init();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            studyPlanRepositoryProvider.overrideWithValue(repo),
+            studyClockProvider.overrideWithValue(() => DateTime(2031, 12, 28)),
+            storageServiceProvider.overrideWithValue(storage),
+          ],
+          child: const MaterialApp(home: StudyPlanSetupScreen(initialStep: 6)),
+        ),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(StudyPlanSetupScreen)),
+      );
+      container.read(provider.notifier)
+        ..setDocument(
+          id: 'source',
+          title: 'Test study material',
+          topics: ['Selected text'],
+        )
+        ..selectContentType(LearningMode.summary)
+        ..setDateRange(date, date);
+      await tester.pumpAndSettle();
+
+      final create = find.text('Create Study Plan').last;
+      final createCenter = tester.getCenter(create);
+      await tester.tap(create);
+      await tester.pump();
+      expect(find.text('Creating plan…'), findsOneWidget);
+      await tester.tapAt(createCenter);
+      await tester.pump();
+      expect(repo.saves, 1);
+      repo.saveResult.completeError(
+        const StudyPlanRequestException('Connection interrupted.'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Creating plan…'), findsNothing);
+      expect(find.text('Connection interrupted.'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+    },
+  );
+  for (final (width, scale, dark, mode, quantity, _) in [
+    (320.0, 1.0, false, LearningMode.quiz, '1 MCQ', '4'),
     (360.0, 1.3, true, LearningMode.flashcards, '8 flashcards', '32'),
     (390.0, 1.0, false, LearningMode.summary, '1 summary portion', '2'),
     (430.0, 1.6, true, LearningMode.keyPoints, '5 key points', '20'),
@@ -88,110 +144,68 @@ void main() {
         await tester.pumpAndSettle();
 
         final card = find.byType(AppCard);
-        expect(card, findsOneWidget);
+        expect(card, findsNWidgets(2));
         Finder inCard(String value) =>
             find.descendant(of: card, matching: find.text(value));
-        final rect = tester.getRect(card);
-        expect(rect.left, AppSpacing.lg);
-        expect(rect.right, width - AppSpacing.lg);
-        expect(find.text('Review Study Plan'), findsOneWidget);
-        expect(inCard(longTitle), findsOneWidget);
-        expect(inCard('PDF · ${mode.label}'), findsOneWidget);
-        expect(inCard('Planned reminders'), findsOneWidget);
-        expect(inCard('Total learning items'), findsOneWidget);
-        expect(inCard(total), sameDay ? findsNWidgets(2) : findsOneWidget);
+        final rect = tester.getRect(card.first);
+        expect(rect.left, 16);
+        expect(rect.right, width - 16);
+        expect(find.text('Review your plan'), findsOneWidget);
         expect(
-          inCard(sameDay ? '2' : '4'),
-          sameDay ? findsNWidgets(2) : findsOneWidget,
+          inCard(longTitle.substring(0, longTitle.length - 4)),
+          findsOneWidget,
         );
-        final dateText = sameDay
-            ? 'Dec 31, 2031'
-            : 'Dec 31, 2031 – Jan 1, 2032';
-        expect(inCard(dateText), findsOneWidget);
         expect(
           inCard(
-            sameDay
-                ? '1 calendar day · 1 scheduled day'
-                : '2 calendar days · 2 scheduled days',
+            'PDF · ${mode == LearningMode.keyPoints ? 'Key points' : mode.label}',
           ),
           findsOneWidget,
         );
+        expect(
+          inCard(mode == LearningMode.summary ? '1 summary' : quantity),
+          findsOneWidget,
+        );
+        expect(inCard('Review opportunities'), findsNothing);
+        expect(inCard('View Schedule Details'), findsNothing);
         expect(inCard('9:00 AM – 2:00 PM'), findsOneWidget);
-        expect(inCard('2 planned · max 2'), findsOneWidget);
-        expect(inCard('First scheduled reminder'), findsOneWidget);
-        expect(inCard('Dec 31, 2031 · 11:30 AM'), findsOneWidget);
-        expect(inCard('At least 2 hours apart'), findsNothing);
-        expect(inCard(quantity), findsNothing);
-        expect(inCard('Hard'), findsNothing);
-        expect(find.byTooltip('Edit study plan'), findsOneWidget);
-        await tester.tap(find.byTooltip('Edit study plan'));
-        await tester.pumpAndSettle();
-        for (final option in [
-          'Study material',
-          'Learning format',
-          'Study dates and days',
-          'Daily time window',
-          'Reminder frequency',
-          'Content settings',
-        ]) {
-          expect(
-            find.widgetWithText(PopupMenuItem<int>, option),
-            findsOneWidget,
-          );
-        }
-        await tester.tapAt(const Offset(10, 10));
-        await tester.pumpAndSettle();
+        expect(inCard('First reminder'), findsOneWidget);
+        expect(inCard('11:30 AM'), findsOneWidget);
+        final create = find.widgetWithText(FilledButton, 'Create Study Plan');
+        expect(tester.widget<FilledButton>(create).onPressed, isNotNull);
+        expect(find.widgetWithText(FilledButton, 'Back'), findsNothing);
 
-        final create = find.widgetWithText(AppButton, 'Create Study Plan');
-        final back = find.widgetWithText(AppButton, 'Back');
-        final createRect = tester.getRect(create);
-        final backRect = tester.getRect(back);
-        expect(tester.widget<AppButton>(create).onPressed, isNotNull);
-        final details = inCard('View Schedule Details');
-        await tester.ensureVisible(details);
-        await tester.tap(details);
+        final selected = inCard('4 selected sections');
+        await tester.ensureVisible(selected);
+        await tester.tap(selected);
         await tester.pumpAndSettle();
-        expect(inCard('At least 2 hours apart'), findsOneWidget);
-        expect(inCard(quantity), findsOneWidget);
-        expect(inCard('4 selected sections'), findsOneWidget);
-        expect(inCard(sameDay ? 'Wed' : 'Wed, Thu'), findsOneWidget);
-        expect(
-          inCard('Hard'),
-          mode == LearningMode.quiz ? findsOneWidget : findsNothing,
+        expect(find.text('Selected sections'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Terminology'),
+          160,
+          scrollable: find.byType(Scrollable).last,
         );
-        expect(
-          inCard('Multiple-Answer Multiple Choice'),
-          mode == LearningMode.quiz ? findsOneWidget : findsNothing,
-        );
-        expect(inCard('Detailed'), sameDay ? findsOneWidget : findsNothing);
-        expect(inCard('Slide 4: Orbital motion · 2 sections'), findsOneWidget);
-        expect(
-          inCard(
-            'Section 6 · A discussion of the race between orbital periods',
-          ),
-          findsOneWidget,
-        );
-        expect(inCard('Terminology'), findsOneWidget);
-        expect(find.text(topics.first), findsNothing);
-        final last = inCard(
-          sameDay
-              ? 'Dec 31, 2031 · 11:30 AM, 2:00 PM'
-              : 'Jan 1, 2032 · 11:30 AM, 2:00 PM',
-        );
-        await tester.ensureVisible(last);
+        expect(find.text('Terminology'), findsOneWidget);
+        await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
-        expect(tester.getRect(last).bottom, lessThanOrEqualTo(createRect.top));
-        final reminders = find.widgetWithText(
-          SwitchListTile,
-          'Study reminders',
+        final reminders = inCard(
+          sameDay ? 'View all 2 reminders' : 'View all 4 reminders',
         );
         await tester.ensureVisible(reminders);
         await tester.tap(reminders);
         await tester.pumpAndSettle();
+        expect(find.text('Reminder times'), findsOneWidget);
+        expect(
+          find.text(sameDay ? '2 reminders' : '4 reminders'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+        final toggle = find.widgetWithText(SwitchListTile, 'Study reminders');
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
         expect(container.read(provider).notificationsEnabled, isFalse);
         expect(container.read(provider).selectedTopics, topics.toSet());
-        expect(tester.getRect(create), createRect);
-        expect(tester.getRect(back), backRect);
         expect(tester.takeException(), isNull);
         if (mode == LearningMode.quiz) {
           final edit = find.byTooltip('Edit study plan');
@@ -210,6 +224,63 @@ void main() {
       },
     );
   }
+
+  testWidgets('shows each selected slide once and orders session times', (
+    tester,
+  ) async {
+    const topics = [
+      'Slide 3: Orbital motion · 3 — Core definition',
+      'Slide 3: Orbital motion · 4 — A worked example',
+      'Slide 5: Eclipses · 5 — Required alignment',
+    ];
+    final plan = StudyPlanModel(
+      id: 'slides',
+      fileName: 'Astronomy.pptx',
+      contentType: LearningMode.keyPoints,
+      selectedTopics: topics.toSet(),
+      availableTopics: topics,
+      notificationsEnabled: false,
+    );
+    final day = DateTime(2032, 5, 6);
+    final preview = StudySchedulePreview(
+      slotsByDay: {
+        day: [DateTime(2032, 5, 6, 10), DateTime(2032, 5, 6, 9)],
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: StudyScheduleReview(plan: plan, preview: preview),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('2 selected slides'));
+    await tester.pumpAndSettle();
+    expect(find.text('Selected slides'), findsOneWidget);
+    expect(find.text('Orbital motion'), findsOneWidget);
+    expect(find.text('Eclipses'), findsOneWidget);
+    expect(find.text('01'), findsOneWidget);
+    expect(find.text('02'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    final times = find.text('View all 2 study sessions');
+    await tester.ensureVisible(times);
+    await tester.tap(times);
+    await tester.pumpAndSettle();
+    expect(find.text('Study session times'), findsOneWidget);
+    expect(find.text('First'), findsOneWidget);
+    expect(find.text('Last'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('9:00 AM')).dy,
+      lessThan(tester.getTopLeft(find.text('10:00 AM')).dy),
+    );
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(plan.selectedTopics, topics.toSet());
+    expect(tester.takeException(), isNull);
+  });
 
   for (final dark in [false, true]) {
     testWidgets(
@@ -239,27 +310,36 @@ void main() {
             theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
             home: Scaffold(
               body: SingleChildScrollView(
-                child: StudyScheduleReview(
-                  plan: plan,
-                  preview: preview,
-                  coverageDetails: const Text('Verified coverage details'),
-                ),
+                child: StudyScheduleReview(plan: plan, preview: preview),
               ),
             ),
           ),
         );
-        expect(find.text('3 calendar days · 2 scheduled days'), findsOneWidget);
-        expect(find.text('1–2 planned · max 3'), findsOneWidget);
         expect(find.text('PPTX · Flashcards'), findsOneWidget);
-        expect(find.text('May 6, 2032 · 10:00 AM'), findsOneWidget);
-        expect(find.text('12'), findsOneWidget);
-        expect(find.text('Verified coverage details'), findsNothing);
-        await tester.ensureVisible(find.text('View Schedule Details'));
-        await tester.tap(find.text('View Schedule Details'));
+        expect(find.text('Thu, 6 May 2032 · 10:00 AM'), findsOneWidget);
+        expect(find.text('4 flashcards'), findsOneWidget);
+        expect(find.text('View Schedule Details'), findsNothing);
+        await tester.ensureVisible(find.text('View all 3 reminders'));
+        await tester.tap(find.text('View all 3 reminders'));
         await tester.pumpAndSettle();
-        expect(find.text('Verified coverage details'), findsOneWidget);
+        expect(find.text('3 reminders'), findsOneWidget);
+        expect(find.text('Thursday, 6 May 2032'), findsOneWidget);
+        expect(find.text('Friday, 7 May 2032'), findsOneWidget);
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },
     );
+  }
+}
+
+class _SlowStudyPlanRepository extends MockStudyPlanRepository {
+  final saveResult = Completer<void>();
+  int saves = 0;
+
+  @override
+  Future<void> saveStudyPlan(StudyPlanModel plan) {
+    saves++;
+    return saveResult.future;
   }
 }

@@ -46,6 +46,8 @@ class StudySource {
   final Map<String, String> topicIds;
   final Map<String, int> topicRequirements;
   final Map<String, int> topicWordCounts;
+  final Map<String, int> topicDistinctItems;
+  final Map<String, Map<String, bool>> topicEvidence;
 
   StudySource(Map<String, dynamic> json)
     : id = json['id'] as String,
@@ -61,7 +63,20 @@ class StudySource {
       },
       topicWordCounts = {
         for (final topic in json['topics'] as List)
-          if (topic['word_count'] is int) topic['label'] as String: topic['word_count'] as int,
+          if (topic['word_count'] is int)
+            topic['label'] as String: topic['word_count'] as int,
+      },
+      topicDistinctItems = {
+        for (final topic in json['topics'] as List)
+          if (topic['distinct_items'] is int)
+            topic['label'] as String: topic['distinct_items'] as int,
+      },
+      topicEvidence = {
+        for (final topic in json['topics'] as List)
+          if (topic['evidence_units'] is Map)
+            topic['label'] as String: Map<String, bool>.from(
+              topic['evidence_units'] as Map,
+            ),
       };
 }
 
@@ -121,6 +136,7 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
     String? documentId,
     String? summaryId,
     String? text,
+    ProgressCallback? onSendProgress,
   }) async {
     final data = FormData.fromMap({
       if (file?.bytes != null)
@@ -130,7 +146,15 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
       if (text != null) 'raw_text': text,
     });
     final response = await _request(
-      () => _dio.post('$_path/sources', data: data),
+      () => _dio.post(
+        '$_path/sources',
+        data: data,
+        options: Options(
+          extra: const {DioClient.retrySafe: true},
+          sendTimeout: const Duration(seconds: 90),
+        ),
+        onSendProgress: onSendProgress,
+      ),
       preparingSource: true,
     );
     return StudySource(Map<String, dynamic>.from(response.data as Map));
@@ -186,7 +210,12 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
       topicIds: source.topicIds,
       topicRequirements: source.topicRequirements,
       topicWordCounts: source.topicWordCounts,
+      topicDistinctItems: source.topicDistinctItems,
+      topicEvidence: source.topicEvidence,
       quizQuestionCount: config['quiz_count'] as int,
+      requireDistinctQuizQuestions:
+          _storedContentType(config) != LearningMode.quiz ||
+          config['quiz_session_policy'] != null,
       quizDifficulty: config['quiz_difficulty'] as String,
       difficultyLocked: config['difficulty_locked'] as bool? ?? false,
       quizQuestionType: config['quiz_type'] as String,
@@ -199,11 +228,17 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
   Future<StudyRecommendation> recommend(
     String sourceId,
     LearningMode mode,
-    String timezone, {Map<String, dynamic>? preferences}) async {
+    String timezone, {
+    Map<String, dynamic>? preferences,
+  }) async {
     final response = await _request(
       () => _dio.post(
         '$_path/sources/$sourceId/recommendation',
-        data: {'content_type': mode.name, 'timezone': timezone, if (preferences != null) 'preferences': preferences},
+        data: {
+          'content_type': mode.name,
+          'timezone': timezone,
+          if (preferences != null) 'preferences': preferences,
+        },
         options: Options(receiveTimeout: const Duration(seconds: 40)),
       ),
     );
@@ -222,17 +257,15 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
     return LearningMode.values.where((mode) => mode.name == name).firstOrNull;
   }
 
-  Future<List<DateTime>> submit(
+  Map<String, dynamic> _submissionData(
     StudyPlanModel plan,
     String timezone, {
-    bool editing = false,
+    required bool editing,
     DateTime? deviceTime,
-    ValueChanged<StudySaveStage>? onStage,
-    bool Function()? shouldPoll,
-  }) async {
+  }) {
     final contentType = plan.contentType;
     if (contentType == null) throw StateError('Select one learning format.');
-    final data = {
+    return {
       if (!editing) 'id': plan.id,
       'source_id': plan.documentId,
       'content_type': contentType.name,
@@ -266,10 +299,52 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
       if (contentType == LearningMode.keyPoints)
         'key_point_count': plan.keyPointCount,
     };
+  }
+
+  Future<void> warmFirstSession(StudyPlanModel plan, String timezone) async {
+    await _request(
+      () => _dio.post(
+        '$_path/creation-jobs/prepare',
+        data: _submissionData(plan, timezone, editing: false),
+        options: Options(receiveTimeout: const Duration(seconds: 5)),
+      ),
+    );
+  }
+
+  Future<List<DateTime>> submit(
+    StudyPlanModel plan,
+    String timezone, {
+    bool editing = false,
+    DateTime? deviceTime,
+    ValueChanged<StudySaveStage>? onStage,
+    ValueChanged<List<ReviewEventModel>>? onPersisted,
+  }) async {
+    final data = _submissionData(
+      plan,
+      timezone,
+      editing: editing,
+      deviceTime: deviceTime,
+    );
     final timer = Stopwatch()..start();
     final Map result;
-    if (!editing && onStage != null) {
-      result = await _createWithProgress(plan.id, data, onStage, shouldPoll);
+    if (!editing) {
+      onStage?.call(StudySaveStage.saving);
+      final response = await _request(
+        () => _dio.post(
+          '$_path/creation-jobs',
+          data: data,
+          options: Options(
+            receiveTimeout: const Duration(seconds: 15),
+            extra: const {DioClient.retrySafe: true},
+          ),
+        ),
+      );
+      result = response.data as Map;
+      if (result['events'] is! List || (result['events'] as List).isEmpty) {
+        throw const StudyPlanRequestException(
+          'Couldn’t verify that the plan was saved. Retry to check this submission.',
+        );
+      }
     } else {
       onStage?.call(editing ? StudySaveStage.updating : StudySaveStage.saving);
       final response = await _request(
@@ -290,6 +365,9 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
       );
     }
     final events = result['events'] as List? ?? const [];
+    if (!editing && onPersisted != null) {
+      onPersisted(events.map((row) => _reviewEvent(row as Map)).toList());
+    }
     return [
       for (final event in events)
         if (!editing || event['status'] == 'scheduled')
@@ -297,68 +375,22 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
     ];
   }
 
-  Future<Map> _createWithProgress(
-    String id,
-    Map<String, dynamic> data,
-    ValueChanged<StudySaveStage> onStage,
-    bool Function()? shouldPoll,
-  ) async {
-    const jobs = '$_path/creation-jobs';
-    final accepted = await _request(() => _dio.post(jobs, data: data));
-    var status = accepted.data as Map;
-    final elapsed = Stopwatch()..start();
-    var failures = 0;
-    StudySaveStage? previous;
-    while (true) {
-      final stage = switch (status['stage']) {
-        'pending' => StudySaveStage.pending,
-        'validating' => StudySaveStage.validating,
-        'preparing' => StudySaveStage.preparing,
-        'organizing' => StudySaveStage.organizing,
-        'saving' => StudySaveStage.saving,
-        _ => null,
-      };
-      if (status['stage'] == 'completed' && status['events'] is List) {
-        return status;
-      }
-      if (status['stage'] == 'failed') {
-        throw StudyPlanRequestException(
-          status['error'] as String? ??
-              'We couldn’t prepare your study plan. Please retry.',
-        );
-      }
-      if (stage == null) {
-        throw const StudyPlanRequestException(
-          'We couldn’t verify the plan status. Please retry.',
-        );
-      }
-      if (stage != previous) {
-        onStage(stage);
-        previous = stage;
-      }
-      if (elapsed.elapsed >= const Duration(minutes: 4, seconds: 30)) {
-        throw const StudyPlanRequestException(
-          'Your study plan is taking longer than expected. Retry to check its status.',
-        );
-      }
-      await Future<void>.delayed(Duration(seconds: failures == 0 ? 1 : 2));
-      if (shouldPoll?.call() == false) {
-        throw const StudyPlanRequestException(
-          'Study plan status checking stopped.',
-        );
-      }
-      status = await _request(() async {
-        try {
-          final response = await _dio.get('$jobs/$id');
-          failures = 0;
-          return response.data as Map;
-        } on DioException catch (error) {
-          if (error.response != null || failures >= 2) rethrow;
-          failures++;
-          return status;
-        }
-      });
-    }
+  Future<void> retryPlanPreparation(String planId) async {
+    await _request(() => _dio.post('$_path/$planId/retry-preparation'));
+  }
+
+  Future<List<DateTime>> setPlanReminders(String planId, bool enabled) async {
+    final response = await _request(
+      () => _dio.patch(
+        '$_path/$planId/reminders',
+        queryParameters: {'enabled': enabled},
+      ),
+    );
+    return [
+      for (final event in (response.data as Map)['events'] as List)
+        if (event['reminders'] == true && event['status'] == 'scheduled')
+          DateTime.parse(event['at'] as String),
+    ];
   }
 
   Future<void> setStatus(
@@ -372,6 +404,10 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
         data: {'status': status, 'confirm_remaining': confirmRemaining},
       ),
     );
+  }
+
+  Future<void> cancelSession(String planId, String sessionId) async {
+    await _request(() => _dio.delete('$_path/$planId/sessions/$sessionId'));
   }
 
   Future<Map<String, dynamic>> deliveryPreferences() async {
@@ -394,11 +430,17 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
     );
   }
 
-  Future<bool> syncDeliveryTimezone(String timezone, {bool initialEnabled = true}) async {
+  Future<bool> syncDeliveryTimezone(
+    String timezone, {
+    bool initialEnabled = true,
+  }) async {
     final response = await _request(
       () => _dio.patch(
         '$_path/delivery/preferences/timezone',
-        queryParameters: {'timezone_id': timezone, 'initial_enabled': initialEnabled},
+        queryParameters: {
+          'timezone_id': timezone,
+          'initial_enabled': initialEnabled,
+        },
       ),
     );
     return (response.data as Map)['enabled'] as bool;
@@ -451,15 +493,18 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
         .map(
           (row) => NotificationEntity(
             id: '${row['plan_id']}/${row['id']}',
-            title:
-                '${row['title']} · ${LearningMode.values.byName(row['mode'] as String).label}',
-            message:
-                '${_historyStatus(row)} · ${row['preview']}${row['original_at'] == null ? '' : '\nOriginally scheduled: ${_localTimestamp(row['original_at'] as String)}'}',
+            title: (row['topic'] as String?)?.trim().isNotEmpty == true
+                ? row['topic'] as String
+                : LearningMode.values.byName(row['mode'] as String).label,
+            documentName: row['title'] as String?,
+            message: row['preview'] as String? ?? '',
             studyStatus: _historyStatusKey(row),
             studyMode: row['mode'] as String?,
             documentId: row['source_id'] as String?,
             type: NotificationType.study,
-            timestamp: DateTime.parse(row['at'] as String).toLocal(),
+            timestamp: DateTime.parse(
+              (row['received_at'] ?? row['at']) as String,
+            ).toLocal(),
             isRead: row['read'] as bool,
             actionRoute: row['plan_status'] == 'deleted'
                 ? null
@@ -469,46 +514,34 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
         .toList();
   }
 
-  String _historyStatus(Map row) {
-    final status = _historyStatusKey(row);
-    final reason = row['delivery_reason'];
-    final label = switch (reason) {
-      'quiet_hours' => 'Quiet Hours',
-      'daily_limit' => 'Daily limit',
-      'disabled' => 'Reminders disabled',
-      'fairness' => 'Shared study capacity',
-      _ => null,
-    };
-    final score = row['score'];
-    return '${status[0].toUpperCase()}${status.substring(1)}${label == null ? '' : ' ($label)'}${score == null ? '' : ' · $score/${row['out_of']}'}';
-  }
-
   String _historyStatusKey(Map row) {
     final status = row['status'] as String? ?? 'scheduled';
     if (status == 'completed') {
       if (row['mode'] == 'summary') return 'read';
-      if (row['mode'] == 'flashcards' || row['mode'] == 'keyPoints') return 'reviewed';
+      if (row['mode'] == 'flashcards' || row['mode'] == 'keyPoints') {
+        return 'reviewed';
+      }
     }
-    if (status == 'pending' && row['delivery_state'] == 'reserved') return 'dispatch attempted';
+    if (status == 'pending' && row['delivery_state'] == 'reserved') {
+      return 'dispatch attempted';
+    }
     return status;
-  }
-
-  String _localTimestamp(String iso) {
-    final date = DateTime.parse(iso).toLocal();
-    return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')} '
-        '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
 
   Future<void> markHistoryRead() async {
     await _request(() => _dio.patch('$_path/history'));
   }
 
-  Future<void> updateHistory(String id, {bool hide = false}) async {
+  Future<void> updateHistory(
+    String id, {
+    bool hide = false,
+    bool read = true,
+  }) async {
     final parts = id.split('/');
     await _request(
       () => _dio.patch(
         '$_path/${parts[0]}/history/${parts[1]}',
-        queryParameters: {'hide': hide},
+        queryParameters: {'hide': hide, if (!read) 'read': false},
       ),
     );
   }
@@ -523,10 +556,15 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
   Future<Map<String, dynamic>> progress(
     String planId,
     String sessionId,
-    Map<String, dynamic> data,
-  ) async {
+    Map<String, dynamic> data, {
+    bool singleAnswer = false,
+  }) async {
     final result = await _request(
-      () => _dio.put('$_path/$planId/sessions/$sessionId/progress', data: data),
+      () => _dio.put(
+        '$_path/$planId/sessions/$sessionId/progress',
+        data: data,
+        queryParameters: singleAnswer ? {'single_answer': true} : null,
+      ),
     );
     return Map<String, dynamic>.from(result.data as Map);
   }
@@ -548,47 +586,16 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
     DateTime? start,
     DateTime? end,
   }) async {
-    final response = await _request(() async {
-      Future<Response<dynamic>> fetch() => _dio.get(
+    final response = await _request(
+      () => _dio.get(
         '$_path/events',
         queryParameters: StudyReminders.supported
             ? {'notification_material': true}
             : null,
-      );
-      try {
-        return await fetch();
-      } on DioException catch (error) {
-        final transient = const {DioExceptionType.connectionError, DioExceptionType.connectionTimeout, DioExceptionType.receiveTimeout}.contains(error.type) ||
-            const {502, 503, 504}.contains(error.response?.statusCode);
-        if (!transient) rethrow;
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        return fetch();
-      }
-    });
+      ),
+    );
     return (response.data as List)
-        .map(
-          (row) => ReviewEventModel(
-            id: row['id'] as String,
-            sessionId: row['id'] as String,
-            planId: row['plan_id'] as String,
-            documentId: row['source_id'] as String,
-            documentTitle: row['title'] as String,
-            scheduledDateTime: DateTime.parse(row['at'] as String).toLocal(),
-            reminderExpiresAt: DateTime.tryParse(
-              row['expires_at'] as String? ?? '',
-            ),
-            reminderDeliveryDeadline: DateTime.tryParse(
-              row['delivery_deadline'] as String? ?? '',
-            ),
-            mode: LearningMode.values.byName(row['mode'] as String),
-            status: ReviewSessionStatus.values.byName(row['status'] as String),
-            preview: row['preview'] as String,
-            reminders: row['reminders'] as bool,
-            planStatus: row['plan_status'] as String,
-            notification: (row['notification'] as Map?)
-                ?.cast<String, dynamic>(),
-          ),
-        )
+        .map((row) => _reviewEvent(row as Map))
         .where(
           (event) =>
               (start == null || !event.scheduledDateTime.isBefore(start)) &&
@@ -596,4 +603,35 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
         )
         .toList();
   }
+
+  static ReviewEventModel _reviewEvent(Map row) => ReviewEventModel(
+    id: row['id'] as String,
+    sessionId: row['id'] as String,
+    planId: row['plan_id'] as String,
+    documentId: row['source_id'] as String,
+    documentTitle: row['title'] as String,
+    scheduledDateTime: DateTime.parse(row['at'] as String).toLocal(),
+    reminderExpiresAt: DateTime.tryParse(row['expires_at'] as String? ?? ''),
+    reminderDeliveryDeadline: DateTime.tryParse(
+      row['delivery_deadline'] as String? ?? '',
+    ),
+    mode: LearningMode.values.byName(row['mode'] as String),
+    status: ReviewSessionStatus.values.byName(row['status'] as String),
+    preview: row['preview'] as String,
+    reminders: row['reminders'] as bool,
+    planStatus: row['plan_status'] as String,
+    contentState: row['content_state'] as String? ?? 'ready',
+    contentError: row['content_error'] as String?,
+    contentErrorCode: row['content_error_code'] as int?,
+    deliveryReason: row['delivery_reason'] as String?,
+    quizPreview: (row['quiz_preview'] as Map?)?.cast<String, dynamic>(),
+    quizQuestionCount: row['quiz_question_count'] as int? ?? 0,
+    quizAnsweredCount: row['quiz_answered_count'] as int? ?? 0,
+    quizScore: row['score'] as int? ?? 0,
+    learningPreview: row['learning_preview'] as String? ?? '',
+    assignedCount: row['assigned_count'] as int? ?? 0,
+    reviewedCount: row['reviewed_count'] as int? ?? 0,
+    originalScheduledTime: DateTime.tryParse(row['original_at'] as String? ?? '')?.toLocal(),
+    notification: (row['notification'] as Map?)?.cast<String, dynamic>(),
+  );
 }

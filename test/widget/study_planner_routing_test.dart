@@ -107,7 +107,7 @@ void main() {
       await tester.tap(find.text('Create Study Plan'));
       await tester.pumpAndSettle();
       expect(find.byType(StudyPlanSetupScreen), findsOneWidget);
-      expect(find.text('Add Study Material'), findsOneWidget);
+      expect(find.text('Add study material'), findsOneWidget);
       expect(find.text('Step 1 of 7'), findsOneWidget);
     },
   );
@@ -143,7 +143,7 @@ void main() {
 
       // Verify it opens Step 1 of the wizard
       expect(find.byType(StudyPlanSetupScreen), findsOneWidget);
-      expect(find.text('Add Study Material'), findsOneWidget);
+      expect(find.text('Add study material'), findsOneWidget);
     },
   );
 }

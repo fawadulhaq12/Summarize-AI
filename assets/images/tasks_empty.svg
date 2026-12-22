@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="340" height="258" viewBox="0 0 340 258">
+  <ellipse cx="174" cy="224" rx="158" ry="28" fill="#dce9c9"/>
+  <g fill="#a5b987" stroke="#a5b987" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M82 214c-18-23-33-44-43-78" fill="none" stroke-width="2.5"/>
+    <path d="M61 179c-18-2-28-10-38-17m45 24c-4-16 1-29 10-36" fill="none" stroke-width="2.5"/>
+    <path d="M43 154c-15-10-21-27-18-44 1-5 6-6 10-2 14 10 19 29 8 46z"/>
+    <path d="M51 179c-17 6-36 0-45-13-3-4-2-7 3-9 18-5 33 4 42 22z"/>
+    <path d="M61 174c-4-20 1-35 12-43 5-4 10-2 11 3 3 17-6 31-23 40z"/>
+  </g>
+  <g transform="rotate(-9 167 124)" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="90" y="20" width="173" height="209" rx="22" fill="#4e6634"/>
+    <rect x="97" y="16" width="171" height="208" rx="21" fill="#edeadd" stroke="#cecfbd" stroke-width="2"/>
+    <rect x="96" y="13" width="171" height="206" rx="19" fill="#f9f7eb" stroke="#d4d5c4" stroke-width="2"/>
+    <g fill="none" stroke="#506638" stroke-width="6">
+      <path d="M104 38c-9-8-28-4-23 3 2 3 7 5 14 4m9 23c-9-8-28-4-23 3 2 3 7 5 14 4m9 23c-9-8-28-4-23 3 2 3 7 5 14 4m9 23c-9-8-28-4-23 3 2 3 7 5 14 4m9 23c-9-8-28-4-23 3 2 3 7 5 14 4m9 23c-9-8-28-4-23 3 2 3 7 5 14 4"/>
+    </g>
+    <g fill="#edf2dc" stroke="#d4d9c2" stroke-width="2.5">
+      <rect x="126" y="48" width="31" height="31" rx="7"/>
+      <rect x="126" y="105" width="31" height="31" rx="7"/>
+      <rect x="126" y="162" width="31" height="31" rx="7"/>
+    </g>
+    <path d="m133 63 7 7 14-13m-21 63 7 7 14-13" fill="none" stroke="#58783b" stroke-width="5"/>
+    <path d="M174 60h60m-60 13h42m-42 43h60m-60 13h40m-40 43h58m-58 13h38" fill="none" stroke="#cdcfbf" stroke-width="4"/>
+  </g>
+  <g transform="rotate(21 278 137)">
+    <path d="M266 95l9-26q3-6 6 0l9 26z" fill="#ebce8b"/>
+    <path d="M274 74l2-6q2-5 4 0l3 6z" fill="#435631"/>
+    <path d="M266 95h24v108h-24z" fill="#7f9f50"/>
+    <path d="M282 95h8v108h-8z" fill="#5b793b"/>
+    <path d="M266 198h24v6h-24z" fill="#c3c994"/>
+    <path d="M266 204h24v12q0 7-7 7h-10q-7 0-7-7z" fill="#445836"/>
+  </g>
+</svg>

@@ -84,7 +84,7 @@ class _ActionItemsScreenState extends ConsumerState<ActionItemsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isConverting = false);
-        context.showSnackBar('Conversion failed: $e', isError: true);
+        context.showSnackBar('Couldn’t convert the selected items. Please try again.', isError: true);
       }
     }
   }

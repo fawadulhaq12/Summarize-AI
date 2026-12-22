@@ -12,6 +12,8 @@ import org.json.JSONObject
 
 internal object StudyNotification {
     private const val PAGE_LIMIT = 420
+    // The standard Android expanded notification exposes at most three actions.
+    private const val MAX_VISIBLE_ACTIONS = 3
 
     private data class Action(val id: String, val label: String)
     private data class Content(val text: String, val note: String, val actions: List<Action>)
@@ -21,6 +23,11 @@ internal object StudyNotification {
     private fun state(session: JSONObject) = session.getJSONObject("state")
     private fun items(session: JSONObject) = material(session).getJSONArray("items").objects()
     private fun choices(array: JSONArray) = (0 until array.length()).map { array.getInt(it) }
+
+    fun directQuiz(session: JSONObject): Boolean {
+        if (session.getString("mode") != "quiz" || material(session).optBoolean("multipleAnswers")) return false
+        return items(session).singleOrNull()?.getJSONArray("options")?.length() == MAX_VISIBLE_ACTIONS
+    }
 
     fun initialState(session: JSONObject): JSONObject {
         val saved = material(session).optJSONObject("progress")
@@ -85,6 +92,26 @@ internal object StudyNotification {
         val item = items[index]
         val id = item.getString("id")
         val step = "${index + 1}/${items.size}"
+        if (directQuiz(session) && !session.optBoolean("preview")) {
+            val options = item.getJSONArray("options")
+            fun option(index: Int) = "${'A' + index}. ${options.getString(index)}"
+            when (state.optString("syncStatus")) {
+                "pending" -> return Content("Saving your answer…", "Study reminder", emptyList())
+                "rejected" -> return Content("Couldn’t save from this notification. Open the quiz to check or try again.",
+                    "Study reminder", listOf(Action("openQuiz", "Open Quiz")))
+                "confirmed" -> {
+                    val answer = state.getJSONObject("answers").getJSONArray(id).getInt(0)
+                    val correct = item.getJSONArray("correct").getInt(0)
+                    val text = buildString {
+                        append("Your answer: ${option(answer)}")
+                        if (answer != correct) append("\n\nCorrect answer: ${option(correct)}")
+                        append("\n\nAnswer saved successfully.")
+                    }
+                    val title = if (answer == correct) "✓ Correct answer!" else "✗ Incorrect answer"
+                    return Content(text, title, emptyList())
+                }
+            }
+        }
         if (state.optBoolean("complete")) {
             val text = if (mode == "quiz") {
                 "Score: ${quizScore(session, state)} of ${items.size}."
@@ -107,12 +134,10 @@ internal object StudyNotification {
                 if (answered == null) {
                     val question = buildString {
                         append(item.getString("question"))
-                        for (i in 0 until options.length()) append("\n\n${'A' + i}. ${options.getString(i)}")
+                        append("\n\n")
+                        append((0 until options.length()).joinToString("\n") { "${'A' + it}. ${options.getString(it)}" })
                     }
-                    val selected = choices(state.optJSONArray("selected") ?: JSONArray())
-                    val note = if (selected.isEmpty()) "Question $step" else
-                        "Question $step · Selected ${selected.sorted().joinToString(", ") { ('A' + it).toString() }}"
-                    Triple(question, note, Action("choices", "Choose answer"))
+                    Triple(question, "Question $step", Action("choices", "Choose answer"))
                 } else {
                     val correct = choices(item.getJSONArray("correct"))
                     val feedback = if (choices(answered).toSet() == correct.toSet()) "Correct." else "Incorrect."
@@ -134,10 +159,10 @@ internal object StudyNotification {
             }.joinToString("\n\n"), "Key points", Action("complete", "Mark as Reviewed"))
         }
 
-        val pages = pages(text)
-        val page = state.getInt("page")
+        val pages = if (finalAction.id == "choices") listOf(text) else pages(text)
+        val page = state.getInt("page").coerceIn(0, pages.lastIndex)
         val actions = buildList {
-            val answerControls = if (finalAction.id == "choices" && page == pages.lastIndex) quizActions(session, state, item) else emptyList()
+            val answerControls = if (finalAction.id == "choices" && page == pages.lastIndex) quizActions(session, item) else emptyList()
             if (page > 0 && answerControls.size < 3) add(Action("previousPage", "Previous Part"))
             if (page < pages.lastIndex) add(Action("nextPage", "Next Part"))
             else if (answerControls.isNotEmpty()) addAll(answerControls)
@@ -147,24 +172,12 @@ internal object StudyNotification {
         return Content(pages[page], note, actions)
     }
 
-    private fun quizActions(session: JSONObject, state: JSONObject, item: JSONObject): List<Action> {
+    private fun quizActions(session: JSONObject, item: JSONObject): List<Action> {
         val count = item.getJSONArray("options").length()
-        val selected = choices(state.optJSONArray("selected") ?: JSONArray())
-        val multiple = material(session).optBoolean("multipleAnswers")
-        val group = state.optString("choiceGroup")
-        fun choice(index: Int) = Action("choose$index", "${'A' + index}${if (index in selected) " ✓" else ""}")
-        if (count == 2) return (0 until count).map(::choice)
-        return when (group) {
-            "AB", "CD" -> {
-                val first = if (group == "AB") 0 else 2
-                (first until minOf(first + 2, count)).map(::choice) + Action("choiceBack", "Back")
-            }
-            else -> buildList {
-                add(Action("groupAB", "A or B"))
-                add(Action("groupCD", "C or D"))
-                if (multiple && selected.isNotEmpty()) add(Action("submitChoices", "Submit"))
-            }
+        if (count > MAX_VISIBLE_ACTIONS || material(session).optBoolean("multipleAnswers")) {
+            return listOf(Action("openQuiz", "Open Quiz"))
         }
+        return (0 until count).map { Action("choose$it", ('A' + it).toString()) }
     }
 
     fun apply(session: JSONObject, action: String): Change? {
@@ -191,25 +204,9 @@ internal object StudyNotification {
                 state.put("reviewed", JSONArray(items.map { it.getString("id") })).put("complete", true)
                 Change(true)
             }
-            "groupAB", "groupCD" -> {
-                state.put("choiceGroup", action.removePrefix("group")); Change(false)
-            }
-            "choiceBack" -> { state.remove("choiceGroup"); Change(false) }
-            "choose0", "choose1", "choose2", "choose3", "submitChoices" -> {
-                val selected = choices(state.optJSONArray("selected") ?: JSONArray()).toMutableSet()
-                if (action != "submitChoices") {
-                    val index = action.last().digitToInt()
-                    if (material(session).optBoolean("multipleAnswers")) {
-                        if (!selected.add(index)) selected.remove(index)
-                        state.put("selected", JSONArray(selected.sorted()))
-                        state.remove("choiceGroup")
-                        return Change(false)
-                    }
-                    selected.clear()
-                    selected.add(index)
-                }
-                if (selected.isEmpty()) return null
-                state.getJSONObject("answers").put(item.getString("id"), JSONArray(selected.sorted()))
+            "choose0", "choose1", "choose2", "choose3" -> {
+                val index = action.last().digitToInt()
+                state.getJSONObject("answers").put(item.getString("id"), JSONArray(listOf(index)))
                 state.remove("choiceGroup")
                 state.remove("selected")
                 state.put("page", 0)
@@ -233,16 +230,22 @@ internal object StudyNotification {
         val id = session.getString("id")
         val state = state(session)
         val content = content(session)
+        val direct = directQuiz(session) && !session.optBoolean("preview")
+        val confirmed = direct && state.optString("syncStatus") == "confirmed"
         val syncNote = when (state.optString("syncStatus")) {
-            "pending" -> "${content.note} · Saved on phone, sync pending"
-            "rejected" -> "${content.note} · Saved on phone, could not sync"
-            else -> content.note
+            "pending" -> if (direct) "Study reminder · Sync pending" else "${content.note} · Saved on phone, sync pending"
+            "rejected" -> if (direct) "Study reminder" else "${content.note} · Saved on phone, could not sync"
+            else -> if (direct) "Study reminder" else content.note
         }
         val tap = Intent(context, MainActivity::class.java).apply {
             action = StudyAlarms.TAP
             data = Uri.parse("summarizeai://study-tap/$id")
             putExtra("planId", session.getString("planId"))
             putExtra("sessionId", session.optString("originalId", id))
+            if (session.getString("mode") == "quiz") {
+                items(session).getOrNull(state.getInt("index"))?.optString("id")
+                    ?.takeIf { it.isNotEmpty() }?.let { putExtra("questionId", it) }
+            }
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pending = PendingIntent.getActivity(context, 0, tap,
@@ -259,7 +262,11 @@ internal object StudyNotification {
             .setContentText("Unlock to view your study material.")
             .build()
         builder.setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle(session.getString("title"))
+            .setContentTitle(when {
+                confirmed -> content.note
+                direct -> "Quiz · ${session.getString("title")}"
+                else -> session.getString("title")
+            })
             .setContentText(content.text)
             .setStyle(Notification.BigTextStyle().bigText(content.text).setSummaryText(syncNote))
             .setSubText(syncNote)
@@ -272,6 +279,10 @@ internal object StudyNotification {
             builder.setTimeoutAfter((session.getLong("expiresAt") - System.currentTimeMillis()).coerceAtLeast(1))
         }
         for (action in content.actions) {
+            if (action.id == "openQuiz") {
+                builder.addAction(Notification.Action.Builder(null, action.label, pending).build())
+                continue
+            }
             val intent = Intent(context, StudyReminderReceiver::class.java).apply {
                 this.action = StudyAlarms.INTERACT
                 data = Uri.parse("summarizeai://study-action/$id/${session.getLong("at")}/${state.getInt("version")}/${action.id}")

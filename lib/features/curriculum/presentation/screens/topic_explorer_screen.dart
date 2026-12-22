@@ -1,3 +1,5 @@
+import '../../../../core/widgets/app_feedback.dart';
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -91,22 +93,24 @@ class TopicExplorerScreen extends ConsumerWidget {
                 onToggleRecall: () async {
                   try {
                     await ref
-                      .read(topicSmartRecallNotifierProvider.notifier)
-                      .toggleRecall(topic.id, isInRecall);
+                        .read(topicSmartRecallNotifierProvider.notifier)
+                        .toggleRecall(topic.id, isInRecall);
                   } catch (_) {
-                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not update recall. Please try again.')));
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showFeedback(
+                        'Could not update recall. Please try again.',
+                        tone: FeedbackTone.error,
+                      );
+                    }
                     return;
                   }
                   if (context.mounted) {
                     final statusMsg = !isInRecall
                         ? 'Added "${topic.title}" to Smart Recall'
                         : 'Removed "${topic.title}" from Smart Recall';
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(statusMsg),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showFeedback(statusMsg, tone: FeedbackTone.success);
                   }
                 },
                 onReadSummary: () => _showSummaryModal(context, topic),
@@ -326,11 +330,9 @@ class TopicExplorerScreen extends ConsumerWidget {
               final query = promptCtrl.text.trim();
               Navigator.of(dialogCtx).pop();
               if (query.isNotEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('AI Assistant queried for "${topic.title}"'),
-                  ),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showFeedback('AI Assistant queried for "${topic.title}"');
               }
             },
             child: const Text('Ask Question'),
@@ -469,7 +471,10 @@ class _TopicCard extends StatelessWidget {
               ),
               OutlinedButton.icon(
                 onPressed: onPracticeMcq,
-                icon: const Icon(Icons.quiz_outlined, size: 16),
+                icon: const LearningCategoryIcon(
+                  LearningCategory.quiz,
+                  size: 24,
+                ),
                 label: const Text('Practice MCQs'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.of(context).primaryAccent,
@@ -485,7 +490,10 @@ class _TopicCard extends StatelessWidget {
               ),
               OutlinedButton.icon(
                 onPressed: onPracticeFlashcards,
-                icon: const Icon(Icons.style_outlined, size: 16),
+                icon: const LearningCategoryIcon(
+                  LearningCategory.flashcards,
+                  size: 24,
+                ),
                 label: const Text('Flashcards'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.of(context).primaryAccent,

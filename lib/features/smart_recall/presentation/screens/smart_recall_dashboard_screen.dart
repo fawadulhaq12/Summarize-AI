@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -308,7 +309,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
             label: 'Pending MCQs',
             value: '$pendingMcq',
             color: const Color(0xFF8B5CF6),
-            icon: Icons.quiz_rounded,
+            icon: LearningCategoryIcons.quiz,
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
@@ -318,7 +319,7 @@ class SmartRecallDashboardScreen extends ConsumerWidget {
             label: 'Flashcards',
             value: '$pendingCards',
             color: const Color(0xFFF59E0B),
-            icon: Icons.style_rounded,
+            icon: LearningCategoryIcons.flashcards,
           ),
         ),
       ],

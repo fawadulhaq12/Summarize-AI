@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_brand_mark.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -135,22 +136,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // App Branding Logo Badge
-                  Center(
-                    child: Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        gradient: AppColors.primaryGradient,
-                        borderRadius: AppSpacing.roundedMd,
-                        boxShadow: AppSpacing.buttonShadow,
-                      ),
-                      child: const Icon(
-                        Icons.lock_reset_rounded,
-                        color: Colors.white,
-                        size: 38,
-                      ),
-                    ),
-                  ),
+                  const Center(child: AppBrandMark(size: 64)),
                   const SizedBox(height: AppSpacing.md),
 
                   // Heading & Subtitle

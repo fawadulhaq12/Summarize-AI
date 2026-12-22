@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,7 +9,7 @@ import '../../../../core/services/document_picker_service.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
-import '../../../dashboard/presentation/widgets/recent_summaries_section.dart';
+import 'summary_focus_screen.dart';
 import '../../../documents/domain/models/upload_file_info.dart';
 import '../../../documents/presentation/providers/documents_provider.dart';
 import '../../domain/models/summary_model.dart';
@@ -50,6 +51,7 @@ class _SummaryWorkspaceScreenState
   bool _isUploadingFile = false;
   String? _validationError;
   UploadFileInfo? _selectedFile;
+  String? _storedDocumentId;
 
   @override
   void initState() {
@@ -63,6 +65,9 @@ class _SummaryWorkspaceScreenState
       _selectedFile = widget.initialFile;
     } else if (widget.initialSource != null) {
       if (widget.initialSource!.isDocument) {
+        if (RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(widget.initialSource!.id)) {
+          _storedDocumentId = widget.initialSource!.id;
+        }
         final name =
             widget.initialSource!.fileName ?? widget.initialSource!.title;
         final rawBytes = widget.initialSource!.fileBytes;
@@ -83,7 +88,7 @@ class _SummaryWorkspaceScreenState
     _textController.addListener(_onTextChanged);
     _focusNode.addListener(() => setState(() {}));
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (mounted) {
         // Ensure all 5 focus options start unselected by default
         ref.read(extractKeyConceptsProvider.notifier).state = false;
@@ -94,35 +99,38 @@ class _SummaryWorkspaceScreenState
         ref.read(autoGenerateFlashcardsNotificationProvider.notifier).state =
             false;
 
-        // If an initial document ID was passed, resolve from registry or document details
-        if (_selectedFile == null && widget.initialDocumentId != null) {
-          final registered = ref.read(
-            summarySourceRegistryProvider,
-          )[widget.initialDocumentId];
-          if (registered != null && registered.isDocument) {
-            final name = registered.fileName ?? registered.title;
-            final rawBytes = registered.fileBytes;
-            final sizeBytes = registered.characterCount > 0
-                ? registered.characterCount
-                : (rawBytes?.length ?? 1024);
-            setState(() {
-              _selectedFile = UploadFileInfo.fromSelection(
-                name: name,
-                sizeBytes: sizeBytes,
-                bytes: rawBytes,
-              ).copyWith(extractedText: registered.rawText);
-            });
-          } else {
-            final doc = ref
-                .read(documentDetailsProvider(widget.initialDocumentId!))
-                .valueOrNull;
-            if (doc != null) {
+        if (widget.initialDocumentId != null && widget.initialFile == null) {
+          try {
+            final id = widget.initialDocumentId!;
+            final registered = ref.read(summarySourceRegistryProvider)[id];
+            final source = registered ?? widget.initialSource;
+            if (source != null && source.isDocument) {
+              if (!mounted) return;
               setState(() {
+                _storedDocumentId = id;
+                _selectedFile = UploadFileInfo.fromSelection(
+                  name: source.fileName ?? source.title,
+                  sizeBytes: source.characterCount,
+                  bytes: source.fileBytes,
+                ).copyWith(extractedText: source.rawText);
+              });
+            } else {
+              final doc = await ref.read(documentDetailsProvider(id).future);
+              if (!mounted || doc == null || _selectedFile != null) return;
+              setState(() {
+                _storedDocumentId = doc.id;
                 _selectedFile = UploadFileInfo.fromSelection(
                   name: doc.title,
-                  sizeBytes: doc.sizeBytes > 0 ? doc.sizeBytes : 1024,
+                  sizeBytes: doc.sizeBytes,
                 ).copyWith(extractedText: doc.extractedText);
               });
+            }
+          } catch (_) {
+            if (mounted && _selectedFile == null) {
+              setState(
+                () => _validationError =
+                    'Could not open the document. Upload it to continue.',
+              );
             }
           }
         }
@@ -147,7 +155,8 @@ class _SummaryWorkspaceScreenState
   }
 
   Future<void> _handleSummarizeText() async {
-    if (_isProcessing ||
+    if (_isUploadingFile ||
+        _isProcessing ||
         ref.read(summaryGenerationNotifierProvider).isLoading) {
       return;
     }
@@ -167,6 +176,7 @@ class _SummaryWorkspaceScreenState
 
     final file = _selectedFile;
     if (file != null &&
+        _storedDocumentId == null &&
         (file.bytes?.isEmpty ?? true) &&
         (file.extractedText?.trim().isEmpty ?? true)) {
       setState(() {
@@ -201,8 +211,9 @@ class _SummaryWorkspaceScreenState
     final String? webUrl;
 
     if (_selectedFile != null) {
-      final sourceId = 'file-${DateTime.now().millisecondsSinceEpoch}';
-      fileBytes = _selectedFile!.bytes;
+      final sourceId =
+          _storedDocumentId ?? 'file-${DateTime.now().millisecondsSinceEpoch}';
+      fileBytes = _storedDocumentId == null ? _selectedFile!.bytes : null;
       fileName = _selectedFile!.name;
       rawText = _selectedFile!.extractedText;
       webUrl = null;
@@ -296,23 +307,26 @@ class _SummaryWorkspaceScreenState
       setState(() => _isProcessing = false);
 
       if (summary != null) {
+        if (_selectedFile != null) _storedDocumentId = summary.documentId;
         ref
             .read(summarySourceRegistryProvider.notifier)
-            .register(source, summaryId: summary.id);
+            .register(
+              source.copyWith(id: summary.documentId),
+              summaryId: summary.id,
+            );
         context.pushNamed(
           RouteNames.generatedSummary,
           pathParameters: {'id': summary.id},
-          extra: source,
+          extra: source.copyWith(id: summary.documentId),
         );
       } else {
         final err = ref.read(summaryGenerationNotifierProvider).error;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              err ??
-                  'Failed to generate summary. Please check input text or file.',
-            ),
-            backgroundColor: AppColors.of(context).error,
+        ScaffoldMessenger.of(context).showFeedback(
+          err ?? 'Failed to generate summary. Please check input text or file.',
+          tone: FeedbackTone.error,
+          action: SnackBarAction(
+            label: 'Retry',
+            onPressed: _handleSummarizeText,
           ),
         );
       }
@@ -320,6 +334,7 @@ class _SummaryWorkspaceScreenState
   }
 
   Future<void> _handlePickAndUploadFile() async {
+    if (_isUploadingFile || _isProcessing) return;
     setState(() => _isUploadingFile = true);
     try {
       final pickerResult = await DocumentPickerService.pickDocument(
@@ -333,19 +348,18 @@ class _SummaryWorkspaceScreenState
 
       if (pickerResult.userErrorMessage != null) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(pickerResult.userErrorMessage!),
-              backgroundColor: AppColors.of(context).error,
-            ),
+          ScaffoldMessenger.of(context).showFeedback(
+            pickerResult.userErrorMessage!,
+            tone: FeedbackTone.error,
           );
         }
         return;
       }
 
-      if (pickerResult.file != null) {
+      if (mounted && pickerResult.file != null) {
         setState(() {
           _selectedFile = pickerResult.file;
+          _storedDocumentId = null;
           _validationError = null;
         });
       }
@@ -356,765 +370,293 @@ class _SummaryWorkspaceScreenState
     }
   }
 
-  String _formatSize(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
+  List<StateProvider<bool>> get _focusProviders => [
+    extractKeyConceptsProvider,
+    extractFormulasProvider,
+    extractExamPointsProvider,
+    extractSimpleExplanationProvider,
+    extractStepByStepExplanationProvider,
+  ];
 
-  Widget _buildSelectedFileState() {
-    return Row(
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: AppColors.of(context).primaryLight,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(
-            Icons.description_outlined,
-            size: 20,
-            color: AppColors.of(context).primaryDarkAccent,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _selectedFile!.name,
-                style: AppTypography.of(context).titleSmall!.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.of(context).textPrimary,
-                  fontSize: 14,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Document ready • ${_formatSize(_selectedFile!.sizeBytes)}',
-                style: AppTypography.of(context).bodySmall!.copyWith(
-                  color: AppColors.of(context).textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        InkWell(
-          onTap: _handlePickAndUploadFile,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Text(
-              'Replace',
-              style: TextStyle(
-                color: AppColors.of(context).primaryDarkAccent,
-                fontWeight: FontWeight.w700,
-                fontSize: 12,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.of(context).surfaceElevated,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: AppColors.of(context).outline(const Color(0xFFDCE3D3)),
-            ),
-          ),
-          child: InkWell(
-            onTap: () => setState(() => _selectedFile = null),
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.close_rounded,
-                    size: 13,
-                    color: AppColors.of(context).textSecondary,
-                  ),
-                  SizedBox(width: 3),
-                  Text(
-                    'Remove',
-                    style: TextStyle(
-                      color: AppColors.of(context).textSecondary,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 11.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
+  Future<void> _openFocus() async {
+    _focusNode.unfocus();
+    final initial = _focusProviders
+        .map((provider) => ref.read(provider))
+        .toList();
+    final result = await Navigator.of(context).push<List<bool>>(
+      MaterialPageRoute(builder: (_) => SummaryFocusScreen(initial: initial)),
     );
+    if (!mounted || result == null) return;
+    for (var i = 0; i < result.length; i++) {
+      ref.read(_focusProviders[i].notifier).state = result[i];
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final selectedLength = ref.watch(selectedSummaryLengthProvider);
-    final selectedDifficulty = ref.watch(selectedStudyDifficultyProvider);
-    final extractConcepts = ref.watch(extractKeyConceptsProvider);
-    final extractFormulas = ref.watch(extractFormulasProvider);
-    final extractExamPoints = ref.watch(extractExamPointsProvider);
-    final extractSimpleExplanation = ref.watch(
-      extractSimpleExplanationProvider,
-    );
-    final extractStepByStepExplanation = ref.watch(
-      extractStepByStepExplanationProvider,
-    );
-
-    final text = _textController.text;
-    final words = text.trim().isEmpty
-        ? 0
-        : text.trim().split(RegExp(r'\s+')).length;
+    final colors = AppColors.of(context);
+    final type = AppTypography.of(context);
+    final length = ref.watch(selectedSummaryLengthProvider);
+    final difficulty = ref.watch(selectedStudyDifficultyProvider);
+    final count = _focusProviders
+        .where((provider) => ref.watch(provider))
+        .length;
+    final file = _selectedFile;
+    final text = file == null ? _textController.text : file.extractedText;
+    final words = (text ?? '')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .length;
+    final busy = _isProcessing || _isUploadingFile;
+    final accent = colors.primaryDarkAccent;
+    final inputHeight = (MediaQuery.sizeOf(context).width * .63)
+        .clamp(200.0, 260.0)
+        .toDouble();
+    final headingStyle = type.titleLarge?.copyWith(fontSize: 20);
+    final muted = colors.textTertiary;
 
     return AppScaffold(
-      backgroundColor: AppColors.of(context).surfaceElevated,
-      appBar: const AppTransparentAppBar(
+      backgroundColor: colors.surface,
+      appBar: AppTransparentAppBar(
         title: 'Text Summarizer',
+        iconColor: colors.textPrimary,
+        titleTextStyle: type.titleLarge?.copyWith(fontSize: 19),
         fallbackRouteName: RouteNames.home,
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: AppColors.of(context).surface,
-          border: Border(
-            top: BorderSide(
-              color: AppColors.of(context).outline(const Color(0xFFDCE3D3)),
-              width: 1,
-            ),
+        actions: [
+          IconButton(
+            tooltip: 'Summary history',
+            icon: const Icon(Icons.history_rounded),
+            color: colors.textPrimary,
+            onPressed: busy
+                ? null
+                : () => context.pushNamed(RouteNames.summaryHistory),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0x0D17213C),
-              blurRadius: 10,
-              offset: Offset(0, -3),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16.0,
-              vertical: 12.0,
-            ),
-            child: Center(
-              heightFactor: 1.0,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 800),
-                child: AppButton(
-                  label: _isProcessing
-                      ? 'Generating with AI...'
-                      : 'Generate Summary',
-                  icon: _isProcessing ? null : Icons.auto_awesome_rounded,
-                  height: 50.0,
-                  backgroundColor: const Color(0xFF344C18),
-                  textColor: Colors.white,
-                  isLoading: _isProcessing,
-                  onPressed: _handleSummarizeText,
-                ),
-              ),
-            ),
-          ),
-        ),
+        ],
       ),
-      body: Center(
+      bottomNavigationBar: _SummaryFooter(
+        label: _isProcessing ? 'Generating summary…' : 'Generate summary',
+        icon: Icons.auto_awesome_outlined,
+        loading: _isProcessing,
+        onPressed: busy ? null : _handleSummarizeText,
+      ),
+      body: Align(
+        alignment: Alignment.topCenter,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.only(
-            left: 16.0,
-            right: 16.0,
-            top: 12.0,
-            bottom: 96.0,
-          ),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 800),
+            constraints: const BoxConstraints(maxWidth: 720),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Header Subtitle
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: Text(
-                    'Add text or upload a document to generate a focused summary.',
-                    style: AppTypography.of(context).bodyMedium!.copyWith(
-                      color: AppColors.of(context).textSecondary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
-                      height: 1.4,
-                    ),
+                Text(
+                  'Add your content',
+                  style: type.headlineMedium?.copyWith(
+                    fontSize: 22,
+                    height: 1.2,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-
-                // 1. INPUT SOURCE SECTION: Paste or Type Content Card
-                _buildCardContainer(
+                const SizedBox(height: 14),
+                Container(
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    border: Border.all(color: colors.border),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(5),
-                            decoration: BoxDecoration(
-                              color: AppColors.of(context).primaryLight,
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Icon(
-                              Icons.edit_note_rounded,
-                              size: 16,
-                              color: AppColors.of(context).primaryDarkAccent,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Paste or Type Content',
-                            style: AppTypography.of(context).titleSmall!
-                                .copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.of(context).textPrimary,
-                                  fontSize: 14.5,
-                                ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _textController,
-                        focusNode: _focusNode,
-                        minLines: 5,
-                        maxLines: 9,
-                        style: AppTypography.of(context).bodyMedium!.copyWith(
-                          color: AppColors.of(context).textPrimary,
-                          height: 1.55,
-                          fontSize: 14,
-                        ),
-                        decoration: InputDecoration(
-                          hintText:
-                              'Enter or paste lecture notes, textbook excerpts, study guides, or research...',
-                          hintStyle: AppTypography.of(context).bodyMedium!
-                              .copyWith(
-                                color: AppColors.of(context)
-                                    .foreground(const Color(0xFF4A5542))
-                                    .withValues(alpha: 0.65),
-                                height: 1.5,
-                                fontSize: 14,
-                              ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          errorBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none,
-                          focusedErrorBorder: InputBorder.none,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Divider(
-                        height: 1,
-                        color: AppColors.of(
-                          context,
-                        ).outline(const Color(0xFFDCE3D3)),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.bar_chart_rounded,
-                                size: 14,
-                                color: AppColors.of(context).textSecondary,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                text.isEmpty
-                                    ? 'Start typing or upload a document'
-                                    : 'Text ready • ~$words words',
-                                style: AppTypography.of(context).bodySmall!
-                                    .copyWith(
-                                      color: text.isEmpty
-                                          ? AppColors.of(context)
-                                                .foreground(
-                                                  const Color(0xFF4A5542),
-                                                )
-                                                .withValues(alpha: 0.75)
-                                          : AppColors.of(context).foreground(
-                                              const Color(0xFF182012),
-                                            ),
-                                      fontSize: 12,
-                                      fontWeight: text.isEmpty
-                                          ? FontWeight.w500
-                                          : FontWeight.w600,
+                      if (file == null)
+                        SizedBox(
+                          height: inputHeight,
+                          child: TextField(
+                            controller: _textController,
+                            focusNode: _focusNode,
+                            enabled: !busy,
+                            expands: true,
+                            minLines: null,
+                            maxLines: null,
+                            textAlignVertical: TextAlignVertical.top,
+                            style: type.bodyLarge,
+                            keyboardType: TextInputType.multiline,
+                            decoration: InputDecoration(
+                              hintText: 'Paste or type your text here...',
+                              hintStyle: type.bodyLarge?.copyWith(color: muted),
+                              contentPadding: const EdgeInsets.all(15),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              suffixIcon: _textController.text.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: 'Clear',
+                                      onPressed: busy
+                                          ? null
+                                          : _textController.clear,
+                                      icon: const Icon(Icons.close_rounded),
                                     ),
+                            ),
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(file.name, style: type.titleMedium),
+                              const SizedBox(height: 6),
+                              Text(file.formattedSize, style: type.bodySmall),
+                              if (_textController.text.trim().isNotEmpty)
+                                Text(
+                                  'Your text draft is kept separately. Remove the document to use it.',
+                                  style: type.bodySmall,
+                                ),
+                              TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => setState(() {
+                                        _selectedFile = null;
+                                        _storedDocumentId = null;
+                                        _validationError = null;
+                                      }),
+                                child: const Text('Remove'),
                               ),
                             ],
                           ),
-                          if (text.isNotEmpty)
-                            InkWell(
-                              onTap: () {
-                                _textController.clear();
-                                setState(() => _validationError = null);
-                              },
-                              borderRadius: BorderRadius.circular(6),
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 3,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.clear_rounded,
-                                      size: 13,
-                                      color: AppColors.of(context).textSecondary,
+                        ),
+                      Divider(
+                        height: 1,
+                        color: colors.border,
+                        indent: 15,
+                        endIndent: 15,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: TextButton.icon(
+                                  onPressed: busy
+                                      ? null
+                                      : _handlePickAndUploadFile,
+                                  icon: Icon(
+                                    Icons.description_outlined,
+                                    color: accent,
+                                    size: 22,
+                                  ),
+                                  label: Text(
+                                    file == null
+                                        ? 'Upload document'
+                                        : 'Replace',
+                                  ),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: colors.textPrimary,
+                                    textStyle: type.bodyMedium?.copyWith(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w500,
                                     ),
-                                    SizedBox(width: 3),
-                                    Text(
-                                      'Clear',
-                                      style: TextStyle(
-                                        color: AppColors.of(context).textSecondary,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 11.5,
-                                      ),
-                                    ),
-                                  ],
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: const Size(0, 44),
+                                  ),
                                 ),
                               ),
                             ),
-                        ],
+                            Text(
+                              file != null && text == null
+                                  ? 'Not extracted'
+                                  : '$words words',
+                              style: type.bodyMedium?.copyWith(color: muted),
+                            ),
+                            const SizedBox(width: 5),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                 ),
-
-                if (_validationError != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8, left: 4),
-                    child: Row(
+                const SizedBox(height: 7),
+                Text(
+                  'PDF, PPTX, DOCX, TXT · Up to 50 MB',
+                  style: type.bodySmall?.copyWith(color: muted),
+                ),
+                if (_validationError case final error?) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    error,
+                    style: type.bodySmall?.copyWith(color: colors.error),
+                  ),
+                ],
+                const SizedBox(height: 26),
+                Text('Summary length', style: headingStyle),
+                const SizedBox(height: 12),
+                _segments(
+                  [
+                    SummaryLength.short,
+                    SummaryLength.medium,
+                    SummaryLength.long,
+                  ],
+                  length,
+                  (v) => v == SummaryLength.long ? 'Detailed' : v.label,
+                  (v) =>
+                      ref.read(selectedSummaryLengthProvider.notifier).state =
+                          v,
+                  busy,
+                ),
+                const SizedBox(height: 26),
+                Text('Difficulty level', style: headingStyle),
+                const SizedBox(height: 12),
+                _segments(
+                  StudyDifficulty.values,
+                  difficulty,
+                  (v) => v.label,
+                  (v) =>
+                      ref.read(selectedStudyDifficultyProvider.notifier).state =
+                          v,
+                  busy,
+                ),
+                const SizedBox(height: 28),
+                Material(
+                  color: colors.surface,
+                  shape: RoundedRectangleBorder(
+                    side: BorderSide(color: colors.border),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    minTileHeight: 48,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 15),
+                    minLeadingWidth: 24,
+                    horizontalTitleGap: 14,
+                    leading: Icon(Icons.tune_rounded, color: accent),
+                    title: Text(
+                      'Focus & concepts',
+                      style: type.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.error_outline_rounded,
-                          size: 14,
-                          color: AppColors.of(context).error,
+                        Text(
+                          count == 0 ? 'Optional' : '$count selected',
+                          style: type.bodyMedium?.copyWith(color: muted),
                         ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            _validationError!,
-                            style: TextStyle(
-                              color: AppColors.of(context).error,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: colors.textPrimary,
                         ),
                       ],
                     ),
-                  ),
-
-                const SizedBox(height: 16),
-
-                // Upload Document Card
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: _isUploadingFile || _selectedFile != null
-                        ? null
-                        : _handlePickAndUploadFile,
-                    borderRadius: BorderRadius.circular(16),
-                    child: _buildCardContainer(
-                      child: _selectedFile != null
-                          ? _buildSelectedFileState()
-                          : Row(
-                              children: [
-                                Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.of(context).primaryLight,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: _isUploadingFile
-                                      ? Center(
-                                          child: SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2.0,
-                                              color: AppColors.of(context)
-                                                  .foreground(
-                                                    const Color(0xFF344C18),
-                                                  ),
-                                            ),
-                                          ),
-                                        )
-                                      : Icon(
-                                          Icons.cloud_upload_outlined,
-                                          size: 20,
-                                          color: AppColors.of(context).primaryDarkAccent,
-                                        ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Upload Document',
-                                        style: AppTypography.of(context)
-                                            .titleSmall!
-                                            .copyWith(
-                                              fontWeight: FontWeight.w700,
-                                              color: AppColors.of(context)
-                                                  .foreground(
-                                                    const Color(0xFF182012),
-                                                  ),
-                                              fontSize: 14,
-                                            ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        'PDF, PPTX, DOCX, TXT • Max 50MB',
-                                        style: TextStyle(
-                                          color: AppColors.of(context).textSecondary,
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.of(context).surfaceElevated,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: AppColors.of(
-                                        context,
-                                      ).outline(const Color(0xFFDCE3D3)),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    'Browse Files',
-                                    style: TextStyle(
-                                      color: AppColors.of(context).primaryDarkAccent,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                    ),
+                    onTap: busy ? null : _openFocus,
                   ),
                 ),
-
-                const SizedBox(height: 16),
-
-                // 2. UNIFIED SUMMARY LENGTH SECTION
-                _buildCardContainer(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(5),
-                            decoration: BoxDecoration(
-                              color: AppColors.of(context).primaryLight,
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Icon(
-                              Icons.tune_rounded,
-                              size: 15,
-                              color: AppColors.of(context).primaryDarkAccent,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Summary Length',
-                            style: AppTypography.of(context).titleSmall!
-                                .copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.of(context).textPrimary,
-                                  fontSize: 15,
-                                ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "Scales automatically with your document's length",
-                        style: TextStyle(
-                          color: AppColors.of(context).textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        height: 46,
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          color: AppColors.of(context).surfaceElevated,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: AppColors.of(
-                              context,
-                            ).outline(const Color(0xFFDCE3D3)),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            _buildLengthPill(
-                              label: 'Short',
-                              value: SummaryLength.short,
-                              isSelected: selectedLength == SummaryLength.short,
-                            ),
-                            _buildLengthPill(
-                              label: 'Medium',
-                              value: SummaryLength.medium,
-                              isSelected:
-                                  selectedLength == SummaryLength.medium,
-                            ),
-                            _buildLengthPill(
-                              label: 'Detailed',
-                              value: SummaryLength.long,
-                              isSelected: selectedLength == SummaryLength.long,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
-                // 2B. DIFFICULTY LEVEL SECTION
-                _buildCardContainer(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(5),
-                            decoration: BoxDecoration(
-                              color: AppColors.of(context).primaryLight,
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Icon(
-                              Icons.school_rounded,
-                              size: 15,
-                              color: AppColors.of(context).primaryDarkAccent,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Difficulty Level',
-                            style: TextStyle(
-                              color: AppColors.of(context).textPrimary,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        selectedDifficulty == StudyDifficulty.beginner
-                            ? 'Simple, everyday language and accessible analogies'
-                            : selectedDifficulty == StudyDifficulty.advanced
-                            ? 'Rigorous academic terminology and technical depth'
-                            : 'Balanced academic clarity and standard exam definitions',
-                        style: TextStyle(
-                          color: AppColors.of(context).textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        height: 46,
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          color: AppColors.of(context).surfaceElevated,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: AppColors.of(
-                              context,
-                            ).outline(const Color(0xFFDCE3D3)),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            _buildDifficultyPill(
-                              label: 'Beginner',
-                              value: StudyDifficulty.beginner,
-                              isSelected:
-                                  selectedDifficulty ==
-                                  StudyDifficulty.beginner,
-                            ),
-                            _buildDifficultyPill(
-                              label: 'Intermediate',
-                              value: StudyDifficulty.intermediate,
-                              isSelected:
-                                  selectedDifficulty ==
-                                  StudyDifficulty.intermediate,
-                            ),
-                            _buildDifficultyPill(
-                              label: 'Advanced',
-                              value: StudyDifficulty.advanced,
-                              isSelected:
-                                  selectedDifficulty ==
-                                  StudyDifficulty.advanced,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
-                // 3. FOCUS & CONCEPTS EXTRACTION SECTION
-                _buildCardContainer(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(5),
-                            decoration: BoxDecoration(
-                              color: AppColors.of(context).primaryLight,
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Icon(
-                              Icons.auto_awesome_rounded,
-                              size: 15,
-                              color: AppColors.of(context).primaryDarkAccent,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Focus & Concepts Extraction',
-                            style: AppTypography.of(context).titleSmall!
-                                .copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.of(context).textPrimary,
-                                  fontSize: 15,
-                                ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Select key areas for the AI to emphasize:',
-                        style: TextStyle(
-                          color: AppColors.of(context).textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Column(
-                        children: [
-                          _buildConceptCard(
-                            title: 'Key Definitions',
-                            icon: Icons.menu_book_rounded,
-                            isSelected: extractConcepts,
-                            onTap: () =>
-                                ref
-                                        .read(
-                                          extractKeyConceptsProvider.notifier,
-                                        )
-                                        .state =
-                                    !extractConcepts,
-                          ),
-                          const SizedBox(height: 8),
-                          _buildConceptCard(
-                            title: 'Formulas & Math',
-                            icon: Icons.calculate_outlined,
-                            isSelected: extractFormulas,
-                            onTap: () =>
-                                ref
-                                        .read(extractFormulasProvider.notifier)
-                                        .state =
-                                    !extractFormulas,
-                          ),
-                          const SizedBox(height: 8),
-                          _buildConceptCard(
-                            title: 'Exam High-Yield Points',
-                            icon: Icons.crisis_alert_rounded,
-                            isSelected: extractExamPoints,
-                            onTap: () =>
-                                ref
-                                        .read(
-                                          extractExamPointsProvider.notifier,
-                                        )
-                                        .state =
-                                    !extractExamPoints,
-                          ),
-                          const SizedBox(height: 8),
-                          _buildConceptCard(
-                            title: 'Simple Explanation (Plain English)',
-                            icon: Icons.lightbulb_outline_rounded,
-                            isSelected: extractSimpleExplanation,
-                            onTap: () =>
-                                ref
-                                        .read(
-                                          extractSimpleExplanationProvider
-                                              .notifier,
-                                        )
-                                        .state =
-                                    !extractSimpleExplanation,
-                          ),
-                          const SizedBox(height: 8),
-                          _buildConceptCard(
-                            title: 'Step-by-Step Explanation',
-                            icon: Icons.format_list_numbered_rounded,
-                            isSelected: extractStepByStepExplanation,
-                            onTap: () =>
-                                ref
-                                        .read(
-                                          extractStepByStepExplanationProvider
-                                              .notifier,
-                                        )
-                                        .state =
-                                    !extractStepByStepExplanation,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 20),
-
-                // Recent Summaries Section
-                const RecentSummariesSection(),
-                const SizedBox(height: 20),
               ],
             ),
           ),
@@ -1123,172 +665,113 @@ class _SummaryWorkspaceScreenState
     );
   }
 
-  Widget _buildCardContainer({required Widget child}) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16.0),
-      decoration: BoxDecoration(
-        color: AppColors.of(context).surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.of(context).outline(const Color(0xFFDCE3D3)),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF17213C).withValues(alpha: 0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
-
-  Widget _buildLengthPill({
-    required String label,
-    required SummaryLength value,
-    required bool isSelected,
-  }) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          ref.read(selectedSummaryLengthProvider.notifier).state = value;
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: isSelected ? (AppColors.of(context).isDark ? Theme.of(context).colorScheme.primary : const Color(0xFF344C18)) : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: const Color(0xFF344C18).withValues(alpha: 0.2),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-              color: isSelected
-                  ? Theme.of(context).colorScheme.onPrimary
-                  : AppColors.of(context).textSecondary,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDifficultyPill({
-    required String label,
-    required StudyDifficulty value,
-    required bool isSelected,
-  }) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          ref.read(selectedStudyDifficultyProvider.notifier).state = value;
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: isSelected ? (AppColors.of(context).isDark ? Theme.of(context).colorScheme.primary : const Color(0xFF344C18)) : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: const Color(0xFF344C18).withValues(alpha: 0.2),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-              color: isSelected
-                  ? Theme.of(context).colorScheme.onPrimary
-                  : AppColors.of(context).textSecondary,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildConceptCard({
-    required String title,
-    required IconData icon,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
+  Widget _segments<T>(
+    List<T> options,
+    T selected,
+    String Function(T) label,
+    ValueChanged<T> onSelect,
+    bool busy,
+  ) {
+    final colors = AppColors.of(context);
+    final type = AppTypography.of(context);
     return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? AppColors.of(context).primaryLight
-                : AppColors.of(context).surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected
-                  ? AppColors.of(context).borderFocus : AppColors.of(context).border,
-              width: isSelected ? 1.5 : 1.0,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 18,
-                color: isSelected
-                    ? AppColors.of(context).primaryDarkAccent
-                    : AppColors.of(context).textSecondary,
-              ),
-              const SizedBox(width: 12),
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: colors.border),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: Row(
+          children: [
+            for (final option in options)
               Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                    color: isSelected
-                        ? AppColors.of(context).primaryDarkAccent
-                        : AppColors.of(context).textPrimary,
+                child: Semantics(
+                  selected: option == selected,
+                  button: true,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(11),
+                    onTap: busy ? null : () => onSelect(option),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      decoration: BoxDecoration(
+                        color: option == selected
+                            ? colors.primaryDarkAccent
+                            : null,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 10,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        label(option),
+                        textAlign: TextAlign.center,
+                        style: type.labelLarge?.copyWith(
+                          color: option == selected
+                              ? (colors.isDark
+                                    ? Theme.of(context).colorScheme.onPrimary
+                                    : Colors.white)
+                              : colors.textPrimary,
+                          fontSize: 15,
+                          fontWeight: option == selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-              if (isSelected)
-                Icon(
-                  Icons.check_circle_rounded,
-                  size: 20,
-                  color: AppColors.of(context).primaryDarkAccent,
-                )
-              else
-                Icon(
-                  Icons.add_circle_outline_rounded,
-                  size: 20,
-                  color: AppColors.of(context).textSecondary,
-                ),
-            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryFooter extends StatelessWidget {
+  const _SummaryFooter({
+    required this.label,
+    required this.onPressed,
+    required this.icon,
+    this.loading = false,
+  });
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(top: BorderSide(color: colors.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 752),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: AppButton(
+                label: label,
+                icon: icon,
+                isLoading: loading,
+                height: 52,
+                backgroundColor: colors.primaryDarkAccent,
+                textColor: colors.isDark
+                    ? Theme.of(context).colorScheme.onPrimary
+                    : Colors.white,
+                onPressed: onPressed,
+              ),
+            ),
           ),
         ),
       ),

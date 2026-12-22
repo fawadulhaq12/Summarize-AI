@@ -5,12 +5,13 @@ import {runInNewContext} from 'node:vm';
 
 const source = readFileSync(new URL('../../web/study-push/worker.js', import.meta.url), 'utf8');
 
-function setup(allowed = true) {
+function setup(allowed = true, maxActions = 2, answerResult = null) {
   const handlers = new Map();
   const notifications = [];
   const requests = [];
   const opened = [];
   const deliveries = [];
+  const messages = [];
   const binding = {owner: 'owner', revision: 'revision', api: 'http://127.0.0.1:8000/api/v1'};
   const self = {
     registration: {
@@ -18,10 +19,13 @@ function setup(allowed = true) {
       async showNotification(title, options) { notifications.push({title, ...options}); },
     },
     addEventListener(name, handle) { handlers.set(name, handle); },
-    clients: {async openWindow(url) { opened.push(url); }},
+    clients: {
+      async openWindow(url) { opened.push(url); },
+      async matchAll() { return [{postMessage(message) { messages.push(JSON.parse(JSON.stringify(message))); }}]; },
+    },
   };
   runInNewContext(source, {
-    self, URL, Response, AbortSignal, Notification: {maxActions: 2},
+    self, URL, Response, AbortSignal, Notification: {maxActions},
     caches: {async open() { return {async match() { return {async json() { return binding; }}; }, async put() {}}; }},
     async fetch(url, options) {
       if (url.includes('/reminder-delivery')) {
@@ -33,7 +37,9 @@ function setup(allowed = true) {
         return {ok: true, async json() { return {allowed}; }};
       }
       requests.push({url, options});
-      return {ok: true, async json() { return {accepted: 2, correct: 1, explanation: 'Source explanation'}; }};
+      return {ok: true, async json() {
+        return answerResult ?? {accepted: 2, correct: 1, explanation: 'Source explanation'};
+      }};
     },
   });
   function emit(name, fields) {
@@ -47,7 +53,7 @@ function setup(allowed = true) {
     expires: new Date(Date.now() + 60000).toISOString(), deliveryGrant: 'delivery-grant',
   };
   return {
-    data, notifications, requests, opened, deliveries,
+    data, notifications, requests, opened, deliveries, messages,
     push: data => emit('push', {data: {json: () => data}}),
     click: (data, action) => emit('notificationclick', {action, notification: {data, close() {}}}),
   };
@@ -64,10 +70,23 @@ test('task notifications show real title, authorize delivery and complete separa
   assert.equal(worker.requests[1].options.headers['X-Task-Reminder-Grant'], 'task-grant');
   assert.equal(worker.deliveries.length, 0);
   await worker.click(task, 'open');
-  assert.match(worker.opened[0], /tasks\?taskId=task-1/);
+  assert.match(worker.opened[0], /#\/task-details\/task-1$/);
   const denied = setup(false);
   await denied.push(task);
   assert.equal(denied.notifications.length, 0);
+});
+
+test('opening a presented task records the interaction without completing it', async () => {
+  const worker = setup();
+  const task = {...worker.data, mode:'task', task:'task-read', grant:'task-grant',
+    receipt:'task-receipt', deliverUntil:worker.data.expires};
+  await worker.push(task);
+  await worker.click(task, 'open');
+  assert.ok(worker.requests.some(request =>
+    request.url.endsWith('/receipt/task-receipt') &&
+    JSON.parse(request.options.body).state === 'interacted'));
+  assert.ok(!worker.requests.some(request => request.url.includes('/reminder-complete')));
+  assert.match(worker.opened[0], /#\/task-details\/task-read$/);
 });
 
 test('a denied logical delivery never presents a system notification', async () => {
@@ -93,6 +112,7 @@ test('reveals and advances assigned cards with a single quiet notification tag',
   await worker.click(worker.notifications[2].data, 'reveal');
   await worker.click(worker.notifications[3].data, 'review');
   assert.deepEqual(JSON.parse(worker.requests[0].options.body), {reviewed: ['one', 'two']});
+  assert.deepEqual(worker.messages, [{type: 'studyQuizProgress', owner: 'owner'}]);
 });
 
 test('stale owners and expired pushes are ignored, while Quiz opens the assigned session', async () => {
@@ -106,30 +126,48 @@ test('stale owners and expired pushes are ignored, while Quiz opens the assigned
   await worker.push(data);
   assert.match(worker.notifications[0].body, /D\. Four/);
   await worker.click(data, 'open');
-  assert.deepEqual(worker.opened, ['http://127.0.0.1:7357/#/study-plans/plan/sessions/session']);
+  assert.deepEqual(worker.opened, ['http://127.0.0.1:7357/#/study-plans/plan/sessions/session?notification=1']);
 });
 
-test('selecting a group writes no answer and feedback uses the server result', async () => {
-  const worker = setup();
+test('four supported actions submit directly and feedback uses the server result', async () => {
+  const worker = setup(true, 4);
   const quiz = {...worker.data, mode: 'quiz', directQuiz: true, grant: 'session-grant',
     items: [{id: 'mcq', question: 'Question?', options: ['One', 'Two', 'Three', 'Four']}]};
   await worker.push(quiz);
-  assert.deepEqual(Array.from(worker.notifications[0].actions, item => item.action), ['group-0', 'group-2']);
-  await worker.click(quiz, 'group-2');
-  assert.equal(worker.requests.length, 0);
-  const grouped = worker.notifications[1].data;
-  await worker.click(grouped, 'answer-1');
-  assert.equal(worker.requests.length, 0);
-  await worker.click(grouped, 'answer-2');
+  assert.deepEqual(Array.from(worker.notifications[0].actions, item => item.action), ['answer-0', 'answer-1', 'answer-2', 'answer-3']);
+  await worker.click(quiz, 'answer-2');
   assert.match(worker.requests[0].url, /study-push\/answer/);
   assert.deepEqual(JSON.parse(worker.requests[0].options.body), {item: 'mcq', answer: 2});
-  assert.match(worker.notifications[2].body, /^Incorrect\. Answer B\. Source explanation/);
-  assert.equal(worker.notifications[2].tag, worker.notifications[0].tag);
+  assert.match(worker.notifications[1].body, /^Incorrect\. Answer B\. Two\.\nSource explanation/);
+  assert.deepEqual(worker.messages, [{type: 'studyQuizProgress', owner: 'owner'}]);
+  assert.equal(worker.notifications[1].tag, worker.notifications[0].tag);
+  const limited = setup(true, 2);
+  await limited.push({...quiz, ...limited.data});
+  assert.deepEqual(Array.from(limited.notifications[0].actions, item => item.action), ['open']);
+  await limited.click(limited.notifications[0].data, 'open');
+  assert.equal(limited.requests.length, 0);
+  assert.match(limited.opened[0], /notification=1&question=mcq$/);
+});
+
+test('the next unanswered question is fetched from the accepted server response', async () => {
+  const next = {id: 'next', question: 'Next question?', options: ['Alpha', 'Beta', 'Gamma', 'Delta']};
+  const worker = setup(true, 4, {accepted: 0, correct: 0, explanation: 'Source explanation',
+    score: 1, out_of: 3, completed: false, next});
+  const quiz = {...worker.data, mode: 'quiz', directQuiz: true, grant: 'session-grant',
+    items: [{id: 'first', question: 'First question?', options: ['One', 'Two', 'Three', 'Four']}]};
+  await worker.push(quiz);
+  await worker.click(quiz, 'answer-0');
+  assert.match(worker.notifications[1].body, /Score: 1\/3/);
+  await worker.click(worker.notifications[1].data, 'next-quiz');
+  assert.match(worker.notifications[2].body, /D\. Delta/);
+  assert.equal(worker.notifications[2].data.items[0].id, 'next');
+  assert.deepEqual(Array.from(worker.notifications[2].actions, item => item.action),
+    ['answer-0', 'answer-1', 'answer-2', 'answer-3']);
 });
 
 test('test Quiz feedback never writes progress and partial previews never offer completion', async () => {
-  const worker = setup();
-  const data = {...worker.data, test: true, mode: 'quiz', directQuiz: true, group: 0,
+  const worker = setup(true, 4);
+  const data = {...worker.data, test: true, mode: 'quiz', directQuiz: true,
     items: [{id: 'mcq', question: 'Question?', options: ['One', 'Two', 'Three', 'Four'],
       demoFeedback: {correct: 1, explanation: 'Source explanation'}}]};
   await worker.click(data, 'answer-1');

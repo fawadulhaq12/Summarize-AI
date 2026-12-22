@@ -53,6 +53,50 @@ def test_docx_multipart_and_regeneration_from_original(monkeypatch):
     )
     assert regenerated.status_code == 200
     assert regenerated.json()["id"] != result["id"]
+    assert regenerated.json()["document_id"] == result["document_id"]
+
+
+def test_pptx_summary_handoff_keeps_original_slides(monkeypatch):
+    from app.api.v1.endpoints import study_plans
+    from app.schemas.summary import SummarySchema
+
+    presentation = Presentation()
+    for heading, body in [
+        ("Network foundations", "A network connects devices using communication protocols. Routers forward packets between separate networks using destination addresses."),
+        ("Transport reliability", "Transmission Control Protocol retransmits missing segments. Acknowledgements and sequence numbers help receivers reconstruct the original data stream."),
+        ("Access control", "Authentication establishes an identity and authorization determines permitted operations. Least privilege limits access to resources required for a task."),
+    ]:
+        slide = presentation.slides.add_slide(presentation.slide_layouts[1])
+        slide.shapes.title.text = heading
+        slide.placeholders[1].text = body
+    document = io.BytesIO()
+    presentation.save(document)
+    monkeypatch.setattr(summarizer_service, "generate_summary", lambda **kwargs: SummarySchema(
+        title="Network overview", overview="Networks connect devices.", key_points=["Devices communicate."]
+    ))
+    summary = client.post("/api/v1/summaries/generate", data={"length": "short"},
+                          files={"file": ("network.pptx", document.getvalue())})
+    assert summary.status_code == 200, summary.text
+    result = summary.json()
+    saved = {}
+    monkeypatch.setattr(study_plans, "row", lambda *args: None)
+    def insert(table, payload):
+        assert table == "study_sources"
+        saved.update(payload)
+        return [payload]
+    monkeypatch.setattr(study_plans, "insert", insert)
+    app.dependency_overrides[study_plans.owner] = lambda: MOCK_USER["id"]
+    response = client.post("/api/v1/study-plans/sources", data={
+        "document_id": result["document_id"], "summary_id": result["id"],
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == result["document_id"]
+    assert response.json()["title"] == "network.pptx"
+    assert len(saved["sections"]) == 3
+    original = "\n".join(section["text"] for section in saved["sections"])
+    assert "retransmits missing segments" in original
+    assert "Least privilege limits access" in original
+    assert result["overview"] not in original
 
 
 @pytest.mark.parametrize(
@@ -332,11 +376,12 @@ def test_extract_from_17_slide_pptx_deck():
 
 
 def test_generate_summary_gemini_failure_raises_502_or_503():
-    """Verify that when Gemini API fails, an explicit HTTP 503/502 is raised (no raw text fallback)."""
+    """Insufficient source evidence cannot be presented as a summary after an outage."""
     from fastapi import HTTPException
+    from httpx import ReadTimeout
     from unittest.mock import MagicMock
     mock_client = MagicMock()
-    mock_client.models.generate_content.side_effect = RuntimeError("Simulated Gemini API connection outage")
+    mock_client.models.generate_content.side_effect = ReadTimeout("Simulated Gemini API timeout")
 
     svc = summarizer_service.__class__(client=mock_client)
     with pytest.raises(HTTPException) as exc_info:
@@ -344,8 +389,30 @@ def test_generate_summary_gemini_failure_raises_502_or_503():
             text="Operating systems manage hardware resources and allocate processor time to running tasks.",
             title_hint="OS Lecture",
         )
-    assert exc_info.value.status_code in (502, 503)
-    assert "temporarily busy or unavailable" in exc_info.value.detail or "AI summarization service" in exc_info.value.detail
+    assert exc_info.value.status_code == 503
+    assert "temporarily unreachable" in exc_info.value.detail
+
+
+def test_provider_outage_leaves_history_unchanged(monkeypatch):
+    from unittest.mock import MagicMock
+    from google.genai.errors import ServerError
+
+    provider = MagicMock()
+    provider.models.generate_content.side_effect = ServerError(503, {"error": {"message": "unavailable"}})
+    monkeypatch.setattr(summarizer_service, "_client", provider)
+    monkeypatch.setattr(summarizer_service, "_model_cooldowns", {})
+    original_history = client.get("/api/v1/summaries").json()
+    response = client.post("/api/v1/summaries/generate", data={
+        "raw_text": (
+            "Voltage describes the difference in electric potential between two points. "
+            "Resistance limits charge flow in a circuit, while a voltmeter measures "
+            "the potential difference between its two probes. Circuit measurements "
+            "should include units so readers can interpret the values."
+        ),
+        "length": "medium", "focus_areas": '["key_definitions"]',
+    })
+    assert response.status_code == 503, response.text
+    assert client.get("/api/v1/summaries").json() == original_history
 
 
 def test_get_summaries_list_and_details_toggle_save_and_delete():
@@ -497,31 +564,15 @@ def test_generate_summary_endpoint_with_focus_areas_and_difficulty():
 
 
 def test_adaptive_length_guidelines():
-    # 1. Very short source (< 150 words)
-    short_src = "A brief lecture note on cellular metabolism and glucose breakdown."
-    spec_short_s = summarizer_service.get_adaptive_length_spec(short_src, "short")
-    spec_short_m = summarizer_service.get_adaptive_length_spec(short_src, "medium")
-    spec_short_l = summarizer_service.get_adaptive_length_spec(short_src, "lengthy")
-
-    assert spec_short_s["min_core_words"] < spec_short_m["min_core_words"] < spec_short_l["min_core_words"]
-    assert spec_short_s["min_kps"] <= spec_short_m["min_kps"] <= spec_short_l["min_kps"]
-
-    # 2. Rich lecture document (> 600 words)
-    rich_src = "word " * 750
-    spec_rich_s = summarizer_service.get_adaptive_length_spec(rich_src, "short")
-    spec_rich_m = summarizer_service.get_adaptive_length_spec(rich_src, "medium")
-    spec_rich_l = summarizer_service.get_adaptive_length_spec(rich_src, "lengthy")
-
-    assert spec_rich_s["min_core_words"] >= 80
-    assert spec_rich_s["max_core_words"] <= 220
-    assert spec_rich_m["min_core_words"] >= 180
-    assert spec_rich_m["max_core_words"] <= 550
-    assert spec_rich_l["min_core_words"] >= 450
-    assert spec_rich_l["max_core_words"] <= 1200
-
-    # Guarantee Short < Medium < Detailed
-    assert spec_rich_s["min_core_words"] < spec_rich_m["min_core_words"] < spec_rich_l["min_core_words"]
-    assert spec_rich_s["min_kps"] < spec_rich_m["min_kps"] < spec_rich_l["min_kps"]
+    for source_words in (30, 400, 750, 6000):
+        specs = [
+            summarizer_service.get_adaptive_length_spec(source_words, mode)
+            for mode in ("short", "medium", "lengthy")
+        ]
+        for field in ("min_core_words", "max_core_words"):
+            assert specs[0][field] < specs[1][field] < specs[2][field]
+        assert specs[0]["max_core_words"] < source_words
+        assert specs[1]["max_core_words"] < source_words
 
 
 def test_token_budget_calculation():
@@ -577,7 +628,7 @@ def test_output_validation():
     )
     is_valid_len, msg_len = summarizer_service.validate_summary_output(invalid_lengthy, "lengthy", 700)
     assert is_valid_len is False
-    assert "Too few key points" in msg_len
+    assert "outside the supported range" in msg_len
 
 
 def test_all_five_focus_areas_simultaneously():

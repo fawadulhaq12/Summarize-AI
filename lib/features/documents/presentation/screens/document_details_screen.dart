@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -236,7 +237,7 @@ class DocumentDetailsScreen extends ConsumerWidget {
                             _ActionCard(
                               title: 'Generate Summary',
                               subtitle: 'Concise, detailed, or notes',
-                              icon: Icons.auto_awesome_rounded,
+                              icon: LearningCategoryIcons.summary,
                               iconColor: AppColors.of(
                                 context,
                               ).foreground(const Color(0xFF8B5CF6)),
@@ -264,7 +265,7 @@ class DocumentDetailsScreen extends ConsumerWidget {
                             _ActionCard(
                               title: 'Generate MCQs',
                               subtitle: 'Practice test questions',
-                              icon: Icons.quiz_rounded,
+                              icon: LearningCategoryIcons.quiz,
                               iconColor: AppColors.of(
                                 context,
                               ).foreground(const Color(0xFFF59E0B)),
@@ -279,7 +280,7 @@ class DocumentDetailsScreen extends ConsumerWidget {
                             _ActionCard(
                               title: 'Generate Flashcards',
                               subtitle: 'Spaced repetition cards',
-                              icon: Icons.style_rounded,
+                              icon: LearningCategoryIcons.flashcards,
                               iconColor: const Color(0xFF06B6D4),
                               bgColor: const Color(0xFFCFFAFE),
                               onTap: () {
@@ -512,7 +513,10 @@ class _ActionCard extends StatelessWidget {
               color: bgColor,
               borderRadius: AppSpacing.roundedSm,
             ),
-            child: Icon(icon, color: iconColor, size: 24),
+            child: switch (LearningCategory.forIcon(icon)) {
+              final category? => LearningCategoryIcon(category, size: 44),
+              null => Icon(icon, color: iconColor, size: 24),
+            },
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(

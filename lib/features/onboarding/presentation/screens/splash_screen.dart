@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_brand_mark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -41,39 +42,14 @@ class SplashScreen extends ConsumerWidget {
                           ),
 
                           // Refined Brand Logo Badge
-                          Container(
-                            width: isNarrow ? 56 : 64,
-                            height: isNarrow ? 56 : 64,
-                            decoration: BoxDecoration(
-                              color: AppColors.of(
-                                context,
-                              ).surface.withValues(alpha: 0.16),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.32),
-                                width: 1.5,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.14),
-                                  blurRadius: 16,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: Icon(
-                              Icons.psychology_rounded,
-                              size: isNarrow ? 32 : 36,
-                              color: Colors.white,
-                            ),
-                          ),
+                          AppBrandMark(size: isNarrow ? 56 : 64),
                           const SizedBox(height: AppSpacing.sm),
 
                           // Product Name & Tagline
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
-                              'RecallAI',
+                              'Summarize AI',
                               style: AppTypography.of(context).displayLarge!
                                   .copyWith(
                                     color: Colors.white,

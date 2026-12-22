@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import '../../../../core/widgets/learning_category_icon.dart';
 
 enum LearningMode {
-  quiz('Quiz', Icons.quiz_outlined),
-  flashcards('Flashcards', Icons.style_outlined),
-  summary('Summary', Icons.short_text_rounded),
-  keyPoints('Key Points', Icons.psychology_outlined);
+  quiz(LearningCategory.quiz),
+  flashcards(LearningCategory.flashcards),
+  summary(LearningCategory.summary),
+  keyPoints(LearningCategory.keyPoints);
 
-  final String label;
-  final IconData icon;
-  const LearningMode(this.label, this.icon);
+  const LearningMode(this.category);
+  final LearningCategory category;
+  String get label => category.label;
+  IconData get icon => category.icon;
 }
 
 enum StudyIntervalUnit {
@@ -50,6 +52,8 @@ class StudyPlanModel {
   final Map<String, String> topicIds;
   final Map<String, int> topicRequirements;
   final Map<String, int> topicWordCounts;
+  final Map<String, int> topicDistinctItems;
+  final Map<String, Map<String, bool>> topicEvidence;
   
   // Phase 3 configuration state
   final int flashcardCount;
@@ -58,6 +62,7 @@ class StudyPlanModel {
   
   // Quiz configuration state
   final int quizQuestionCount;
+  final bool requireDistinctQuizQuestions;
   final String quizDifficulty;
   final bool difficultyLocked;
   final String quizQuestionType;
@@ -93,6 +98,8 @@ class StudyPlanModel {
     this.topicIds = const {},
     this.topicRequirements = const {},
     this.topicWordCounts = const {},
+    this.topicDistinctItems = const {},
+    this.topicEvidence = const {},
     this.flashcardCount = 10,
     this.availableTopics = const [
       'Foundational Overview',
@@ -106,7 +113,8 @@ class StudyPlanModel {
       'Key Applications',
       'Exam High-Yield Points',
     },
-    this.quizQuestionCount = 5,
+    this.quizQuestionCount = 1,
+    this.requireDistinctQuizQuestions = true,
     this.quizDifficulty = 'Medium',
     this.difficultyLocked = false,
     this.quizQuestionType = 'Single-Answer Multiple Choice',
@@ -142,6 +150,57 @@ class StudyPlanModel {
     LearningMode.summary || null => 1,
   };
 
+  bool get _focusedEvidence => topicEvidence.isNotEmpty && selectedTopics.length < topicIds.length;
+
+  Map<String, Map<String, bool>> get _selectedEvidence {
+    final seen = <String>{};
+    return {
+      for (final topic in topicIds.keys.where(selectedTopics.contains))
+        topic: {for (final entry in (topicEvidence[topic] ?? const <String, bool>{}).entries)
+          if (seen.add(entry.key)) entry.key: entry.value},
+    };
+  }
+
+  int? get estimatedDistinctItems {
+    if (contentType == LearningMode.summary) return 1;
+    if (topicDistinctItems.isEmpty || selectedTopics.isEmpty) return null;
+    final total = _focusedEvidence
+        ? _selectedEvidence.values.fold(0, (sum, units) => sum + units.length)
+        : selectedTopics.fold(0, (sum, topic) => sum + (topicDistinctItems[topic] ?? 0));
+    return total > 0 ? total : selectedTopics.length;
+  }
+
+  String? capacityError(int reminders) {
+    final limit = estimatedDistinctItems;
+    if (limit != null && itemsPerSession > limit) {
+      return 'Choose up to $limit distinct items per reminder for this material, or select more concepts.';
+    }
+    if (limit != null && contentType == LearningMode.quiz &&
+        requireDistinctQuizQuestions && reminders * itemsPerSession > limit) {
+      return 'Your material supports about $limit distinct quiz questions. Use fewer reminders or questions per reminder, or select more concepts.';
+    }
+    final required = requiredLearningSlots;
+    if (reminders * itemsPerSession < required) {
+      final needed = (required + itemsPerSession - 1) ~/ itemsPerSession;
+      if (contentType == LearningMode.summary) {
+        for (final length in ['Medium', 'Detailed']) {
+          final candidate = copyWith(summaryLength: length);
+          if (candidate.requiredLearningSlots < required && candidate.requiredLearningSlots <= reminders) {
+            return 'This material needs about $needed reminders with your current summary length. Choose $length summaries or add reminders.';
+          }
+        }
+      } else if (reminders > 0) {
+        final perReminder = (required + reminders - 1) ~/ reminders;
+        final maximum = contentType == LearningMode.keyPoints ? 20 : 50;
+        if (perReminder <= maximum && (limit == null || perReminder <= limit)) {
+          return 'This material needs about $needed reminders at your selected quantity. Choose $perReminder items per reminder or add reminders.';
+        }
+      }
+      return 'This material needs about $needed reminders at your selected quantity. Add reminders or adjust content settings.';
+    }
+    return null;
+  }
+
   int get requiredLearningSlots {
     if (topicIds.isEmpty) return 0;
     final grouping = contentType == LearningMode.summary
@@ -149,9 +208,16 @@ class StudyPlanModel {
         : 1;
     if (topicWordCounts.isNotEmpty) {
       final chosen = topicIds.keys.where(selectedTopics.contains).toList();
-      final meaningful = chosen.where((topic) => (topicRequirements[topic] ?? 1) > 0).toList();
+      final evidence = _focusedEvidence ? _selectedEvidence : null;
+      int estimate(String topic) {
+        if (evidence == null) return topicRequirements[topic] ?? 1;
+        final units = evidence[topic] ?? const <String, bool>{};
+        final essential = units.values.where((value) => value).length;
+        return units.isEmpty ? 0 : essential.clamp(1, units.length);
+      }
+      final meaningful = chosen.where((topic) => estimate(topic) > 0).toList();
       final topics = meaningful.isEmpty ? chosen : meaningful;
-      int required(String topic) => (topicRequirements[topic] ?? 1).clamp(1, 1000000);
+      int required(String topic) => estimate(topic).clamp(1, 1000000);
       if (contentType != LearningMode.summary) {
         return topics.fold(0, (total, topic) => total + required(topic));
       }
@@ -253,11 +319,14 @@ class StudyPlanModel {
     Map<String, String>? topicIds,
     Map<String, int>? topicRequirements,
     Map<String, int>? topicWordCounts,
+    Map<String, int>? topicDistinctItems,
+    Map<String, Map<String, bool>>? topicEvidence,
     bool clearDocument = false,
     int? flashcardCount,
     List<String>? availableTopics,
     Set<String>? selectedTopics,
     int? quizQuestionCount,
+    bool? requireDistinctQuizQuestions,
     String? quizDifficulty,
     bool? difficultyLocked,
     String? quizQuestionType,
@@ -297,10 +366,13 @@ class StudyPlanModel {
       topicIds: topicIds ?? this.topicIds,
       topicRequirements: clearDocument ? const {} : topicRequirements ?? this.topicRequirements,
       topicWordCounts: clearDocument ? const {} : topicWordCounts ?? this.topicWordCounts,
+      topicDistinctItems: clearDocument ? const {} : topicDistinctItems ?? this.topicDistinctItems,
+      topicEvidence: clearDocument ? const {} : topicEvidence ?? this.topicEvidence,
       flashcardCount: flashcardCount ?? this.flashcardCount,
       availableTopics: availableTopics ?? this.availableTopics,
       selectedTopics: selectedTopics ?? this.selectedTopics,
       quizQuestionCount: quizQuestionCount ?? this.quizQuestionCount,
+      requireDistinctQuizQuestions: requireDistinctQuizQuestions ?? this.requireDistinctQuizQuestions,
       quizDifficulty: quizDifficulty ?? this.quizDifficulty,
       difficultyLocked: difficultyLocked ?? this.difficultyLocked,
       quizQuestionType: quizQuestionType ?? this.quizQuestionType,

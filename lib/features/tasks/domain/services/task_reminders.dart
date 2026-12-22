@@ -20,6 +20,26 @@ class TaskReminders {
     }
   }
 
+  static Future<List<Map<String, dynamic>>> history(String owner) async {
+    if (!supported) return [];
+    try {
+      final records =
+          await channel.invokeListMethod<dynamic>('history', owner) ?? [];
+      return records.map((record) {
+        final row = Map<String, dynamic>.from(record as Map);
+        return {
+          ...row,
+          'received_at': DateTime.fromMillisecondsSinceEpoch(
+            row['received_ms'] as int,
+            isUtc: true,
+          ).toIso8601String(),
+        };
+      }).toList();
+    } on MissingPluginException {
+      return [];
+    }
+  }
+
   static Future<void> reconcile(String? owner, List<TaskModel>? tasks) =>
       channel.invokeMethod<void>('sync', {
         'owner': owner,

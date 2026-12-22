@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -269,15 +270,18 @@ class _SmartRecallSetupScreenState
                             .read(smartRecallPreferencesProvider.notifier)
                             .updatePreferences(currentDraft);
                         if (context.mounted) {
-                          if (ref.read(smartRecallPreferencesProvider).hasError) {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not save Smart Recall preferences. Please try again.')));
+                          if (ref
+                              .read(smartRecallPreferencesProvider)
+                              .hasError) {
+                            ScaffoldMessenger.of(context).showFeedback(
+                              'Could not save Smart Recall preferences. Please try again.',
+                              tone: FeedbackTone.error,
+                            );
                             return;
                           }
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Recall preferences saved on this device. Schedule reminders in Study Planner.'),
-                              backgroundColor: AppColors.of(context).success,
-                            ),
+                          ScaffoldMessenger.of(context).showFeedback(
+                            'Recall preferences saved on this device. Schedule reminders in Study Planner.',
+                            tone: FeedbackTone.success,
                           );
                           context.pop();
                         }

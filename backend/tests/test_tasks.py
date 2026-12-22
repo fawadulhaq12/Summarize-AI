@@ -40,6 +40,11 @@ def task_api(monkeypatch):
         params = request.url.params
         if status["fail"]:
             return httpx.Response(404, json={"code": "PGRST205", "message": "private upstream SQL details"})
+        if status.get("old_priority_constraint") and method in {"POST", "PATCH"}:
+            if json.loads(request.content).get("priority") == "none":
+                return httpx.Response(400, json={
+                    "code": "23514", "message": 'violates check constraint "tasks_priority_check"',
+                })
         if method == "POST":
             assert "resolution=ignore-duplicates" in request.headers["prefer"]
             assert params["on_conflict"] == "user_id,id"
@@ -85,6 +90,19 @@ def task_api(monkeypatch):
     return TestClient(app), session, calls, status
 
 
+def test_old_schema_explains_unsupported_none_priority(task_api):
+    client, session, _, status = task_api
+    headers = session()
+    task_id = str(uuid4())
+    status["old_priority_constraint"] = True
+    response = client.post(PATH, headers=headers, json={"id": task_id, "title": "Read", "priority": "none"})
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "None is unavailable on this server. Choose another priority until the task database is updated.",
+    }
+    assert client.get(PATH, headers=headers).json() == []
+
+
 def test_task_lifecycle_retries_and_owner_isolation(task_api):
     client, session, _, _ = task_api
     first = session()
@@ -115,6 +133,8 @@ def test_task_lifecycle_retries_and_owner_isolation(task_api):
     assert annotated["id"] == task_id
     assert annotated["priority"] == "high"
     assert all(annotated[field] is None for field in ("description", "category", "due_date", "due_at", "reminder_at"))
+    unprioritized = client.patch(task_url, json={"title": "Updated", "priority": "none"}, headers=first)
+    assert unprioritized.status_code == 200 and unprioritized.json()["priority"] == "none"
     complete = client.patch(f"{task_url}/completion", json={"is_completed": True}, headers=first)
     assert complete.status_code == 200
     assert complete.json()["completed_at"] is not None
@@ -140,6 +160,18 @@ def test_invalid_input_never_reaches_storage(task_api, changes):
     client, session, calls, _ = task_api
     assert client.post(PATH, json={"id": str(uuid4()), "title": "Read", **changes}, headers=session()).status_code == 422
     assert not calls
+
+
+def test_elapsed_due_time_is_rejected_without_changing_saved_deadline(task_api):
+    client, session, _, _ = task_api
+    owner = session()
+    old = datetime.now(timezone.utc) - timedelta(hours=1)
+    task = {"id": str(uuid4()), "title": "Review", "due_date": old.date().isoformat(),
+            "due_at": old.isoformat()}
+    rejected = client.post(PATH, headers=owner, json=task)
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"] == "Choose a time that is still ahead."
+    assert client.get(PATH, headers=owner).json() == []
 
 
 def test_past_reminder_storage_failure_and_expired_auth(task_api, caplog):

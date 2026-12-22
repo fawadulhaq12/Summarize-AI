@@ -10,6 +10,7 @@ class AppColors {
   // Primary Palette (Olive / Deep Sage)
   static const Color primary = Color(0xFF50732A);
   static const Color primaryDark = Color(0xFF2E4417);
+  static const Color studyWizardPrimary = Color(0xFF3C5810);
   static const Color primaryLight = Color(0xFFE2EED2);
   static const Color primaryTint = Color(0xFFEFF5E5);
   static const Color secondary = Color(0xFF2E4417);

@@ -14,7 +14,12 @@ class SummaryExportFormatter {
     final title = summary.documentTitle.isNotEmpty
         ? summary.documentTitle
         : (source?.title ?? '');
-    final lower = (source?.fileName ?? title).toLowerCase();
+    final lower = (source?.fileName ?? source?.title ?? title).toLowerCase();
+
+    if (source?.documentType != null &&
+        summary.sourceType == SummarySourceType.document) {
+      return source!.documentType!.label;
+    }
 
     if (lower.endsWith('.pptx') || lower.endsWith('.ppt')) return 'PPTX';
     if (lower.endsWith('.pdf')) return 'PDF';
@@ -90,10 +95,7 @@ class SummaryExportFormatter {
   }
 
   /// Formats the complete displayed summary as clean plain text for clipboard copy.
-  static String toPlainText(
-    SummaryModel summary, {
-    SummarySource? source,
-  }) {
+  static String toPlainText(SummaryModel summary, {SummarySource? source}) {
     final title = summary.documentTitle.trim().isNotEmpty
         ? summary.documentTitle.trim()
         : (source?.title ?? 'Study Material');
@@ -128,10 +130,14 @@ class SummaryExportFormatter {
 
     if (summary.focusAreas.contains('formulas_math') &&
         summary.formulas.isNotEmpty) {
-      final forms = summary.formulas.map((f) {
-        final exp = f.explanation.trim();
-        return exp.isNotEmpty ? '• ${f.formula.trim()}\n  $exp' : '• ${f.formula.trim()}';
-      }).join('\n');
+      final forms = summary.formulas
+          .map((f) {
+            final exp = f.explanation.trim();
+            return exp.isNotEmpty
+                ? '• ${f.formula.trim()}\n  $exp'
+                : '• ${f.formula.trim()}';
+          })
+          .join('\n');
       sections.add('FORMULAS & MATH\n$forms');
     }
 
@@ -160,8 +166,9 @@ class SummaryExportFormatter {
     }
 
     if (summary.sourceReferences.isNotEmpty) {
-      final refs =
-          summary.sourceReferences.map((r) => '• ${r.trim()}').join('\n');
+      final refs = summary.sourceReferences
+          .map((r) => '• ${r.trim()}')
+          .join('\n');
       sections.add('DOCUMENT SOURCE REFERENCES\n$refs');
     }
 
@@ -169,10 +176,7 @@ class SummaryExportFormatter {
   }
 
   /// Formats the complete displayed summary as a readable Markdown document.
-  static String toMarkdown(
-    SummaryModel summary, {
-    SummarySource? source,
-  }) {
+  static String toMarkdown(SummaryModel summary, {SummarySource? source}) {
     final title = summary.documentTitle.trim().isNotEmpty
         ? summary.documentTitle.trim()
         : (source?.title ?? 'Study Material');
@@ -207,12 +211,14 @@ class SummaryExportFormatter {
 
     if (summary.focusAreas.contains('formulas_math') &&
         summary.formulas.isNotEmpty) {
-      final forms = summary.formulas.map((f) {
-        final exp = f.explanation.trim();
-        return exp.isNotEmpty
-            ? '- `${f.formula.trim()}`\n  $exp'
-            : '- `${f.formula.trim()}`';
-      }).join('\n');
+      final forms = summary.formulas
+          .map((f) {
+            final exp = f.explanation.trim();
+            return exp.isNotEmpty
+                ? '- `${f.formula.trim()}`\n  $exp'
+                : '- `${f.formula.trim()}`';
+          })
+          .join('\n');
       sections.add('## Formulas & Math\n\n$forms');
     }
 
@@ -241,8 +247,9 @@ class SummaryExportFormatter {
     }
 
     if (summary.sourceReferences.isNotEmpty) {
-      final refs =
-          summary.sourceReferences.map((r) => '- ${r.trim()}').join('\n');
+      final refs = summary.sourceReferences
+          .map((r) => '- ${r.trim()}')
+          .join('\n');
       sections.add('## Document Source References\n\n$refs');
     }
 

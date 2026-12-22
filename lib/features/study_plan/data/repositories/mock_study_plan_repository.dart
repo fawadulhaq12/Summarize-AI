@@ -138,7 +138,7 @@ class MockStudyPlanRepository implements StudyPlanRepository {
     }
 
     final now = DateTime.now();
-    final rules = StudyScheduleRules(now, Duration.zero);
+    final rules = StudyScheduleRules(now);
     final topics = plan.selectedTopics.isNotEmpty
         ? plan.selectedTopics.toList()
         : (plan.availableTopics.isNotEmpty

@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -317,7 +318,7 @@ class _KeyConceptsScreenState extends ConsumerState<KeyConceptsScreen> {
                       child: AppButton(
                         label: 'Study Flashcards',
                         variant: AppButtonVariant.outline,
-                        icon: Icons.style_rounded,
+                        icon: LearningCategoryIcons.flashcards,
                         onPressed: () {
                           context.pushNamed(
                             RouteNames.flashcards,
@@ -330,7 +331,7 @@ class _KeyConceptsScreenState extends ConsumerState<KeyConceptsScreen> {
                     Expanded(
                       child: AppButton(
                         label: 'Generate MCQs',
-                        icon: Icons.quiz_rounded,
+                        icon: LearningCategoryIcons.quiz,
                         onPressed: () {
                           context.pushNamed(
                             RouteNames.mcqGenerator,
@@ -558,13 +559,13 @@ class _ConceptAccordionCard extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         TextButton.icon(
-                          icon: const Icon(Icons.style_outlined, size: 16),
+                          icon: const LearningCategoryIcon(LearningCategory.flashcards, size: 24),
                           label: const Text('Make Flashcard'),
                           onPressed: onCreateFlashcard,
                         ),
                         const SizedBox(width: 8),
                         TextButton.icon(
-                          icon: const Icon(Icons.quiz_outlined, size: 16),
+                          icon: const LearningCategoryIcon(LearningCategory.quiz, size: 24),
                           label: const Text('Generate MCQ'),
                           onPressed: onGenerateMCQ,
                         ),

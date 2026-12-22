@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -330,7 +331,7 @@ class _DocumentListItem extends StatelessWidget {
               color: doc.type.backgroundColor,
               borderRadius: AppSpacing.roundedSm,
             ),
-            child: Icon(doc.type.icon, color: doc.type.color, size: 26),
+            child: const LearningCategoryIcon(LearningCategory.summary, size: 40),
           ),
           const SizedBox(width: AppSpacing.md),
 

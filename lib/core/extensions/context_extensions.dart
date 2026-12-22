@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import '../widgets/app_feedback.dart';
+
+export '../widgets/app_feedback.dart'
+    show FeedbackTone, AppFeedbackMessenger, feedbackMessage;
 
 extension ContextExtensions on BuildContext {
   ThemeData get theme => Theme.of(this);
@@ -14,23 +18,16 @@ extension ContextExtensions on BuildContext {
   bool get isTablet => screenWidth >= 600 && screenWidth <= 1024;
   bool get isDesktop => screenWidth > 1024;
 
-  void showSnackBar(String message, {bool isError = false, SnackBarAction? action}) {
-    ScaffoldMessenger.of(this).hideCurrentSnackBar();
-    ScaffoldMessenger.of(this).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        backgroundColor: isError ? colorScheme.error : const Color(0xFF17213C),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        margin: const EdgeInsets.all(16),
-        action: action,
-      ),
+  void showSnackBar(
+    String message, {
+    bool isError = false,
+    SnackBarAction? action,
+    FeedbackTone? tone,
+  }) {
+    ScaffoldMessenger.maybeOf(this)?.showFeedback(
+      message,
+      tone: tone ?? (isError ? FeedbackTone.error : FeedbackTone.info),
+      action: action,
     );
   }
 }

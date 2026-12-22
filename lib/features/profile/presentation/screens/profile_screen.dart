@@ -1,4 +1,4 @@
-import 'dart:convert';
+import '../../../../core/widgets/app_feedback.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,10 +7,12 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../core/errors/failures.dart';
 import '../../../../core/services/document_picker_service.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_transparent_app_bar.dart';
 import '../../../../core/widgets/field_validation.dart';
+import '../../../../core/widgets/profile_avatar.dart';
 import '../../../authentication/domain/entities/user_entity.dart';
 import '../../../authentication/presentation/auth_form_validators.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
@@ -24,9 +26,7 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isAvatarHovered = false;
-
-  static const String _defaultAvatarUrl =
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+  bool _savingPhoto = false;
 
   static const List<String> _presetAvatars = [
     'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
@@ -113,7 +113,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   // 1. Profile Header Card
   // ==========================================
   Widget _buildProfileHeaderCard(BuildContext context, UserEntity? user) {
-    final avatarUrl = user?.avatarUrl ?? _defaultAvatarUrl;
     final fullName = user?.fullName ?? 'Alex Johnson';
     final email = user?.email ?? 'alex.johnson@example.com';
     final profileType = (user?.profileType?.name ?? 'student').toUpperCase();
@@ -151,7 +150,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           color: AppColors.of(context).primaryLight,
                         ),
                         clipBehavior: Clip.antiAlias,
-                        child: _buildAvatarImage(avatarUrl, size: 86),
+                        child: ProfileAvatar(
+                          name: user?.fullName ?? '',
+                          url: user?.avatarUrl,
+                          size: 86,
+                        ),
                       ),
                       // Hover Overlay
                       AnimatedOpacity(
@@ -479,53 +482,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  // Avatar Image Builder
-  Widget _buildAvatarImage(String avatarUrl, {double size = 56}) {
-    if (avatarUrl.startsWith('data:image')) {
-      try {
-        final commaIndex = avatarUrl.indexOf(',');
-        final base64Str = commaIndex != -1
-            ? avatarUrl.substring(commaIndex + 1)
-            : avatarUrl;
-        final bytes = base64Decode(base64Str);
-        return Image.memory(
-          bytes,
-          fit: BoxFit.cover,
-          width: size,
-          height: size,
-          errorBuilder: (_, __, ___) => Icon(
-            Icons.person,
-            color: AppColors.of(context).primaryAccent,
-            size: size * 0.5,
-          ),
-        );
-      } catch (_) {}
-    }
-
-    return CachedNetworkImage(
-      imageUrl: avatarUrl,
-      fit: BoxFit.cover,
-      width: size,
-      height: size,
-      placeholder: (context, url) => Container(
-        color: AppColors.of(context).primaryLight,
-        child: Icon(
-          Icons.person,
-          color: AppColors.of(context).primaryAccent,
-          size: size * 0.5,
-        ),
-      ),
-      errorWidget: (context, url, error) => Container(
-        color: AppColors.of(context).primaryLight,
-        child: Icon(
-          Icons.person,
-          color: AppColors.of(context).primaryAccent,
-          size: size * 0.5,
-        ),
-      ),
-    );
-  }
-
   // ==========================================
   // Modals & Bottom Sheets
   // ==========================================
@@ -747,25 +703,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 if (nav.canPop()) {
                                   nav.pop();
                                 }
-                                messenger.showSnackBar(
-                                  SnackBar(
-                                    content: const Row(
-                                      children: [
-                                        Icon(
-                                          Icons.check_circle_rounded,
-                                          color: Colors.white,
-                                          size: 20,
-                                        ),
-                                        SizedBox(width: 10),
-                                        Text('Profile updated successfully'),
-                                      ],
-                                    ),
-                                    backgroundColor: AppColors.primary,
-                                    behavior: SnackBarBehavior.floating,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                  ),
+                                messenger.showFeedback(
+                                  'Profile updated successfully',
+                                  tone: FeedbackTone.success,
                                 );
                               }
                             }
@@ -889,24 +829,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: _presetAvatars.map((url) {
                   return GestureDetector(
-                    onTap: () async {
-                      final messenger = ScaffoldMessenger.of(context);
+                    onTap: () {
                       Navigator.of(sheetCtx).pop();
-                      await ref
-                          .read(authNotifierProvider.notifier)
-                          .updateProfile(avatarUrl: url);
-                      if (mounted) {
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: const Text('Profile photo updated!'),
-                            backgroundColor: AppColors.primary,
-                            behavior: SnackBarBehavior.floating,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                        );
-                      }
+                      _savePhoto(
+                        () => ref
+                            .read(authNotifierProvider.notifier)
+                            .updateProfile(avatarUrl: url),
+                        'Profile photo updated.',
+                      );
                     },
                     child: Container(
                       width: 54,
@@ -941,25 +871,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  onPressed: () async {
-                    final messenger = ScaffoldMessenger.of(context);
-                    final palette = AppColors.of(context);
+                  onPressed: () {
                     Navigator.of(sheetCtx).pop();
-                    await ref
-                        .read(authNotifierProvider.notifier)
-                        .updateProfile(avatarUrl: '');
-                    if (mounted) {
-                      messenger.showSnackBar(
-                        SnackBar(
-                          content: const Text('Profile photo removed'),
-                          backgroundColor: palette.textPrimary,
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      );
-                    }
+                    _savePhoto(
+                      () => ref
+                          .read(authNotifierProvider.notifier)
+                          .updateProfile(avatarUrl: ''),
+                      'Profile photo removed.',
+                    );
                   },
                 ),
               ),
@@ -970,50 +889,52 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  // File Picker & Image Upload handler
-  Future<void> _pickAndUploadImage() async {
-    final messenger = ScaffoldMessenger.of(context);
+  Future<void> _pickAndUploadImage() => _savePhoto(() async {
+    final result = await DocumentPickerService.pickDocument(
+      allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+      withData: true,
+    );
+    final file = result.file;
+    if (!result.isSuccess || file == null) return;
+    final bytes = file.bytes;
+    if (bytes == null || bytes.isEmpty) {
+      throw const FormatException('The selected image could not be read.');
+    }
+    if (!mounted) return;
+    await ref
+        .read(authNotifierProvider.notifier)
+        .uploadAvatar(bytes: bytes, filename: file.name);
+    if (mounted) _showPhotoMessage('Profile photo updated.');
+  });
+
+  Future<void> _savePhoto(
+    Future<void> Function() save, [
+    String? message,
+  ]) async {
+    if (_savingPhoto) return;
+    _savingPhoto = true;
     try {
-      final result = await DocumentPickerService.pickDocument(
-        allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
-        withData: true,
-      );
-
-      if (result.isSuccess && result.file != null) {
-        final bytes = result.file!.bytes;
-        if (bytes != null && bytes.isNotEmpty) {
-          await ref
-              .read(authNotifierProvider.notifier)
-              .uploadAvatar(bytes: bytes, filename: result.file!.name);
-        } else if (result.file!.path != null) {
-          await ref
-              .read(authNotifierProvider.notifier)
-              .updateProfile(avatarUrl: result.file!.path!);
-        }
-
-        if (mounted) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: const Text('Profile photo updated successfully!'),
-              backgroundColor: AppColors.primary,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-          );
-        }
-      }
-    } catch (_) {
+      await save();
+      if (mounted && message != null) _showPhotoMessage(message);
+    } catch (error) {
       if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('Unable to load image. Please try again.'),
-            backgroundColor: AppColors.of(context).error,
-          ),
+        _showPhotoMessage(
+          error is Failure
+              ? error.message
+              : 'Could not save your profile photo. Please try again.',
+          error: true,
         );
       }
+    } finally {
+      _savingPhoto = false;
     }
+  }
+
+  void _showPhotoMessage(String message, {bool error = false}) {
+    ScaffoldMessenger.of(context).showFeedback(
+      message,
+      tone: error ? FeedbackTone.error : FeedbackTone.success,
+    );
   }
 
   // Change Password Modal
@@ -1284,7 +1205,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           onPressed: () async {
                             if (pwdFormKey.currentState?.validate() ?? false) {
                               final messenger = ScaffoldMessenger.of(context);
-                              final palette = AppColors.of(context);
                               final nav = Navigator.of(sheetCtx);
                               try {
                                 await ref
@@ -1296,37 +1216,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     );
                                 if (mounted) {
                                   nav.pop();
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: const Row(
-                                        children: [
-                                          Icon(
-                                            Icons.check_circle_rounded,
-                                            color: Colors.white,
-                                            size: 20,
-                                          ),
-                                          SizedBox(width: 10),
-                                          Text(
-                                            'Password updated successfully!',
-                                          ),
-                                        ],
-                                      ),
-                                      backgroundColor: AppColors.primary,
-                                      behavior: SnackBarBehavior.floating,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                    ),
+                                  messenger.showFeedback(
+                                    'Password updated successfully!',
+                                    tone: FeedbackTone.success,
                                   );
                                 }
                               } catch (e) {
                                 if (mounted) {
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(e.toString()),
-                                      backgroundColor: palette.error,
-                                      behavior: SnackBarBehavior.floating,
-                                    ),
+                                  messenger.showFeedback(
+                                    'Couldn’t update your password. Check your current password and try again.',
+                                    tone: FeedbackTone.error,
                                   );
                                 }
                               }

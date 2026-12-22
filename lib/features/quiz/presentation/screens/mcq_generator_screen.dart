@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -61,11 +62,7 @@ class McqGeneratorScreen extends ConsumerWidget {
                               color: document.type.backgroundColor,
                               borderRadius: AppSpacing.roundedSm,
                             ),
-                            child: Icon(
-                              document.type.icon,
-                              color: document.type.color,
-                              size: 26,
-                            ),
+                            child: const LearningCategoryIcon(LearningCategory.quiz, size: 48),
                           ),
                           const SizedBox(width: AppSpacing.md),
                           Expanded(

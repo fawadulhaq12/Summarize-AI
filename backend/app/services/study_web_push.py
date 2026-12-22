@@ -26,6 +26,7 @@ def enabled():
 
 
 def tables(db):
+    ensure_inbox_flags(db)
     db.execute("CREATE TABLE IF NOT EXISTS study_push_key (id INTEGER PRIMARY KEY, pem BLOB NOT NULL)")
     db.execute("""CREATE TABLE IF NOT EXISTS study_push_subscriptions (
         endpoint TEXT PRIMARY KEY, owner TEXT NOT NULL, subscription TEXT NOT NULL,
@@ -38,17 +39,81 @@ def tables(db):
     db.execute("""CREATE TABLE IF NOT EXISTS study_push_receipts (
         id TEXT PRIMARY KEY, mode TEXT NOT NULL, state TEXT NOT NULL, created REAL NOT NULL,
         presented REAL, interacted REAL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS task_push_receipts (
+        receipt_id TEXT PRIMARY KEY, owner TEXT NOT NULL, task_id TEXT NOT NULL, due_ms INTEGER NOT NULL)""")
+    db.execute("CREATE INDEX IF NOT EXISTS task_push_receipts_owner ON task_push_receipts(owner, due_ms)")
+    db.execute("""CREATE TABLE IF NOT EXISTS native_task_receipts (
+        owner TEXT NOT NULL, id TEXT NOT NULL, task_id TEXT NOT NULL,
+        received_at TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(owner,id))""")
+
+
+def ensure_inbox_flags(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS inbox_flags (
+        owner TEXT NOT NULL, id TEXT NOT NULL, read INTEGER, hidden INTEGER,
+        PRIMARY KEY (owner, id))""")
 
 
 def acknowledge(receipt, state):
     with connection() as db:
         tables(db)
         if state == "interacted":
-            return db.execute("UPDATE study_push_receipts SET interacted=COALESCE(interacted, ?) "
-                              "WHERE id=? AND presented IS NOT NULL", (time(), receipt)).rowcount
+            now = time()
+            task = db.execute("""SELECT owner,task_id,due_ms FROM task_push_receipts
+                JOIN study_push_receipts ON receipt_id=id WHERE receipt_id=? AND interacted IS NULL""", (receipt,)).fetchone()
+            changed = db.execute("""UPDATE study_push_receipts
+                SET interacted=COALESCE(interacted, ?), presented=COALESCE(presented, ?)
+                WHERE id=? AND (presented IS NOT NULL OR mode='task')
+            """, (now, now, receipt)).rowcount
+            if task and changed:
+                mark_task_receipt_read(db, task["owner"], f"task:{task['task_id']}:{task['due_ms']}")
+            return changed
         return db.execute("""UPDATE study_push_receipts SET state=?,
             presented=CASE WHEN ?='presented' THEN ? ELSE presented END
             WHERE id=? AND presented IS NULL""", (state, state, time(), receipt)).rowcount
+
+
+def task_reminder_history(owner):
+    with connection() as db:
+        tables(db)
+        web = [
+            {"id": f"task:{row['task_id']}:{row['due_ms']}", "task_id": row["task_id"],
+             "received_at": datetime.fromtimestamp(row["presented"], timezone.utc).isoformat(),
+             "read": row["interacted"] is not None}
+            for row in db.execute("""
+                SELECT task_id, due_ms, MAX(interacted) AS interacted, MAX(presented) AS presented
+                FROM task_push_receipts
+                JOIN study_push_receipts ON receipt_id=id
+                WHERE owner=? AND presented IS NOT NULL
+                GROUP BY task_id, due_ms
+            """, (owner,))
+        ]
+        combined = {item["id"]: item for item in web}
+        for row in db.execute("SELECT id,task_id,received_at,read FROM native_task_receipts WHERE owner=?", (owner,)):
+            item = dict(row)
+            previous = combined.get(item["id"])
+            item["read"] = bool(item["read"] or (previous and previous["read"]))
+            if previous and previous["received_at"] > item["received_at"]:
+                item["received_at"] = previous["received_at"]
+            combined[item["id"]] = item
+        return list(combined.values())
+
+
+def save_native_task_receipts(owner, receipts):
+    with connection() as db:
+        tables(db)
+        for item in receipts:
+            previous = db.execute("SELECT read FROM native_task_receipts WHERE owner=? AND id=?", (owner, item.id)).fetchone()
+            if item.read and (previous is None or not previous["read"]):
+                mark_task_receipt_read(db, owner, item.id)
+        db.executemany("""INSERT INTO native_task_receipts(owner,id,task_id,received_at,read) VALUES (?,?,?,?,?)
+            ON CONFLICT(owner,id) DO UPDATE SET read=MAX(read,excluded.read)""",
+            [(owner, item.id, str(item.task_id), item.received_at.astimezone(timezone.utc).isoformat(), item.read) for item in receipts])
+
+
+def mark_task_receipt_read(db, owner, key):
+    db.execute("""INSERT INTO inbox_flags(owner,id,read) VALUES (?,?,1)
+        ON CONFLICT(owner,id) DO UPDATE SET read=1""", (owner, key))
 
 
 def key():
@@ -136,6 +201,10 @@ def dispatch(sub, slot, payload):
         if payload.get("mode"):
             db.execute("INSERT INTO study_push_receipts (id, mode, state, created) VALUES (?, ?, 'sent-to-provider', ?)",
                        (receipt, payload["mode"], time()))
+            if payload["mode"] == "task":
+                due_ms = round(datetime.fromisoformat(payload["at"]).timestamp() * 1000)
+                db.execute("INSERT INTO task_push_receipts VALUES (?, ?, ?, ?)",
+                           (receipt, sub["owner"], payload["task"], due_ms))
             payload = {**payload, "receipt": receipt}
     state = "failed"
     next_attempt = None
@@ -216,8 +285,19 @@ def preview_material(plan_row, session, sub, *, test=False):
         "summary": ("id", "title", "paragraphs"), "keyPoints": ("id", "point"),
     }[mode]
     limit = 3 if mode in {"keyPoints", "flashcards"} else 2 if mode == "quiz" else 1
+    originals = session["items"]
+    if mode == "quiz" and not test:
+        answers = plan_row["progress"].get(session["id"], {}).get("answers", {})
+        originals = [item for item in originals if item["id"] not in answers]
+        limit = 1
     items = []
-    for item in session["items"][:limit]:
+    for item in originals[:limit]:
+        if mode == "quiz":
+            question = {field: item[field] for field in fields}
+            # Keep complete questions whenever the encrypted push payload can fit them.
+            if len(json.dumps(question, ensure_ascii=False).encode()) <= 1200:
+                items.append(question)
+                continue
         slim = {}
         for field in fields:
             if field not in item:
@@ -233,10 +313,10 @@ def preview_material(plan_row, session, sub, *, test=False):
         items.append(slim)
     direct_quiz = False
     if mode == "quiz":
-        direct_quiz = single_choice(session, plan_row) and all(
+        direct_quiz = bool(items) and single_choice(session, plan_row) and all(
             len(original["options"]) == 4 and len(original["correct"]) == 1
             and all(item.get(field) == original.get(field) for field in fields)
-            for item, original in zip(items, session["items"])
+            for item, original in zip(items, originals)
         )
         if test and direct_quiz:
             for item, original in zip(items, session["items"]):
@@ -262,18 +342,43 @@ def preview_material(plan_row, session, sub, *, test=False):
             "completePreview": complete_preview}
 
 
-def sweep():
-    from app.api.v1.endpoints.study_plans import event, user_plans
-    from app.services.study_performance import notification_priority
+def subscribed_owners():
     by_owner = {}
     for sub in subscriptions(current_policy=True):
         by_owner.setdefault(sub["owner"], []).append(sub)
-    for owner, devices in by_owner.items():
-        now = datetime.now(timezone.utc)
+    return by_owner
+
+
+def sweep_tasks():
+    for owner, devices in subscribed_owners().items():
         try:
-            sweep_task_reminders(owner, devices, now)
+            sweep_task_reminders(owner, devices, datetime.now(timezone.utc))
         except Exception as error:
             logger.warning("Task reminder dispatch unavailable (%s)", type(error).__name__)
+
+
+def pending_devices(devices, slot, due):
+    with connection() as db:
+        tables(db)
+        now = time()
+        pending = []
+        for sub in devices:
+            if due.timestamp() < sub["registered"]:
+                continue
+            latest = db.execute(
+                "SELECT state, updated FROM study_push_delivery WHERE endpoint=? AND slot=?",
+                (sub["endpoint"], slot),
+            ).fetchone()
+            if latest is None or (latest["state"] == "retry" and latest["updated"] <= now):
+                pending.append(sub)
+        return pending
+
+
+def sweep():
+    from app.api.v1.endpoints.study_plans import event, user_plans
+    from app.services.study_performance import notification_priority
+    for owner, devices in subscribed_owners().items():
+        now = datetime.now(timezone.utc)
         candidates = []
         for plan_row in user_plans(owner):
             if plan_row["status"] != "active" or not plan_row["config"]["reminders"]:
@@ -294,7 +399,10 @@ def sweep():
                                     datetime.fromisoformat(entry["expires_at"]))
                 if now >= deliver_until:
                     continue
-                candidates.append((due, plan_row, session, deliver_until))
+                slot = f'{session["id"]}/{session["at"]}'
+                targets = pending_devices(devices, slot, due)
+                if targets:
+                    candidates.append((due, plan_row, session, deliver_until, targets, slot))
         if not candidates:
             continue
         from app.api.v1.endpoints.study_plans import delivery_records, delivery_preferences
@@ -304,15 +412,16 @@ def sweep():
                          if item["state"] != "suppressed" and datetime.fromisoformat(item["attempted_at"]) > now - timedelta(days=7))
         candidates.sort(key=lambda candidate: (candidate[0], recent[candidate[1]["id"]],
                         -notification_priority(candidate[1], candidate[2], now, preferences["smart_revision"]), candidate[1]["id"]))
-        for due, plan_row, session, deliver_until in candidates:
-            for sub in devices:
-                if due.timestamp() < sub["registered"]:
-                    continue
+        for due, plan_row, session, deliver_until, targets, slot in candidates:
+            for sub in targets:
+                if datetime.now(timezone.utc) >= deliver_until:
+                    break
                 payload = preview_material(plan_row, session, sub) | {"deliverUntil": deliver_until.isoformat()}
-                status = dispatch(sub, f'{session["id"]}/{session["at"]}', payload)
+                status = dispatch(sub, slot, payload)
                 if status != "duplicate":
-                    logger.info("study_web_push mode=%s scheduled_at=%s state=%s",
-                                session["mode"], session["at"], status)
+                    logger.info("study_web_push mode=%s scheduled_at=%s state=%s elapsed_from_due_ms=%d",
+                                session["mode"], session["at"], status,
+                                (datetime.now(timezone.utc) - due).total_seconds() * 1000)
 
 
 def sweep_task_reminders(owner, devices, now):

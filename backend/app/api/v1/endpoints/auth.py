@@ -89,6 +89,7 @@ def signup(req: SignUpRequest):
                 email=user.email or email,
                 full_name=req.full_name,
                 user_metadata=user.user_metadata,
+                app_metadata=user.app_metadata,
             )
 
             # Record in mock registry as well for consistency
@@ -175,6 +176,7 @@ def login(req: LoginRequest):
                 user_id=str(user.id),
                 email=user.email or email,
                 user_metadata=user.user_metadata,
+                app_metadata=user.app_metadata,
             )
 
             return AuthResponse(

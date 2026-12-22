@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_brand_mark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -175,22 +176,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // App Branding Logo
-                  Center(
-                    child: Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        gradient: AppColors.primaryGradient,
-                        borderRadius: AppSpacing.roundedMd,
-                        boxShadow: AppSpacing.buttonShadow,
-                      ),
-                      child: const Icon(
-                        Icons.psychology_rounded,
-                        color: Colors.white,
-                        size: 38,
-                      ),
-                    ),
-                  ),
+                  const Center(child: AppBrandMark(size: 64)),
                   const SizedBox(height: AppSpacing.md),
 
                   // Heading & Subtitle
@@ -203,7 +189,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    'Join thousands of learners on RecallAI',
+                    'Join thousands of learners on Summarize AI',
                     style: AppTypography.of(context).bodyMedium!.copyWith(
                       color: AppColors.of(context).textSecondary,
                     ),

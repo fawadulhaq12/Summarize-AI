@@ -19,6 +19,7 @@ class RoutePaths {
 
   // Details & Screens 9-16
   static const String notifications = '/notifications';
+  static const String taskDetails = '/task-details/:taskId';
   static const String analytics = '/analytics';
   static const String plagiarism = '/plagiarism';
   static const String settings = '/settings';

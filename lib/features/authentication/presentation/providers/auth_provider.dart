@@ -206,10 +206,9 @@ class AuthNotifier extends AsyncNotifier<UserEntity?> {
     String? summaryLength,
     bool? notificationsEnabled,
   }) async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
+    Future<UserEntity> save() {
       final repo = ref.read(authRepositoryProvider);
-      return await repo.updateProfile(
+      return repo.updateProfile(
         fullName: fullName,
         email: email,
         phone: phone,
@@ -220,7 +219,11 @@ class AuthNotifier extends AsyncNotifier<UserEntity?> {
         summaryLength: summaryLength,
         notificationsEnabled: notificationsEnabled,
       );
-    });
+    }
+
+    if (avatarUrl != null) return _saveAvatar(save);
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(save);
   }
 
   Future<void> changePassword({
@@ -246,15 +249,19 @@ class AuthNotifier extends AsyncNotifier<UserEntity?> {
     required String filename,
     String? mimeType,
   }) async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
-      final repo = ref.read(authRepositoryProvider);
-      return await repo.uploadAvatar(
+    return _saveAvatar(() => ref.read(authRepositoryProvider).uploadAvatar(
         bytes: bytes,
         filename: filename,
         mimeType: mimeType,
-      );
-    });
+      ));
+  }
+
+  Future<void> _saveAvatar(Future<UserEntity> Function() save) async {
+    final owner = state.valueOrNull?.id;
+    final updated = await save();
+    if (owner == updated.id && state.valueOrNull?.id == owner) {
+      state = AsyncValue.data(updated);
+    }
   }
 
   Future<void> sendPasswordResetEmail(String email, {String? redirectTo}) async {

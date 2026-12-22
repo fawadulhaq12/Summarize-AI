@@ -97,14 +97,14 @@ void main() {
     expect(container.read(provider).maxNotifications, 2);
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Back'));
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expectOnlySelected(LearningMode.keyPoints);
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('1 Week'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Back'));
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     for (var i = 0; i < 4; i++) {
       await tester.tap(find.text('Continue'));
@@ -116,198 +116,95 @@ void main() {
     expect(find.text('Summary Settings'), findsNothing);
   });
 
-  group('Study Plan Setup - Step 3 Study Period Tests', () {
-    testWidgets('Step 3 renders title, workload context, recommendation card, presets and range summary', (tester) async {
-      await tester.pumpWidget(
-        wrapWithProviders(const StudyPlanSetupScreen(documentId: 'doc-1')),
-      );
-      await tester.pumpAndSettle();
+  Future<void> tap(WidgetTester tester, String label) async {
+    final finder = find.text(label, findRichText: true);
+    await tester.ensureVisible(finder);
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
 
-      // Step 1: Document is doc-1. Click Continue to go to Step 2
-      expect(find.text('Step 1 of 7'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
+  Future<StudyPlanSetupNotifier> open(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(wrapWithProviders(
+      const StudyPlanSetupScreen(documentId: 'doc-1', initialStep: 2),
+    ));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(StudyPlanSetupScreen)));
+    return container.read(studyPlanSetupNotifierProvider('doc-1').notifier);
+  }
 
-      // Step 2: Revision format. Tap Continue
-      expect(find.text('Step 2 of 7'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
+  StudyPlanModel draft(WidgetTester tester) => ProviderScope.containerOf(
+    tester.element(find.byType(StudyPlanSetupScreen)),
+  ).read(studyPlanSetupNotifierProvider('doc-1'));
 
-      // Step 3: Study Period
-      expect(find.text('Step 3 of 7'), findsOneWidget);
-      expect(find.text('Choose your study period'), findsOneWidget);
-      expect(
-        find.text('Select how long you want to spread your revision.'),
-        findsOneWidget,
-      );
+  testWidgets('period presets use inclusive days across a year boundary', (tester) async {
+    final notifier = await open(tester);
+    expect(find.text('Study period'), findsOneWidget);
+    expect(find.text('Recommended duration'), findsOneWidget);
+    expect(find.text('Choose dates manually'), findsOneWidget);
+    expect(find.byType(DatePickerDialog), findsNothing);
+    expect(find.byTooltip('Back'), findsOneWidget);
+    expect(find.text('Back'), findsNothing);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continue')).onPressed, isNull);
+    notifier.setDateRange(DateTime(2032, 12, 31), DateTime(2032, 12, 31));
+    await tester.pumpAndSettle();
+    for (final (label, days, end) in [
+      ('1 Day', 1, DateTime(2032, 12, 31)),
+      ('1 Week', 7, DateTime(2033, 1, 6)),
+      ('2 Weeks', 14, DateTime(2033, 1, 13)),
+      ('1 Month', 30, DateTime(2033, 1, 29)),
+    ]) {
+      await tap(tester, label);
+      expect(draft(tester).totalDays, days);
+      expect(draft(tester).endDate, end);
+      expect(tester.widget<Semantics>(find.byKey(ValueKey('study-period-$label'))).properties.selected, isTrue);
+    }
+    expect(tester.takeException(), isNull);
+  });
 
-      // Workload context
-      expect(find.textContaining('740 extracted words'), findsOneWidget);
+  testWidgets('independent pickers enforce date bounds and clear preset for custom range', (tester) async {
+    await open(tester);
+    await tap(tester, 'Start date');
+    final startPicker = tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    expect(startPicker.firstDate, DateTime(2032, 7, 2));
+    await tap(tester, '15');
+    await tap(tester, 'OK');
+    expect(find.text('15 Jul 2032'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continue')).onPressed, isNull);
+    await tap(tester, 'End date');
+    final endPicker = tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    expect(endPicker.firstDate, DateTime(2032, 7, 15));
+    await tap(tester, '22');
+    await tap(tester, 'OK');
+    expect(find.textContaining('8 calendar days', findRichText: true), findsOneWidget);
+    for (final preset in ['1 Day', '1 Week', '2 Weeks', '1 Month']) {
+      expect(tester.widget<Semantics>(find.byKey(ValueKey('study-period-$preset'))).properties.selected, isFalse);
+    }
+    await tap(tester, 'Continue');
+    expect(find.text('Step 4 of 7'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('22 Jul 2032'), findsOneWidget);
+  });
 
-      // Recommendation Card
-      expect(find.text('Recommended Study Plan'), findsOneWidget);
-      expect(find.text('Use Recommended'), findsNothing);
-      expect(find.text('Applied'), findsNothing);
-
-      // Quick Duration Presets
-      expect(find.textContaining('1 Day'), findsOneWidget);
-      expect(find.textContaining('1 Week'), findsOneWidget);
-      expect(find.textContaining('2 Weeks'), findsOneWidget);
-      expect(find.textContaining('1 Month'), findsOneWidget);
-      expect(find.text('Custom'), findsOneWidget);
-
-      await tester.tap(find.textContaining('1 Week'));
-      await tester.pumpAndSettle();
-      expect(find.text('Study period'), findsOneWidget);
-
-      // Can proceed to Step 4
-      expect(find.text('Continue'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Step 4 is reached without issue
-      expect(find.text('Step 4 of 7'), findsOneWidget);
-      expect(find.text('When should we send notifications?'), findsOneWidget);
-
-      // Back button works and preserves Step 3 range
-      await tester.tap(find.text('Back'));
-      await tester.pumpAndSettle();
-      expect(find.text('Step 3 of 7'), findsOneWidget);
-      expect(find.text('Choose your study period'), findsOneWidget);
-    });
-
-    testWidgets('Tapping 1 Day preset changes summary to 1 day', (tester) async {
-      await tester.pumpWidget(
-        wrapWithProviders(const StudyPlanSetupScreen(documentId: 'doc-1')),
-      );
-      await tester.pumpAndSettle();
-
-      // Navigate to Step 3
-      await tester.tap(find.text('Continue')); // Step 1 -> 2
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue')); // Step 2 -> 3
-      await tester.pumpAndSettle();
-
-      expect(find.text('Step 3 of 7'), findsOneWidget);
-
-      // Tap '1 Day' preset
-      final oneDayFinder = find.textContaining('1 Day');
-      expect(oneDayFinder, findsOneWidget);
-      await tester.tap(oneDayFinder);
-      await tester.pumpAndSettle();
-
-      // Summary badge now shows '1 day'
-      expect(find.text('1 day'), findsOneWidget);
-    });
-
-    testWidgets('Full flow shows the maximum notifications and study dates on review', (tester) async {
-      await tester.pumpWidget(
-        wrapWithProviders(const StudyPlanSetupScreen(documentId: 'doc-1')),
-      );
-      await tester.pumpAndSettle();
-
-      // Step 1 -> 2
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      // Step 2 -> 3
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('1 Week'));
-      await tester.pumpAndSettle();
-      // Step 3 -> 4
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Step 4 of 7'), findsOneWidget);
-
-      // Step 4 -> 5
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Step 5 of 7'), findsOneWidget);
-      expect(find.text('Maximum notifications per day'), findsOneWidget);
-      expect(find.textContaining('planned reminders'), findsOneWidget);
-
-      // Step 5 -> 6
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Step 6 of 7'), findsOneWidget);
-
-      // Step 6 -> 7
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Step 7 of 7'), findsOneWidget);
-      expect(find.text('Review Study Plan'), findsOneWidget);
-      expect(find.text('Study period'), findsOneWidget);
-      expect(find.textContaining('calendar'), findsOneWidget);
-    });
-
-    testWidgets('Custom mode: tap Custom, tap start date, tap end date completes range, and switching back to 1 Week preset works', (tester) async {
-      tester.view.physicalSize = const Size(800, 1200);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-
-      await tester.pumpWidget(
-        wrapWithProviders(const StudyPlanSetupScreen(documentId: 'doc-1')),
-      );
-      await tester.pumpAndSettle();
-
-      // Navigate Step 1 -> 2 -> 3
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Step 3 of 7'), findsOneWidget);
-
-      // Tap 'Custom' preset button
-      final customFinder = find.text('Custom');
-      expect(customFinder, findsOneWidget);
-      await tester.tap(customFinder);
-      await tester.pumpAndSettle();
-
-      // Tap day 15 on calendar (first tap -> start date)
-      final day15Finder = find.widgetWithText(InkWell, '15').first;
-      await tester.ensureVisible(day15Finder);
-      await tester.tap(day15Finder);
-      await tester.pumpAndSettle();
-
-      // Helper text shows "Select an end date"
-      expect(find.text('Select an end date'), findsOneWidget);
-      expect(find.text('Selecting...'), findsOneWidget);
-
-      // Continue button should be disabled because only start date is selected
-      final continueButton = tester.widget<ElevatedButton>(
-        find.widgetWithText(ElevatedButton, 'Continue'),
-      );
-      expect(continueButton.onPressed, isNull);
-
-      // Tap day 22 on calendar (second tap -> end date)
-      final day22Finder = find.widgetWithText(InkWell, '22').first;
-      await tester.ensureVisible(day22Finder);
-      await tester.tap(day22Finder);
-      await tester.pumpAndSettle();
-
-      // End date selected: range is 15 -> 22 (8 days inclusive)
-      expect(find.text('8 days'), findsOneWidget);
-      expect(find.text('Select an end date'), findsNothing);
-
-      // Continue button is now enabled
-      final continueButtonEnabled = tester.widget<ElevatedButton>(
-        find.widgetWithText(ElevatedButton, 'Continue'),
-      );
-      expect(continueButtonEnabled.onPressed, isNotNull);
-
-      // Switch from Custom to 1 Week preset
-      final oneWeekFinder = find.textContaining('1 Week');
-      expect(oneWeekFinder, findsOneWidget);
-      await tester.ensureVisible(oneWeekFinder);
-      await tester.tap(oneWeekFinder);
-      await tester.pumpAndSettle();
-
-      // Summary updates to 7 days
-      expect(find.text('7 days'), findsOneWidget);
-    });
+  testWidgets('weekdays, weekends and Select all update the actual study days', (tester) async {
+    final notifier = await open(tester);
+    notifier.setDateRange(DateTime(2032, 7, 3), DateTime(2032, 7, 3));
+    await tester.pumpAndSettle();
+    expect(draft(tester).weekdays, {DateTime.saturday});
+    expect(find.textContaining('1 study day', findRichText: true), findsOneWidget);
+    await tap(tester, 'Sat');
+    expect(draft(tester).weekdays, {DateTime.saturday});
+    await tap(tester, '1 Week');
+    await tap(tester, 'Sat');
+    await tap(tester, 'Sun');
+    expect(find.textContaining('5 study days', findRichText: true), findsOneWidget);
+    expect(find.textContaining('7 calendar days', findRichText: true), findsOneWidget);
+    await tap(tester, 'Select all');
+    expect(draft(tester).weekdays, {1, 2, 3, 4, 5, 6, 7});
+    expect(find.textContaining('7 study days', findRichText: true), findsOneWidget);
   });
 }
-

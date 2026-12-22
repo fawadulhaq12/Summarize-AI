@@ -15,7 +15,7 @@ class TaskInput(BaseModel):
     title: Title
     description: Description | None = None
     category: Category | None = None
-    priority: Literal["low", "medium", "high"] = "medium"
+    priority: Literal["none", "low", "medium", "high"] = "medium"
     due_date: date | None = None
     due_at: AwareDatetime | None = None
     reminder_at: AwareDatetime | None = None

@@ -43,6 +43,14 @@ def task_database(user: User):
         safe_code = code if isinstance(code, str) and code.isascii() and code.isalnum() and len(code) <= 8 else "-"
         if safe_code in {"PGRST301", "PGRST303"}:
             raise HTTPException(401, "Your session expired. Sign in again.") from None
+        if (
+            safe_code == "23514"
+            and "tasks_priority_check" in (getattr(error, "message", "") or "")
+        ):
+            raise HTTPException(
+                409,
+                "None is unavailable on this server. Choose another priority until the task database is updated.",
+            ) from None
         logger.warning("Task storage was unavailable: error_type=%s code=%s", type(error).__name__, safe_code)
         raise HTTPException(503, "Task storage is unavailable. Please try again.") from None
 
@@ -64,12 +72,19 @@ def fields(task):
     return row
 
 
-def validate_reminder(task, previous=None):
-    if task.reminder_at is None or task.reminder_at > datetime.now(timezone.utc):
-        return
-    if previous and previous["reminder_at"] and task.reminder_at == datetime.fromisoformat(previous["reminder_at"]):
-        return
-    raise HTTPException(422, "Choose a future reminder or remove it.")
+def has_elapsed_schedule(task, now):
+    return any(stamp is not None and stamp <= now for stamp in (task.due_at, task.reminder_at))
+
+
+def validate_schedule(task, now, previous=None):
+    for name, message in (
+        ("due_at", "Choose a time that is still ahead."),
+        ("reminder_at", "Choose a future reminder or remove it."),
+    ):
+        stamp = getattr(task, name)
+        old = previous.get(name) if previous else None
+        if stamp is not None and stamp <= now and (old is None or stamp != datetime.fromisoformat(old)):
+            raise HTTPException(422, message)
 
 
 def read_created_task(db, owner, task):
@@ -96,17 +111,27 @@ def list_tasks(user: User, db: Database):
             return result
 
 
+@router.get("/reminder-history")
+def reminder_history(user: User):
+    from app.services.study_web_push import task_reminder_history
+    try:
+        return task_reminder_history(user["id"])
+    except Exception:
+        raise HTTPException(503, "Task reminder history is temporarily unavailable.") from None
+
+
 @router.post("", response_model=TaskRecord, status_code=201)
 def create_task(task: TaskCreate, user: User, db: Database):
     owner = user["id"]
-    # A retry can arrive after its reminder time, so check for a prior insert first in that case.
-    if task.reminder_at is not None and task.reminder_at <= datetime.now(timezone.utc):
+    # A retry can arrive after the deadline, so check for a prior insert first.
+    now = datetime.now(timezone.utc)
+    if has_elapsed_schedule(task, now):
         try:
             return read_created_task(db, owner, task)
         except HTTPException as error:
             if error.status_code != 404:
                 raise
-            validate_reminder(task)
+            validate_schedule(task, now)
     rows = (
         db.from_("tasks")
         .upsert({**fields(task), "id": str(task.id), "user_id": owner},
@@ -119,8 +144,9 @@ def create_task(task: TaskCreate, user: User, db: Database):
 @router.patch("/{task_id}", response_model=TaskRecord)
 def edit_task(task_id: UUID, task: TaskInput, user: User, db: Database):
     owner = user["id"]
-    if task.reminder_at is not None and task.reminder_at <= datetime.now(timezone.utc):
-        validate_reminder(task, read_task(db, owner, task_id))
+    now = datetime.now(timezone.utc)
+    if has_elapsed_schedule(task, now):
+        validate_schedule(task, now, read_task(db, owner, task_id))
     rows = (
         db.from_("tasks").update(fields(task)).eq("user_id", owner)
         .eq("id", str(task_id)).select(FIELDS).execute().data
