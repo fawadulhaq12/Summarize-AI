@@ -4,6 +4,7 @@ import '../../../../core/widgets/learning_category_icon.dart';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -221,6 +222,7 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
 
   @override
   void dispose() {
+    _warmup?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -354,7 +356,11 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       !_isPickingFile &&
       !_exitPending;
 
+  CancelToken? _warmup;
+
   void _goToStep(_StudyPlanStep step) {
+    _warmup?.cancel();
+    _warmup = null;
     final plan = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
     if (_step == _StudyPlanStep.period) _periodDraft = plan;
     if (step == _StudyPlanStep.period &&
@@ -389,7 +395,9 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       _saveError = null;
     });
     if (step == _StudyPlanStep.review && widget.editPlanId == null) {
-      unawaited(ref.read(studyPlanSetupNotifierProvider(widget.documentId).notifier).warmFirstSession());
+      final cancelToken = _warmup = CancelToken();
+      unawaited(ref.read(studyPlanSetupNotifierProvider(widget.documentId).notifier)
+          .warmFirstSession(cancelToken: cancelToken));
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _stepChangePending = false;
@@ -523,7 +531,8 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
       studyPlanSetupNotifierProvider(widget.documentId).notifier,
     );
     final config = ref.read(studyPlanSetupNotifierProvider(widget.documentId));
-    if (!notifier.remindersOnlyChanged && _scheduleError(config, 6) != null) {
+    if (!notifier.creationUnconfirmed &&
+        !notifier.remindersOnlyChanged && _scheduleError(config, 6) != null) {
       final error = _scheduleError(config, 6);
       setState(() => _saveError = error);
       return;
@@ -763,11 +772,11 @@ class _StudyPlanSetupScreenState extends ConsumerState<StudyPlanSetupScreen>
         : _stepScheduleError(plan, step, preview);
     final capacityShortfall =
         _currentStep >= 4 && plan.capacityError(preview.sessionCount) != null;
-    final canProceed =
-        scheduleError == null &&
+    final checkingSubmission = isLastStep && notifier.creationUnconfirmed;
+    final canProceed = !_isProcessing && (checkingSubmission ||
+        (scheduleError == null &&
         _hasStepInputs(plan, step) &&
-        !_isProcessing &&
-        !(isLastStep && _saveNeedsAdjustment);
+        !(isLastStep && _saveNeedsAdjustment)));
 
     final scaffold = AppScaffold(
       backgroundColor: usesSageLayout && !palette.isDark

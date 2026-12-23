@@ -39,6 +39,15 @@ class StudyPlanRequestException implements Exception {
   String toString() => message;
 }
 
+class StudyPlanUnconfirmedException extends StudyPlanRequestException {
+  const StudyPlanUnconfirmedException()
+    : super('Couldn’t confirm whether your plan was saved. Retry to check it.');
+}
+
+class StudyPlanCreationFailedException extends StudyPlanRequestException {
+  const StudyPlanCreationFailedException(super.message);
+}
+
 class StudySource {
   final String id;
   final String title;
@@ -230,6 +239,7 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
     LearningMode mode,
     String timezone, {
     Map<String, dynamic>? preferences,
+    CancelToken? cancelToken,
   }) async {
     final response = await _request(
       () => _dio.post(
@@ -240,6 +250,7 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
           if (preferences != null) 'preferences': preferences,
         },
         options: Options(receiveTimeout: const Duration(seconds: 40)),
+        cancelToken: cancelToken,
       ),
     );
     return StudyRecommendation.fromJson(
@@ -301,12 +312,17 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
     };
   }
 
-  Future<void> warmFirstSession(StudyPlanModel plan, String timezone) async {
+  Future<void> warmFirstSession(
+    StudyPlanModel plan,
+    String timezone, {
+    CancelToken? cancelToken,
+  }) async {
     await _request(
       () => _dio.post(
         '$_path/creation-jobs/prepare',
         data: _submissionData(plan, timezone, editing: false),
         options: Options(receiveTimeout: const Duration(seconds: 5)),
+        cancelToken: cancelToken,
       ),
     );
   }
@@ -329,21 +345,35 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
     final Map result;
     if (!editing) {
       onStage?.call(StudySaveStage.saving);
-      final response = await _request(
-        () => _dio.post(
-          '$_path/creation-jobs',
-          data: data,
-          options: Options(
-            receiveTimeout: const Duration(seconds: 15),
-            extra: const {DioClient.retrySafe: true},
-          ),
-        ),
-      );
+      final response = await _request(() async {
+        try {
+          return await _dio.post(
+            '$_path/creation-jobs',
+            data: data,
+            options: Options(
+              receiveTimeout: const Duration(seconds: 15),
+              extra: const {DioClient.retrySafe: true},
+            ),
+          );
+        } on DioException catch (error) {
+          final status = error.response?.statusCode;
+            if ((status != null && status >= 500) ||
+                (status == null &&
+                    const {
+                      DioExceptionType.connectionError,
+                      DioExceptionType.connectionTimeout,
+                      DioExceptionType.sendTimeout,
+                      DioExceptionType.receiveTimeout,
+                      DioExceptionType.unknown,
+                    }.contains(error.type))) {
+            throw const StudyPlanUnconfirmedException();
+          }
+          rethrow;
+        }
+      });
       result = response.data as Map;
       if (result['events'] is! List || (result['events'] as List).isEmpty) {
-        throw const StudyPlanRequestException(
-          'Couldn’t verify that the plan was saved. Retry to check this submission.',
-        );
+        throw const StudyPlanUnconfirmedException();
       }
     } else {
       onStage?.call(editing ? StudySaveStage.updating : StudySaveStage.saving);
@@ -377,6 +407,30 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
 
   Future<void> retryPlanPreparation(String planId) async {
     await _request(() => _dio.post('$_path/$planId/retry-preparation'));
+  }
+
+  Future<List<ReviewEventModel>?> reconcileCreation(String planId) async {
+    final response = await _request(
+      () => _dio.get(
+        '$_path/creation-jobs/$planId',
+        options: Options(
+          validateStatus: (status) => status == 200 || status == 404,
+        ),
+      ),
+    );
+    if (response.statusCode == 404) return null;
+    final result = response.data as Map;
+    final events = result['events'] as List?;
+    if (events != null && events.isNotEmpty) {
+      return events.map((row) => _reviewEvent(row as Map)).toList();
+    }
+    if (result['stage'] == 'failed') {
+      throw StudyPlanCreationFailedException(
+        result['error'] as String? ??
+            'The plan could not be saved. Please try again.',
+      );
+    }
+    throw const StudyPlanUnconfirmedException();
   }
 
   Future<List<DateTime>> setPlanReminders(String planId, bool enabled) async {
@@ -585,6 +639,7 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
   Future<List<ReviewEventModel>> getReviewEvents({
     DateTime? start,
     DateTime? end,
+    CancelToken? cancelToken,
   }) async {
     final response = await _request(
       () => _dio.get(
@@ -592,6 +647,7 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
         queryParameters: StudyReminders.supported
             ? {'notification_material': true}
             : null,
+        cancelToken: cancelToken,
       ),
     );
     return (response.data as List)
@@ -631,7 +687,9 @@ class ApiStudyPlanRepository implements StudyPlanRepository {
     learningPreview: row['learning_preview'] as String? ?? '',
     assignedCount: row['assigned_count'] as int? ?? 0,
     reviewedCount: row['reviewed_count'] as int? ?? 0,
-    originalScheduledTime: DateTime.tryParse(row['original_at'] as String? ?? '')?.toLocal(),
+    originalScheduledTime: DateTime.tryParse(
+      row['original_at'] as String? ?? '',
+    )?.toLocal(),
     notification: (row['notification'] as Map?)?.cast<String, dynamic>(),
   );
 }

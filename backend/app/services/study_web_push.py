@@ -22,7 +22,7 @@ logger = logging.getLogger("uvicorn.error.study_push")
 
 
 def enabled():
-    return settings.canonical_env.lower() in {"dev", "development", "local"}
+    return settings.STUDY_WEB_PUSH_ENABLED and settings.canonical_env.lower() in {"dev", "development", "local"}
 
 
 def tables(db):

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../shared/providers/core_providers.dart';
@@ -42,15 +43,21 @@ final studyRecommendationTimezoneProvider = Provider<Future<String> Function()>(
 final studyRecommendationProvider = FutureProvider.autoDispose
     .family<StudyRecommendation, StudyRecommendationKey>((ref, key) async {
       final api = ref.watch(studyPlanApiProvider);
+      final cancelToken = CancelToken();
+      ref.onDispose(cancelToken.cancel);
       final timezone = await ref.watch(studyRecommendationTimezoneProvider)();
-      return api.recommend(key.sourceId, key.mode, timezone);
+      return api.recommend(key.sourceId, key.mode, timezone,
+          cancelToken: cancelToken);
     });
 
 final configuredStudyRecommendationProvider = FutureProvider.autoDispose.family<StudyRecommendation, ({StudyRecommendationKey key, String settings})>((ref, input) async {
   final api = ref.watch(studyPlanApiProvider);
+  final cancelToken = CancelToken();
+  ref.onDispose(cancelToken.cancel);
   final timezone = await ref.watch(studyRecommendationTimezoneProvider)();
   return api.recommend(input.key.sourceId, input.key.mode, timezone,
-      preferences: Map<String, dynamic>.from(jsonDecode(input.settings) as Map));
+      preferences: Map<String, dynamic>.from(jsonDecode(input.settings) as Map),
+      cancelToken: cancelToken);
 });
 
 String _planId() {
@@ -69,6 +76,9 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
   bool _editing = false;
   StudyPlanModel? _originalPlan;
   bool _saving = false;
+  bool _creationUnconfirmed = false;
+  String? _submissionOwner;
+  bool get creationUnconfirmed => _creationUnconfirmed;
   List<DateTime> _savedSchedule = const [];
 
   List<DateTime> get savedSchedule => _savedSchedule;
@@ -354,7 +364,7 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     state = state.copyWith(keyPointCount: count);
   }
 
-  Future<void> warmFirstSession() async {
+  Future<void> warmFirstSession({CancelToken? cancelToken}) async {
     final repo = _ref.read(studyPlanRepositoryProvider);
     final draft = state;
     if (_editing || repo is! ApiStudyPlanRepository || draft.documentId == null ||
@@ -364,10 +374,14 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     final rules = currentStudySchedule(_ref);
     final preview = rules.preview(draft);
     if (preview.error != null || preview.sessionCount < 2 ||
-        preview.slots.first.isAfter(rules.now.add(const Duration(minutes: 3)))) return;
+        preview.slots.first.isAfter(rules.now.add(const Duration(minutes: 3)))) {
+      return;
+    }
     try {
       final timezone = await StudyReminders.timezone();
-      if (mounted && identical(draft, state)) await repo.warmFirstSession(draft, timezone);
+      if (mounted && identical(draft, state) && cancelToken?.isCancelled != true) {
+        await repo.warmFirstSession(draft, timezone, cancelToken: cancelToken);
+      }
     } on Exception catch (error) {
       debugPrint('Study preview preparation deferred: ${error.runtimeType}');
     }
@@ -378,7 +392,27 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     final repo = _ref.read(studyPlanRepositoryProvider);
     final config = state;
     _saving = true;
+    final owner = _ref.read(authNotifierProvider).valueOrNull?.id;
+    void publishReceipt(List<ReviewEventModel> events) {
+      if (mounted && owner != null && _ref.read(authNotifierProvider).valueOrNull?.id == owner) {
+        _ref.read(_savedPlanReceiptProvider(owner).notifier).state =
+            (events: events, expires: DateTime.now().add(const Duration(seconds: 20)));
+      }
+    }
     try {
+      if (_creationUnconfirmed && repo is ApiStudyPlanRepository) {
+        if (owner != _submissionOwner) throw const StudyPlanAuthException();
+        final events = await repo.reconcileCreation(config.id);
+        if (!mounted) return false;
+        _creationUnconfirmed = false;
+        if (events != null) {
+          _savedSchedule = events.map((event) => event.scheduledDateTime).toList();
+          _editing = true;
+          publishReceipt(events);
+          _ref.invalidate(calendarEventsProvider);
+          return true;
+        }
+      }
       if (remindersOnlyChanged && repo is ApiStudyPlanRepository) {
         onStage?.call(StudySaveStage.updating);
         _savedSchedule = await repo.setPlanReminders(config.id, config.notificationsEnabled);
@@ -392,7 +426,6 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
       final issue = rules.windowError(config);
       if (issue != null) throw StudyPlanRequestException(issue);
       if (repo is ApiStudyPlanRepository) {
-        final owner = _ref.read(authNotifierProvider).valueOrNull?.id;
         if (config.documentId == null || config.weekdays.isEmpty ||
             config.selectedTopics.isEmpty ||
             !config.selectedTopics.every(config.topicIds.containsKey) ||
@@ -413,12 +446,7 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
           editing: _editing,
           deviceTime: rules.now,
           onStage: onStage,
-          onPersisted: (events) {
-            if (mounted && owner != null && _ref.read(authNotifierProvider).valueOrNull?.id == owner) {
-              _ref.read(_savedPlanReceiptProvider(owner).notifier).state =
-                  (events: events, expires: DateTime.now().add(const Duration(seconds: 20)));
-            }
-          },
+          onPersisted: publishReceipt,
         );
         _editing = true;
       } else {
@@ -433,6 +461,13 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
         }
       }
       return true;
+    } on StudyPlanUnconfirmedException {
+      _creationUnconfirmed = true;
+      _submissionOwner = owner;
+      rethrow;
+    } on StudyPlanCreationFailedException {
+      _creationUnconfirmed = false;
+      rethrow;
     } finally {
       _saving = false;
     }
@@ -520,6 +555,11 @@ final calendarEventsProvider = FutureProvider<List<ReviewEventModel>>((
   if (repo is ApiStudyPlanRepository &&
       ref.watch(authNotifierProvider.select((state) => state.valueOrNull?.id)) == null) {
     return [];
+  }
+  if (repo is ApiStudyPlanRepository) {
+    final cancelToken = CancelToken();
+    ref.onDispose(cancelToken.cancel);
+    return repo.getReviewEvents(cancelToken: cancelToken);
   }
   return repo.getReviewEvents();
 });

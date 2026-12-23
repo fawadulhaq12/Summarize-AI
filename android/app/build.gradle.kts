@@ -74,3 +74,23 @@ val verifyReleaseApiEndpoint = tasks.register("verifyReleaseApiEndpoint") {
 tasks.matching { it.name.startsWith("compileFlutterBuild") && it.name.endsWith("Release") }.configureEach {
     dependsOn(verifyReleaseApiEndpoint)
 }
+
+// Flutter Run and Debug invoke assembleDebug. This task runs even when the
+// compiled Flutter sources are up-to-date, and never builds or installs an APK.
+if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+    val prepareAndroidDevelopment = tasks.register<Exec>("prepareAndroidDevelopment") {
+        val launcher = rootProject.projectDir.parentFile.resolve("start_defense.ps1")
+        commandLine("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+            launcher.absolutePath, "-PrepareOnly", "-Once")
+        onlyIf {
+            val configured = phoneApiDefines.orNull.orEmpty().split(',')
+                .filter { it.isNotEmpty() }
+                .map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
+                .lastOrNull { it.startsWith("API_BASE_URL=") }?.substringAfter('=')
+            configured == null || configured == "http://127.0.0.1:8000/api/v1"
+        }
+    }
+    tasks.matching { it.name.startsWith("compileFlutterBuild") && it.name.endsWith("Debug") }.configureEach {
+        dependsOn(prepareAndroidDevelopment)
+    }
+}

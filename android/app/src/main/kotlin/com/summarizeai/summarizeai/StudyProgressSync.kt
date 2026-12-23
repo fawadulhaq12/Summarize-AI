@@ -111,11 +111,22 @@ class StudyProgressSync : JobService() {
 
         fun schedule(context: Context) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
-            if (scheduler.allPendingJobs.any { it.id == JOB_ID }) return
+            val debug = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val usesReverse = debug && StudyAlarms.queued(context).any {
+                val uri = android.net.Uri.parse(it.optString("endpoint"))
+                uri.scheme == "http" && uri.port == 8000 &&
+                    uri.host in setOf("127.0.0.1", "localhost")
+            }
+            // A USB reverse connection can work with Wi-Fi and mobile data off.
+            // Hosted requests still wait for an Android network.
+            val requiredNetwork = if (usesReverse) JobInfo.NETWORK_TYPE_NONE else JobInfo.NETWORK_TYPE_ANY
+            @Suppress("DEPRECATION")
+            if (scheduler.allPendingJobs.any { it.id == JOB_ID && it.networkType == requiredNetwork }) return
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, StudyProgressSync::class.java))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setRequiredNetworkType(requiredNetwork)
                 .setPersisted(true)
                 .setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+                .apply { if (usesReverse) setMinimumLatency(100) }
                 .build()
             scheduler.schedule(job)
         }

@@ -45,3 +45,12 @@ def test_readiness_check_endpoint():
     else:
         assert response.status_code == 200
         assert data["status"] == "ready"
+def test_cors_accepts_local_chrome_only_in_development():
+    from app.core.config import Settings
+
+    configured = '["https://web.example.test"]'
+    dev = Settings(_env_file=None, ENVIRONMENT="development", CORS_ORIGINS=configured)
+    production = Settings(_env_file=None, ENVIRONMENT="production", CORS_ORIGINS=configured)
+    assert dev.allowed_origins == ["https://web.example.test", "http://localhost:7357", "http://127.0.0.1:7357"]
+    assert production.allowed_origins == ["https://web.example.test"]
+

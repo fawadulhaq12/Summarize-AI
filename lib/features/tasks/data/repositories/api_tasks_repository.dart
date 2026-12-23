@@ -70,7 +70,7 @@ class ApiTasksRepository implements TasksRepository {
     final response = await client.dio.post<Map<String, dynamic>>(
       _path,
       data: {'id': task.id, ...task.toInput()},
-      options: _options,
+      options: _options.copyWith(extra: const {DioClient.retrySafe: true}),
     );
     return TaskModel.fromJson(response.data!);
   });

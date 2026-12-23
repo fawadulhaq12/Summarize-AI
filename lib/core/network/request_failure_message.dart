@@ -1,12 +1,12 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
-
+import 'api_endpoints.dart';
 import 'browser_connectivity.dart';
 
 String requestFailureMessage(DioException error, String service) {
   final response = error.response;
   if (response != null) {
     return switch (response.statusCode ?? 0) {
+      401 => 'Your session has expired. Sign in and try again.',
       403 => 'You don’t have permission to access $service.',
       404 => '$service could not find the requested resource.',
       429 => '$service is receiving too many requests. Wait and try again.',
@@ -19,23 +19,15 @@ String requestFailureMessage(DioException error, String service) {
       'Could not refresh the session. Check your connection and try again.') {
     return error.message!;
   }
-  final localAndroidBackend =
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.android &&
-      const {
-        '127.0.0.1',
-        'localhost',
-        '10.0.2.2',
-        '10.0.3.2',
-      }.contains(error.requestOptions.uri.host);
-  if (localAndroidBackend &&
+  if (ApiEndpoints.usesAndroidReverse(error.requestOptions.uri) &&
       const {
         DioExceptionType.connectionError,
         DioExceptionType.connectionTimeout,
       }.contains(error.type)) {
-    return 'This Android build uses a local PC server. Reconnect to the development server, or install a build connected to the hosted API.';
+    return 'Unable to connect to the laptop. Check your debugging connection and try again.';
   }
   return switch (error.type) {
+    DioExceptionType.cancel => 'Request cancelled.',
     DioExceptionType.connectionTimeout ||
     DioExceptionType.sendTimeout ||
     DioExceptionType.receiveTimeout =>

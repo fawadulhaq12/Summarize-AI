@@ -321,6 +321,15 @@ def test_android_receives_only_the_authoritative_saved_answer(notifications, sel
     assert len(updates) == 1
 
 
+def test_android_delivery_grant_retries_when_phone_clock_is_ahead(notifications):
+    client, seed, clock, _, _ = notifications
+    row, session = seed("keyPoints", [{"id": "1", "point": "A point"}])
+    material = bundle(client)
+    route = path(row, session) + "/delivery?platform=android"
+    assert client.post(route, headers={"X-Study-Progress-Grant": material["deliveryGrant"]}).status_code == 425
+    assert client.post(route, headers={"X-Study-Progress-Grant": material["grant"]}).status_code == 401
+
+
 def test_grant_cannot_change_owner_plan_session_or_schedule(notifications):
     client, seed, clock, _, updates = notifications
     row, session = seed("keyPoints", [{"id": "1", "point": "A point"}])

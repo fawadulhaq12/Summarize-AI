@@ -83,7 +83,6 @@ DEFAULT_CANDIDATE_MODELS = (
 SUMMARY_CANDIDATE_MODELS = (
     "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash",
 )
-ROLLING_FLASH_ALIASES = {"gemini-flash-latest", "gemini-flash-lite-latest"}
 
 SUMMARY_FORMAT_GUIDES = {
     "simpleexplanation": "Explain concepts in plain English and preserve their source-supported meaning.",
@@ -508,7 +507,7 @@ class SummarizerService:
 
         configured = (settings.GEMINI_MODEL or "").strip()
         candidates = list(dict.fromkeys((
-            *([configured] if configured and configured not in ROLLING_FLASH_ALIASES else []),
+            *([configured] if configured else []),
             *SUMMARY_CANDIDATE_MODELS,
         )))
         deadline = monotonic() + 30

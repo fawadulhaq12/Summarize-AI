@@ -19,15 +19,23 @@ import '../../domain/services/study_reminders.dart';
 import '../../../settings/presentation/providers/settings_provider.dart';
 import '../providers/study_plan_provider.dart';
 
-class RevisionCalendarScreen extends ConsumerStatefulWidget {
+class RevisionCalendarScreen extends StatelessWidget {
   const RevisionCalendarScreen({super.key});
 
   @override
-  ConsumerState<RevisionCalendarScreen> createState() =>
+  Widget build(BuildContext context) =>
+      const ScaffoldMessenger(child: _RevisionCalendarView());
+}
+
+class _RevisionCalendarView extends ConsumerStatefulWidget {
+  const _RevisionCalendarView();
+
+  @override
+  ConsumerState<_RevisionCalendarView> createState() =>
       _RevisionCalendarScreenState();
 }
 
-class _RevisionCalendarScreenState extends ConsumerState<RevisionCalendarScreen>
+class _RevisionCalendarScreenState extends ConsumerState<_RevisionCalendarView>
     with WidgetsBindingObserver {
   String? _cachedOwner;
   List<ReviewEventModel>? _lastLoadedEvents;
@@ -39,7 +47,8 @@ class _RevisionCalendarScreenState extends ConsumerState<RevisionCalendarScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed &&
+        ModalRoute.isCurrentOf(context) != false) {
       ref.invalidate(calendarEventsProvider);
     }
   }
@@ -73,7 +82,9 @@ class _RevisionCalendarScreenState extends ConsumerState<RevisionCalendarScreen>
           context,
         )?.resolveFeedback('study-schedule-refresh');
       }
-      if (next.hasError &&
+      if (ModalRoute.isCurrentOf(context) != false &&
+          !next.isLoading &&
+          next.hasError &&
           next.error is! StudyPlanAuthException &&
           _lastLoadedEvents != null &&
           _cachedOwner == ref.read(authNotifierProvider).valueOrNull?.id) {

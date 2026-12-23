@@ -30,10 +30,14 @@ def verify(token: str, plan_id: UUID, session_id: UUID, now: datetime, *, purpos
             raise ValueError
         if not due.isdecimal() or not expires.isdecimal() or len(signature) != 64:
             raise ValueError
-        if not signature.isascii() or not int(due) <= now.timestamp() < int(expires):
+        if not signature.isascii() or now.timestamp() >= int(expires):
             raise ValueError
         claims = f"{user_id}.{due}.{expires}"
         if not hmac.compare_digest(signature, _signature(str(plan_id), str(session_id), claims, purpose)):
+            raise ValueError
+        if now.timestamp() < int(due):
+            if purpose == "delivery-android":
+                fail("The scheduled notification is not due yet. Retry at its scheduled time.", 425)
             raise ValueError
     except ValueError:
         fail("This notification progress grant is invalid or expired.", 401)

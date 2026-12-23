@@ -93,7 +93,7 @@ def test_summary_uses_stable_fallback_and_skips_recent_failed_model(monkeypatch,
     assert service.generate_summary(source).title == "Circuits"
     calls = [entry.kwargs for entry in provider.models.generate_content.call_args_list]
     assert [entry["model"] for entry in calls] == [
-        "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.8-flash",
+        "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite",
     ]
     assert all(entry["config"].http_options.timeout <= 10_000 for entry in calls)
     assert all(source in entry["contents"] for entry in calls)
@@ -129,7 +129,9 @@ def test_provider_outage_returns_retryable_error_and_respects_cooldown(monkeypat
         with pytest.raises(HTTPException) as error:
             service.generate_summary(source, "Circuits", length="medium", focus_areas=["key_definitions"])
         assert error.value.status_code == 503
-    assert [call.kwargs["model"] for call in provider.models.generate_content.call_args_list] == list(SUMMARY_CANDIDATE_MODELS)
+    assert [call.kwargs["model"] for call in provider.models.generate_content.call_args_list] == [
+        "gemini-flash-latest", *SUMMARY_CANDIDATE_MODELS,
+    ]
 
 
 @pytest.mark.parametrize("length, mode", [("short", "SHORT"), ("medium", "MEDIUM"), ("detailed", "LENGTHY")])

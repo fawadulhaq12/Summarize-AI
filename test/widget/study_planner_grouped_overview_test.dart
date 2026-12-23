@@ -13,6 +13,58 @@ import 'package:summarizeai/features/study_plan/presentation/screens/revision_ca
 import 'package:summarizeai/features/study_plan/presentation/screens/study_quiz_sessions_screen.dart';
 
 void main() {
+  testWidgets('calendar refresh feedback cannot appear in the wizard', (
+    tester,
+  ) async {
+    final state = StateProvider<AsyncValue<List<ReviewEventModel>>>(
+      (_) => const AsyncData([]),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        syncedStudyEventsProvider.overrideWith((ref) => ref.watch(state)),
+      ],
+    );
+    addTearDown(container.dispose);
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const RevisionCalendarScreen()),
+        GoRoute(
+          path: '/setup',
+          name: 'study-plan-setup',
+          builder: (_, _) => const Scaffold(body: Text('Add study material')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    void interrupt() => container.read(state.notifier).state = AsyncError(
+      const StudyPlanRequestException('Connection interrupted.'),
+      StackTrace.current,
+    );
+    final banner = find.text('Schedule couldn’t refresh');
+    interrupt();
+    await tester.pumpAndSettle();
+    expect(banner, findsOneWidget);
+    await tester.tap(find.text('Create Study Plan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add study material'), findsOneWidget);
+    interrupt();
+    await tester.pumpAndSettle();
+    expect(banner, findsNothing);
+    router.pop();
+    await tester.pumpAndSettle();
+    container.read(state.notifier).state = const AsyncData([]);
+    await tester.pumpAndSettle();
+    expect(banner, findsNothing);
+  });
+
   for (final width in [320.0, 360.0, 390.0, 430.0]) {
     testWidgets('preparation state and actions fit at $width logical pixels', (
       tester,

@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:summarizeai/core/network/dio_client.dart';
 
@@ -43,6 +42,42 @@ class _ScriptedAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+class _ReverseAdapter implements HttpClientAdapter {
+  int probes = 0;
+  int requests = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? stream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.path == '/health') {
+      expect(options.headers['Authorization'], isNull);
+      probes++;
+      return ResponseBody.fromString(
+        '{"status":"healthy"}',
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
+    requests++;
+    expect(options.headers['Authorization'], 'Bearer owner');
+    if (probes == 0) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'ADB reverse disconnected',
+      );
+    }
+    return ResponseBody.fromString('{}', 200);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 void main() {
   Dio client(
     _ScriptedAdapter adapter, {
@@ -73,6 +108,40 @@ void main() {
         throwsA(isA<DioException>()),
       );
       expect(unavailable.calls, 2);
+    },
+  );
+
+  test(
+    'Android requests share one recovery probe and honor cancellation',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final adapter = _ReverseAdapter();
+      final dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:8000/api/v1'));
+      dio.httpClientAdapter = adapter;
+      DioClient(dio: dio, sessionAccessToken: () async => 'owner');
+      final cancelled = CancelToken();
+      final one = dio.get<dynamic>(
+        '/study-plans/events',
+        cancelToken: cancelled,
+      );
+      final two = dio.get<dynamic>('/tasks');
+      final wasCancelled = expectLater(
+        one,
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.cancel,
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      cancelled.cancel();
+      await wasCancelled;
+      expect((await two).statusCode, 200);
+      expect(adapter.probes, 1);
+      expect(adapter.requests, 3);
     },
   );
 

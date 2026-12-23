@@ -7,9 +7,11 @@ import 'api_endpoints.dart';
 class DioClient {
   /// Opt in only when the server can safely receive the same request twice.
   static const retrySafe = 'retrySafe';
+  static const _recoveryProbe = 'backendRecoveryProbe';
 
   final Dio _dio;
   final SecureStorageService? _secureStorage;
+  Future<bool>? _localRecovery;
 
   DioClient({
     Dio? dio,
@@ -30,9 +32,15 @@ class DioClient {
                },
              ),
            ) {
+    if (kDebugMode) {
+      debugPrint('Summarize AI API: ${_dio.options.baseUrl}');
+    }
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          if (options.extra[_recoveryProbe] == true) {
+            return handler.next(options);
+          }
           try {
             if ((options.extra['connectionRetry'] != true &&
                     options.extra['sessionRetry'] != true) ||
@@ -61,6 +69,9 @@ class DioClient {
         },
         onError: (DioException error, handler) async {
           final request = error.requestOptions;
+          if (request.extra[_recoveryProbe] == true) {
+            return handler.next(error);
+          }
           final read = request.method.toUpperCase() == 'GET';
           final status = error.response?.statusCode;
           final originalHeader = request.headers['Authorization'];
@@ -115,10 +126,29 @@ class DioClient {
               request.extra['connectionRetry'] != true &&
               request.cancelToken?.isCancelled != true) {
             request.extra['connectionRetry'] = true;
-            await Future<void>.delayed(const Duration(milliseconds: 400));
-            if (request.cancelToken?.isCancelled == true) {
-              return handler.next(error);
+            final localTransportFailure =
+                error.response == null &&
+                request.extra['sessionLookupFailed'] != true &&
+                ApiEndpoints.usesAndroidReverse(request.uri) &&
+                (error.type == DioExceptionType.connectionError ||
+                    error.type == DioExceptionType.connectionTimeout);
+            final recovery = localTransportFailure
+                ? _waitForLocalBackend()
+                : Future<bool>.delayed(
+                    const Duration(milliseconds: 400),
+                    () => true,
+                  );
+            final cancel = request.cancelToken;
+            final available = cancel == null
+                ? await recovery
+                : await Future.any([
+                    recovery,
+                    cancel.whenCancel.then((_) => false),
+                  ]);
+            if (cancel?.isCancelled == true) {
+              return handler.next(cancel!.cancelError!);
             }
+            if (!available) return handler.next(error);
             try {
               return handler.resolve(await _retry(request));
             } on DioException catch (retryError) {
@@ -172,6 +202,50 @@ class DioClient {
   }
 
   Dio get dio => _dio;
+
+  Future<bool> _waitForLocalBackend() => _localRecovery ??= _probeLocalBackend()
+      .whenComplete(() => _localRecovery = null);
+
+  Future<bool> _probeLocalBackend() async {
+    // A local FastAPI restart can outlast one ADB reconnection cycle.
+    const budget = Duration(seconds: 50);
+    final elapsed = Stopwatch()..start();
+    if (kDebugMode) debugPrint('Waiting for the local Android API to recover.');
+    for (final delay in const [
+      300,
+      800,
+      1600,
+      2400,
+      3600,
+      4800,
+      6500,
+      8000,
+      8000,
+      8000,
+    ]) {
+      final pause = Duration(milliseconds: delay);
+      if (elapsed.elapsed + pause >= budget) break;
+      await Future<void>.delayed(pause);
+      try {
+        final probe =
+            Options(
+                  extra: const {_recoveryProbe: true},
+                  headers: {'Authorization': null},
+                  receiveTimeout: const Duration(milliseconds: 850),
+                  followRedirects: false,
+                )
+                .compose(_dio.options, '/health')
+                .copyWith(connectTimeout: const Duration(milliseconds: 850));
+        probe.headers.remove('Authorization');
+        final response = await _dio.fetch<dynamic>(probe);
+        final data = response.data;
+        if (data is Map && data['status'] == 'healthy') return true;
+      } on DioException {
+        // The host monitor may still be restoring the reverse mapping.
+      }
+    }
+    return false;
+  }
 
   Future<Response<dynamic>> _retry(RequestOptions request) {
     final data = request.data;
