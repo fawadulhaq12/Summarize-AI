@@ -115,6 +115,19 @@ def source_requirements(sections):
             for section in sections}
 
 
+
+def source_item_limits(sections):
+    """Conservative estimate of distinct source-backed items, before AI generation."""
+    counts = Counter(unit.section for unit in inventory(sections) if unit.importance != "supplementary")
+    return {section["id"]: counts[section["id"]] for section in sections}
+
+
+def distinct_item_limit(sections, mode, summary_length="Short"):
+    if mode == "summary":
+        return 1
+    limits = source_item_limits(sections)
+    return sum(limits.values()) or len(sections)
+
 def coverage_sections(sections, mode, summary_length="Short"):
     """Prepare bounded source groups without changing the selected source identifiers."""
     requirements = source_requirements(sections)

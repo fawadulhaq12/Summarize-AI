@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from app.api.v1.endpoints.study_plans import Owner, active_notification, locate, plan, record_progress, revise_future_material
+from app.api.v1.endpoints.study_plans import Owner, active_notification, locate, plan, save_session_progress, revise_future_material
 from app.schemas.study_plan import StudyProgress
 from app.services import study_web_push as push
 
@@ -45,30 +45,32 @@ class QuizAnswer(BaseModel):
 def answer(request: Request, plan_id: UUID, session_id: UUID, response: QuizAnswer, tasks: BackgroundTasks):
     require_local(request)
     grant = request.headers.get("X-Study-Progress-Grant", "")
-    data, session = active_notification(plan_id, session_id, grant)
-    was_completed = data["progress"].get(session["id"], {}).get("completed")
     item_id = str(response.item)
-    item = next((item for item in session["items"] if item["id"] == item_id), None)
-    if (session["mode"] != "quiz" or not push.single_choice(session, data) or not item
-            or len(item["options"]) != 4 or len(item["correct"]) != 1):
-        raise HTTPException(422, "Open the study session to answer this question.")
-    try:
-        saved = record_progress(data, session, StudyProgress(answers={item_id: [response.answer]}),
-                                from_notification=True)
-    except HTTPException as error:
-        if error.status_code != 409:
-            raise
+    def load():
         data, session = active_notification(plan_id, session_id, grant)
-        saved = record_progress(data, session, StudyProgress(answers={item_id: [response.answer]}),
-                                from_notification=True)
+        item = next((item for item in session["items"] if item["id"] == item_id), None)
+        if (session["mode"] != "quiz" or not push.single_choice(session, data) or not item
+                or len(item["options"]) != 4 or len(item["correct"]) != 1):
+            raise HTTPException(422, "Open the study session to answer this question.")
+        return data, session
+
+    saved, session, newly_completed = save_session_progress(
+        load, StudyProgress(answers={item_id: [response.answer]}), from_notification=True)
+    item = next(item for item in session["items"] if item["id"] == item_id)
     progress = saved["progress"][session["id"]]
-    if progress["completed"] and not was_completed:
-        tasks.add_task(revise_future_material, data["user_id"], plan_id)
+    if newly_completed and not saved["config"].get("quiz_session_policy"):
+        tasks.add_task(revise_future_material, saved["user_id"], plan_id)
     accepted = progress.get("answers", {}).get(item_id)
     if not accepted:
         raise HTTPException(409, "Open the quiz to review your answers.")
+    next_item = next((candidate for candidate in session["items"]
+                      if candidate["id"] not in progress["answers"]), None)
+    next_question = None
+    if next_item and len(next_item["options"]) == 4 and len(next_item["correct"]) == 1:
+        next_question = {key: next_item[key] for key in ("id", "question", "options")}
     return {"accepted": accepted[0], "correct": item["correct"][0],
-            "explanation": item["explanation"], "completed": progress["completed"]}
+            "explanation": item["explanation"], "completed": progress["completed"],
+            "score": progress["score"], "out_of": progress["out_of"], "next": next_question}
 
 
 def require_local(request):

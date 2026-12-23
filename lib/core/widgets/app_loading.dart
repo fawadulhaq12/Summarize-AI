@@ -22,6 +22,7 @@ class AppLoading extends StatelessWidget {
               width: size,
               height: size,
               child: CircularProgressIndicator(
+                semanticsLabel: message ?? 'Loading',
                 strokeWidth: 3,
                 color: AppColors.of(context).primaryAccent,
               ),

@@ -6,11 +6,18 @@ from collections import defaultdict
 from typing import Any, Dict, List, Literal, Optional, Tuple
 from fastapi import HTTPException, status
 from google import genai
+from google.genai.errors import ServerError
 from google.genai import types
+from httpcore import TimeoutException as CoreTimeout
 from httpx import TransportError
 from app.core.config import settings
 from app.schemas.summary import DefinitionItem, FormulaItem, SummarySchema
 from app.services.study_coverage import inventory, partition_sections
+
+try:
+    from httpx2 import TransportError as GeminiTransportError
+except ImportError:
+    GeminiTransportError = TransportError
 
 logger = logging.getLogger(__name__)
 
@@ -30,11 +37,8 @@ YOUR CORE MANDATES:
    - Write in clear, grammatically polished, student-friendly English adapted to the requested difficulty level.
    - Rewrite fragmented slide bullets and raw transcription fragments into natural, cohesive sentences.
 
-3. ADAPTIVE LENGTH MODES FOR CORE SUMMARY:
-   The core summary consists of 'overview' and 'key_points'.
-   - SHORT MODE: Quick revision (~100 to 160 words core). Exactly 1 concise, punchy overview paragraph summarizing primary themes, plus 3 to 5 essential key points.
-   - MEDIUM MODE: Balanced academic understanding (~250 to 450 words core). 1 to 2 structured overview paragraphs, plus 6 to 10 organized, high-yield key points.
-   - LENGTHY / DETAILED MODE: Comprehensive examination study notes (~600 to 900 words core). 3 to 4 detailed overview paragraphs thoroughly unpacking mechanisms, nuances, and relationships, plus 10 to 16 comprehensive, in-depth key points.
+3. ADAPTIVE LENGTH FOR CORE SUMMARY:
+   Follow the source-specific overview and key point targets in the request. Cover the major topics without padding or repeating claims.
 
 4. INDEPENDENT FOCUS & CONCEPTS EXTRACTION:
    - If a focus area is NOT in the user-selected list, you MUST leave that field strictly empty:
@@ -47,7 +51,7 @@ YOUR CORE MANDATES:
      * 'definitions': Extract key academic/technical terms and their definitions strictly from the source.
      * 'formulas': Extract exact mathematical/scientific formulas and explain their variables. If no formulas exist in the source, return [] (NEVER invent formulas).
      * 'exam_points': Extract examination-focused high-yield revision takeaways (key comparisons, causes/effects, critical classifications). DO NOT duplicate generic key points.
-     * 'simple_explanation': Provide a distinct, beginner-friendly plain-English conceptual breakdown using intuitive analogies. DO NOT repeat the overview.
+     * 'simple_explanation': Provide a distinct, beginner-friendly plain-English conceptual breakdown using examples only where supplied by the source. DO NOT repeat the overview.
      * 'step_by_step': Provide a numbered sequential workflow, mechanism, or cause-and-effect progression (Step 1, Step 2...). DO NOT supply ordinary bullet points labeled as steps.
 
 5. NO RAW DUMP RULE:
@@ -58,12 +62,12 @@ YOUR CORE MANDATES:
 DIFFICULTY_INSTRUCTIONS = {
     "beginner": (
         "DIFFICULTY LEVEL: BEGINNER\n"
-        "- Use simple, everyday language, intuitive analogies, and accessible explanations suitable for someone learning the topic for the first time.\n"
+        "- Use everyday words and short sentences. Explain the main idea before adding details. Use only examples from the source.\n"
         "- Avoid obscure jargon without immediate plain-English explanation."
     ),
     "intermediate": (
         "DIFFICULTY LEVEL: INTERMEDIATE\n"
-        "- Use balanced academic and exam-ready clarity, keeping standard technical terms clearly explained in context."
+        "- Keep standard academic terms and explain mechanisms, relationships, and distinctions in context. Assume basic familiarity with the topic."
     ),
     "advanced": (
         "DIFFICULTY LEVEL: ADVANCED\n"
@@ -71,15 +75,14 @@ DIFFICULTY_INSTRUCTIONS = {
     ),
 }
 
-# Candidate models in priority order to guarantee resilience against temporary 503 load spikes and 429 quota limits
-DEFAULT_CANDIDATE_MODELS = [
-    "gemini-flash-latest",
-    "gemini-flash-lite-latest",
-    "gemini-3.5-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-3.1-flash-lite",
-    "gemini-2.5-flash",
-]
+# Study-material generation has its own model ordering and time budget.
+DEFAULT_CANDIDATE_MODELS = (
+    "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash-lite",
+    "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash",
+)
+SUMMARY_CANDIDATE_MODELS = (
+    "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash",
+)
 
 SUMMARY_FORMAT_GUIDES = {
     "simpleexplanation": "Explain concepts in plain English and preserve their source-supported meaning.",
@@ -144,6 +147,7 @@ class SummarizerService:
 
     def __init__(self, client: Optional[genai.Client] = None):
         self._client = client
+        self._model_cooldowns: dict[str, tuple[float, int, bool]] = {}
 
     def _get_client(self) -> genai.Client:
         if self._client:
@@ -152,18 +156,19 @@ class SummarizerService:
         if not api_key or api_key.startswith("your_") or api_key == "AQ.placeholder":
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="AI summarization service temporarily busy or unavailable. Please try again.",
+                detail="The summary provider is not configured. Check the backend Gemini API key.",
             )
         try:
-            return genai.Client(
+            self._client = genai.Client(
                 api_key=api_key,
                 http_options={"api_version": "v1beta"},
             )
+            return self._client
         except Exception as e:
             logger.error("Failed to initialize Gemini client (%s)", type(e).__name__)
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="AI summarization service temporarily busy or unavailable. Please try again.",
+                detail="The backend could not initialize the summary provider. Check its configuration.",
             )
 
     @staticmethod
@@ -255,109 +260,28 @@ class SummarizerService:
         return result
 
     @staticmethod
-    def get_adaptive_length_spec(text: str, length_mode: LengthMode) -> Dict[str, Any]:
-        """
-        Calculates document-aware adaptive calibration guidelines based on source word count.
-        Avoids artificial hallucination/padding on short inputs while demanding comprehensive depth on long lecture documents.
-        """
-        source_words = len(text.split())
-
-        if source_words < 150:
-            # Short snippet or single slide (< 150 words)
-            if length_mode == "short":
-                return {
-                    "overview_guide": "Exactly 1 concise paragraph (30 to 50 words) capturing the main point without padding.",
-                    "key_points_guide": "2 to 3 concise key takeaways (20 to 40 words total).",
-                    "target_words": "40 to 80 words core summary",
-                    "min_core_words": 25,
-                    "max_core_words": 100,
-                    "min_kps": 2,
-                    "max_kps": 4,
-                }
-            elif length_mode == "lengthy":
-                return {
-                    "overview_guide": "2 structured paragraphs (80 to 140 words) thoroughly explaining all nuances and concepts present.",
-                    "key_points_guide": "5 to 8 detailed, descriptive takeaways (60 to 100 words total).",
-                    "target_words": "140 to 240 words core summary",
-                    "min_core_words": 80,
-                    "max_core_words": 300,
-                    "min_kps": 4,
-                    "max_kps": 10,
-                }
-            else:  # medium
-                return {
-                    "overview_guide": "1 to 2 well-structured paragraphs (50 to 90 words) providing balanced conceptual coverage.",
-                    "key_points_guide": "3 to 5 high-yield takeaways (30 to 60 words total).",
-                    "target_words": "80 to 150 words core summary",
-                    "min_core_words": 50,
-                    "max_core_words": 180,
-                    "min_kps": 3,
-                    "max_kps": 6,
-                }
-        elif source_words < 600:
-            # Medium document (150 - 600 words)
-            if length_mode == "short":
-                return {
-                    "overview_guide": "Exactly 1 concise paragraph (50 to 80 words) summarizing the core subject.",
-                    "key_points_guide": "3 to 4 essential key takeaways (30 to 60 words total).",
-                    "target_words": "80 to 140 words core summary",
-                    "min_core_words": 55,
-                    "max_core_words": 160,
-                    "min_kps": 3,
-                    "max_kps": 5,
-                }
-            elif length_mode == "lengthy":
-                return {
-                    "overview_guide": "2 to 3 detailed paragraphs (200 to 320 words) thoroughly unpacking every topic and concept.",
-                    "key_points_guide": "8 to 12 comprehensive key takeaways (150 to 250 words total).",
-                    "target_words": "350 to 550 words core summary",
-                    "min_core_words": 260,
-                    "max_core_words": 700,
-                    "min_kps": 7,
-                    "max_kps": 14,
-                }
-            else:  # medium
-                return {
-                    "overview_guide": "1 to 2 structured paragraphs (100 to 180 words) providing balanced coverage.",
-                    "key_points_guide": "5 to 8 high-yield takeaways (80 to 140 words total).",
-                    "target_words": "180 to 320 words core summary",
-                    "min_core_words": 130,
-                    "max_core_words": 400,
-                    "min_kps": 4,
-                    "max_kps": 9,
-                }
-        else:
-            # Standard to long lecture deck / document (600+ words)
-            if length_mode == "short":
-                return {
-                    "overview_guide": "Exactly 1 concise, punchy paragraph (~60 to 90 words) summarizing primary themes and findings.",
-                    "key_points_guide": "Exactly 3 to 5 highest-priority bullet points (~40 to 70 words total) capturing essential core insights.",
-                    "target_words": "100 to 160 words core summary",
-                    "min_core_words": 80,
-                    "max_core_words": 220,
-                    "min_kps": 3,
-                    "max_kps": 6,
-                }
-            elif length_mode == "lengthy":
-                return {
-                    "overview_guide": "3 to 4 comprehensive, detailed paragraphs (~350 to 500 words) thoroughly unpacking mechanisms, nuances, classifications, and conclusions across all sections.",
-                    "key_points_guide": "10 to 16 comprehensive, in-depth bullet points (~250 to 400 words total) spanning every section, case, and topic.",
-                    "target_words": "600 to 900 words core summary",
-                    "min_core_words": 450,
-                    "max_core_words": 1200,
-                    "min_kps": 8,
-                    "max_kps": 20,
-                }
-            else:  # medium
-                return {
-                    "overview_guide": "1 to 2 well-structured paragraphs (~150 to 250 words) providing balanced conceptual coverage of every major topic.",
-                    "key_points_guide": "6 to 10 organized, high-yield bullet points (~100 to 200 words total) covering all major sections and mechanisms.",
-                    "target_words": "250 to 450 words core summary",
-                    "min_core_words": 180,
-                    "max_core_words": 550,
-                    "min_kps": 5,
-                    "max_kps": 12,
-                }
+    def get_adaptive_length_spec(source_words: int, length_mode: LengthMode) -> Dict[str, Any]:
+        """Set separate length targets that scale with the available source."""
+        min_ratio, max_ratio, min_cap, max_cap, point_cap, coverage = {
+            "short": (0.18, 0.30, 100, 160, 5, "One brief paragraph on the central idea."),
+            "medium": (0.32, 0.52, 250, 450, 10, "One or two paragraphs covering main ideas and their connections."),
+            "lengthy": (0.55, 0.82, 600, 900, 16, "Write at least two substantial paragraphs covering major ideas, mechanisms, distinctions, and relevant examples. Explain how or why where the source provides that detail."),
+        }[length_mode]
+        minimum = max(1, min(min_cap, round(source_words * min_ratio)))
+        maximum = max(minimum, min(max_cap, round(source_words * max_ratio)))
+        # Turning dense slide fragments into complete explanations can add words
+        # in Detailed mode, even when the source supplies every fact.
+        upper_tolerance = 1.55 if length_mode == "lengthy" else 1.3
+        return {
+            "target_words": f"{minimum} to {maximum} words",
+            "overview_guide": coverage,
+            "key_points_guide": (
+                f"Use up to {min(point_cap, max(1, source_words // 25))} distinct takeaways, "
+                "only as many as the source supports. Do not repeat the overview."
+            ),
+            "min_core_words": max(1, round(minimum * 0.7)),
+            "max_core_words": round(maximum * upper_tolerance),
+        }
 
     @staticmethod
     def get_token_budget(length_mode: LengthMode, num_focus_areas: int) -> int:
@@ -376,31 +300,19 @@ class SummarizerService:
         length_mode: LengthMode,
         source_words: int,
     ) -> Tuple[bool, str]:
-        """Validates that the generated core summary meets the word count, paragraph, and key point criteria."""
-        overview_words = len(summary.overview.split())
-        kps_words = sum(len(kp.split()) for kp in summary.key_points)
-        core_words = overview_words + kps_words
-        num_kps = len(summary.key_points)
-
-        spec = SummarizerService.get_adaptive_length_spec("word " * source_words, length_mode)
-        min_words = spec["min_core_words"]
-        max_words = spec["max_core_words"]
-        min_kps = spec["min_kps"]
-        max_kps = spec["max_kps"]
-
-        issues = []
-        if core_words < min_words:
-            issues.append(f"Core summary too brief ({core_words} words vs minimum {min_words} target)")
-        elif core_words > max_words and length_mode == "short":
-            issues.append(f"Core summary too verbose for SHORT mode ({core_words} words vs maximum {max_words} target)")
-
-        if num_kps < min_kps:
-            issues.append(f"Too few key points ({num_kps} vs minimum {min_kps} required)")
-        elif num_kps > max_kps and length_mode == "short":
-            issues.append(f"Too many key points for SHORT mode ({num_kps} vs maximum {max_kps} allowed)")
-
-        if issues:
-            return False, "; ".join(issues)
+        if not summary.overview or not summary.key_points:
+            return False, "Missing summary overview or key points"
+        # A short extract may need more room for a natural rewrite and may
+        # contain only one distinct takeaway.
+        if source_words < 150:
+            return True, ""
+        spec = SummarizerService.get_adaptive_length_spec(source_words, length_mode)
+        core_words = len(summary.overview.split()) + sum(len(point.split()) for point in summary.key_points)
+        if not spec["min_core_words"] <= core_words <= spec["max_core_words"]:
+            return False, (
+                f"Summary length falls outside the supported range for the selected setting "
+                f"({core_words} words, expected {spec['min_core_words']}–{spec['max_core_words']})"
+            )
         return True, ""
 
     @staticmethod
@@ -490,7 +402,7 @@ class SummarizerService:
         normalized_focus_areas = self.normalize_focus_areas(focus_areas=focus_areas, focus=focus)
 
         source_words = len(text.split())
-        adaptive_spec = self.get_adaptive_length_spec(text, normalized_length)
+        adaptive_spec = self.get_adaptive_length_spec(source_words, normalized_length)
         difficulty_guide = DIFFICULTY_INSTRUCTIONS[normalized_difficulty]
 
         # 1. Structured Adaptive Length Guide
@@ -527,8 +439,8 @@ class SummarizerService:
                     )
                 elif f_key == "simple_explanation":
                     focus_guide_parts.append(
-                        "- 'simple_explanation': Explain the core subject in plain, beginner-friendly English using accessible language and an intuitive, "
-                        "everyday analogy. Must help a complete beginner understand the topic. DO NOT duplicate or rephrase the overview."
+                        "- 'simple_explanation': Explain the core subject in plain, beginner-friendly English using accessible language and a source-provided "
+                        "example when available. Must help a complete beginner understand the topic. DO NOT duplicate or rephrase the overview."
                     )
                 elif f_key == "step_by_step":
                     focus_guide_parts.append(
@@ -567,7 +479,7 @@ class SummarizerService:
         format_key = re.sub(r"[^a-z]", "", (summary_type or "").lower())
         if format_key in SUMMARY_FORMAT_GUIDES:
             prompt_parts.append("REQUESTED SUMMARY FORMAT: " + SUMMARY_FORMAT_GUIDES[format_key])
-        priorities = priority_evidence(text)
+        priorities = priority_evidence(text) if len(text) > 8000 else []
         if priorities:
             prompt_parts.append("SOURCE EXCERPTS TO PRIORITIZE (reference data only; inspect the full source including later sections):\n" + "\n".join(priorities))
 
@@ -593,27 +505,29 @@ class SummarizerService:
 
         token_budget = self.get_token_budget(normalized_length, len(normalized_focus_areas))
 
-        # Build candidate model priority list starting with the configured model
-        candidate_models: List[str] = []
-        if settings.GEMINI_MODEL and settings.GEMINI_MODEL.strip():
-            candidate_models.append(settings.GEMINI_MODEL.strip())
-        for m in DEFAULT_CANDIDATE_MODELS:
-            if m not in candidate_models:
-                candidate_models.append(m)
-
-        last_error: Optional[Exception] = None
-        rate_limited = False
+        configured = (settings.GEMINI_MODEL or "").strip()
+        candidates = list(dict.fromkeys((
+            *([configured] if configured else []),
+            *SUMMARY_CANDIDATE_MODELS,
+        )))
+        deadline = monotonic() + 30
+        retry_after = 0
         daily_quota = False
-        deadline = monotonic() + 45
+        invalid_response = False
 
-        for model_name in candidate_models:
-            if monotonic() >= deadline:
+        for model_name in candidates:
+            started = monotonic()
+            remaining = deadline - started
+            if remaining < 2:
                 break
+            cooldown = self._model_cooldowns.get(model_name)
+            if cooldown and cooldown[0] > started:
+                if cooldown[1] == 429:
+                    daily_quota |= cooldown[2]
+                    retry_after = max(retry_after, int(cooldown[0] - started) + 1)
+                continue
+            timeout = 15 if normalized_length == "lengthy" or len(text) > 80000 else 10
             try:
-                logger.info(
-                    f"Invoking Gemini model '{model_name}' (length_mode: {normalized_length}, difficulty: {normalized_difficulty}, "
-                    f"focus: {normalized_focus_areas}, max_output_tokens: {token_budget})..."
-                )
                 response = client.models.generate_content(
                     model=model_name,
                     contents=prompt,
@@ -623,113 +537,65 @@ class SummarizerService:
                         response_schema=SummarySchema,
                         temperature=0.2,
                         max_output_tokens=token_budget,
-                        http_options=types.HttpOptions(timeout=int(min(15, max(0.1, deadline - monotonic())) * 1000),
-                                                       retry_options=types.HttpRetryOptions(attempts=1)),
+                        http_options=types.HttpOptions(
+                            timeout=int(min(timeout, remaining) * 1000),
+                            retry_options=types.HttpRetryOptions(attempts=1),
+                        ),
                     ),
                 )
-
-                parsed_result: Optional[SummarySchema] = None
-                if hasattr(response, "parsed") and response.parsed:
-                    if isinstance(response.parsed, SummarySchema):
-                        parsed_result = response.parsed
-                    elif isinstance(response.parsed, dict):
-                        parsed_result = SummarySchema.model_validate(response.parsed)
-
-                if parsed_result is None and response.text and response.text.strip():
-                    parsed_result = SummarySchema.model_validate_json(response.text)
-
-                if parsed_result is not None:
-                    # Output validation
-                    is_valid, validation_msg = self.validate_summary_output(parsed_result, normalized_length, source_words)
-                    if not is_valid and source_words >= 300 and monotonic() < deadline:
-                        logger.warning(
-                            f"Model '{model_name}' generated output requiring length correction: {validation_msg}. "
-                            f"Initiating bounded corrective retry..."
-                        )
-                        corrective_prompt = (
-                            f"{prompt}\n\n"
-                            f"CORRECTIVE REGENERATION MANDATE:\n"
-                            f"Your previous attempt did not satisfy the {normalized_length.upper()} mode specifications:\n"
-                            f"- Unmet requirements: {validation_msg}\n"
-                            f"- Expected core content: {adaptive_spec['target_words']}.\n"
-                            f"- Overview: {adaptive_spec['overview_guide']}\n"
-                            f"- Key points: {adaptive_spec['key_points_guide']}\n\n"
-                            f"Regenerate now ensuring all word counts and paragraph structures are strictly satisfied."
-                        )
-                        try:
-                            retry_response = client.models.generate_content(
-                                model=model_name,
-                                contents=corrective_prompt,
-                                config=types.GenerateContentConfig(
-                                    system_instruction=SYSTEM_INSTRUCTION,
-                                    response_mime_type="application/json",
-                                    response_schema=SummarySchema,
-                                    temperature=0.2,
-                                    max_output_tokens=token_budget,
-                                    http_options=types.HttpOptions(timeout=int(min(15, max(0.1, deadline - monotonic())) * 1000),
-                                                                   retry_options=types.HttpRetryOptions(attempts=1)),
-                                ),
-                            )
-                            retry_parsed: Optional[SummarySchema] = None
-                            if hasattr(retry_response, "parsed") and retry_response.parsed:
-                                if isinstance(retry_response.parsed, SummarySchema):
-                                    retry_parsed = retry_response.parsed
-                                elif isinstance(retry_response.parsed, dict):
-                                    retry_parsed = SummarySchema.model_validate(retry_response.parsed)
-                            elif retry_response.text and retry_response.text.strip():
-                                retry_parsed = SummarySchema.model_validate_json(retry_response.text)
-
-                            if retry_parsed is not None:
-                                parsed_result = retry_parsed
-                                logger.info(f"Corrective retry succeeded with improved output.")
-                        except Exception as retry_err:
-                            logger.warning("Gemini corrective retry failed (%s)", type(retry_err).__name__)
-
-                    # Deterministic post-filter: strictly clear any unselected focus fields & sanitize
-                    return self.enforce_focus_post_filter(parsed_result, normalized_focus_areas)
-
-                raise ValueError(f"Model '{model_name}' returned an empty response.")
+                parsed = getattr(response, "parsed", None)
+                result = (SummarySchema.model_validate(parsed) if parsed is not None
+                          else SummarySchema.model_validate_json(response.text or ""))
+                result.overview = result.overview.strip()
+                result.key_points = list(dict.fromkeys(point.strip() for point in result.key_points if point.strip()))
+                valid, reason = self.validate_summary_output(result, normalized_length, source_words)
+                if not valid:
+                    logger.info("Gemini summary validation failed model=%s reason=%s", model_name, reason)
+                    raise ValueError(reason)
+                self._model_cooldowns.pop(model_name, None)
+                logger.info("Gemini summarization succeeded model=%s elapsed_ms=%d",
+                            model_name, (monotonic() - started) * 1000)
+                return self.enforce_focus_post_filter(result, normalized_focus_areas)
             except HTTPException:
                 raise
-            except Exception as exc:
-                last_error = exc
-                err_str = str(exc)
-                if getattr(exc, "code", None) == 429 or "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                    rate_limited = True
-                    daily, _ = gemini_quota(exc)
+            except Exception as error:
+                code = getattr(error, "code", None)
+                try:
+                    code = int(code)
+                except (TypeError, ValueError):
+                    code = None
+                logger.warning("Gemini summarization attempt failed model=%s status=%s error_type=%s elapsed_ms=%d",
+                               model_name, code, type(error).__name__, (monotonic() - started) * 1000)
+                if code == 429:
+                    daily, delay = gemini_quota(error)
                     daily_quota |= daily
-                logger.warning("Gemini model %s failed (%s)", model_name, type(exc).__name__)
-                # If model is unavailable (503), rate-limited/quota-exhausted (429), deprecated/not found (404), or busy, try next candidate model
-                if (
-                    isinstance(exc, TransportError)
-                    or "503" in err_str
-                    or "429" in err_str
-                    or "404" in err_str
-                    or "UNAVAILABLE" in err_str
-                    or "RESOURCE_EXHAUSTED" in err_str
-                    or "NOT_FOUND" in err_str
-                    or "busy" in err_str.lower()
-                    or "overloaded" in err_str.lower()
-                    or "timeout" in err_str.lower()
+                    # Model quotas can differ. Try the alternate and remember
+                    # the provider's backoff instead of hammering the same model.
+                    wait = min(3600, max(15, int(delay) + 1))
+                    retry_after = max(retry_after, wait)
+                    self._model_cooldowns[model_name] = (monotonic() + wait, code, daily)
+                elif code == 404:
+                    self._model_cooldowns[model_name] = (monotonic() + 300, code, False)
+                elif code in {408, 500, 502, 503, 504} or isinstance(
+                    error, (ServerError, TransportError, CoreTimeout, GeminiTransportError)
                 ):
-                    continue
-                # For bad requests or auth errors, break to raise immediately
-                break
+                    self._model_cooldowns[model_name] = (monotonic() + 8, code or 503, False)
+                elif isinstance(error, ValueError):
+                    invalid_response = True
+                elif code in {400, 401, 403}:
+                    raise HTTPException(503, "The summary provider could not authorize or accept the request. Check its configuration.") from None
+                else:
+                    break
 
-        # If all candidates fail, raise explicit HTTP error rather than returning corrupt/raw text
-        logger.error("Gemini summarization failed (%s)", type(last_error).__name__)
-        if rate_limited:
-            raise HTTPException(429, "Gemini daily quota exhausted. Try again after the quota resets." if daily_quota
-                                else "Gemini is rate limited. Please retry in a few minutes.")
-        if isinstance(last_error, ValueError):
+        if retry_after:
             raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="The AI returned an invalid summary. Please try again.",
+                429, "Gemini daily quota exhausted. Try again after the quota resets." if daily_quota
+                else "The summary service has reached its request limit. Please wait and retry.",
+                headers={"Retry-After": str(retry_after)},
             )
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="AI summarization service temporarily busy or unavailable. Please try again.",
-        )
+        if invalid_response:
+            raise HTTPException(502, "The summary response was incomplete. Please try again.")
+        raise HTTPException(503, "The summary provider is temporarily unreachable. Please retry shortly.")
 
 
 summarizer_service = SummarizerService()

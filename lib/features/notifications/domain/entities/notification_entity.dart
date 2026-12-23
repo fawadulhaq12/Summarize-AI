@@ -1,6 +1,6 @@
 enum NotificationType { study, task, system, document }
 
-enum NotificationFilter { all, study, tasks, system }
+enum NotificationFilter { all, unread, study, tasks, system }
 
 class NotificationEntity {
   final String id;
@@ -13,6 +13,9 @@ class NotificationEntity {
   final String? studyStatus;
   final String? studyMode;
   final String? documentId;
+  final String? documentName;
+
+  bool get isUnread => !isRead && !timestamp.isAfter(DateTime.now());
 
   const NotificationEntity({
     required this.id,
@@ -25,6 +28,7 @@ class NotificationEntity {
     this.studyStatus,
     this.studyMode,
     this.documentId,
+    this.documentName,
   });
 
   NotificationEntity copyWith({
@@ -47,6 +51,7 @@ class NotificationEntity {
       studyStatus: studyStatus,
       studyMode: studyMode,
       documentId: documentId,
+      documentName: documentName,
     );
   }
 }

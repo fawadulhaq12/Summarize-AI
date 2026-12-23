@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'package:summarizeai/features/navigation/presentation/screens/main_shell.
 import 'package:summarizeai/features/settings/presentation/providers/settings_provider.dart';
 import 'package:summarizeai/features/tasks/data/repositories/api_tasks_repository.dart';
 import 'package:summarizeai/features/tasks/domain/models/task_model.dart';
+import 'package:summarizeai/features/tasks/domain/services/task_reminders.dart';
 import 'package:summarizeai/features/tasks/domain/repositories/tasks_repository.dart';
 import 'package:summarizeai/features/tasks/presentation/providers/tasks_provider.dart';
 import 'package:summarizeai/features/tasks/presentation/screens/tasks_screen.dart';
@@ -33,6 +35,7 @@ class _TasksStore implements TasksRepository {
   bool failMutation = false;
   Completer<void>? saving;
   Completer<void>? loading;
+  Completer<void>? completing;
   final saveIds = <String>[];
   static const offline = TaskRequestException(
     'Task storage is unavailable. Please try again.',
@@ -82,6 +85,7 @@ class _TasksStore implements TasksRepository {
 
   @override
   Future<TaskModel> setTaskCompleted(String taskId, bool isCompleted) async {
+    if (completing case final gate?) await gate.future;
     if (failMutation) throw offline;
     final task = rows[taskId]!;
     return rows[taskId] = TaskModel(
@@ -108,8 +112,12 @@ Future<void> _pump(
   ThemeMode theme = ThemeMode.light,
   double scale = 1,
   GoRouter? router,
+  String? initialTaskId,
+  bool notifications = false,
 }) async {
-  SharedPreferences.setMockInitialValues({kNotificationPreferenceKey: false});
+  SharedPreferences.setMockInitialValues({
+    kNotificationPreferenceKey: notifications,
+  });
   final storage = StorageService(await SharedPreferences.getInstance());
   await tester.pumpWidget(
     ProviderScope(
@@ -133,7 +141,7 @@ Future<void> _pump(
                 ).copyWith(textScaler: TextScaler.linear(scale)),
                 child: child!,
               ),
-              home: const TasksScreen(),
+              home: TasksScreen(initialTaskId: initialTaskId),
             ),
     ),
   );
@@ -142,22 +150,538 @@ Future<void> _pump(
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
-  await tester.tap(finder);
+  await tester.pumpAndSettle();
+  final button = find.descendant(
+    of: finder,
+    matching: find.byType(ElevatedButton),
+  );
+  await tester.tap(button.evaluate().length == 1 ? button : finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _setWheel(WidgetTester tester, String label, int index) async {
+  final wheel = tester.widget<CupertinoPicker>(find.byKey(ValueKey(label)));
+  wheel.scrollController!.jumpToItem(index);
   await tester.pumpAndSettle();
 }
 
 Finder _field(int index) => find.byType(TextFormField).at(index);
 Finder _button(String label) => find.widgetWithText(AppButton, label);
+Finder _sheetOption(String label) => find.descendant(
+  of: find.byType(BottomSheet),
+  matching: find.widgetWithText(ListTile, label),
+);
 Finder _task(String id) => find.byKey(ValueKey(id));
 Finder _check(String id) =>
     find.descendant(of: _task(id), matching: find.byType(Checkbox));
-Finder _menu(String id) => find.descendant(
-  of: _task(id),
-  matching: find.byType(PopupMenuButton<String>),
-);
+Finder _openRow(String id) =>
+    find.descendant(of: _task(id), matching: find.byType(InkWell)).first;
+
+Future<void> _openTaskAction(
+  WidgetTester tester,
+  String id,
+  String action,
+) async {
+  await _tap(tester, _openRow(id));
+  if (action == 'Edit Task') {
+    await _tap(tester, find.text('Edit Task'));
+  } else {
+    await _tap(tester, find.byTooltip('Task options'));
+    await _tap(tester, find.text(action));
+  }
+}
 
 void main() {
-  testWidgets('reminder time entry fits above a tall phone keyboard', (
+  testWidgets(
+    'Tasks retains loaded data on failed resume and recovers on next resume',
+    (tester) async {
+      final store = _TasksStore([
+        TaskModel(id: 'resume', title: 'Read saved notes', dueDate: _testDay),
+      ]);
+      await _pump(tester, store);
+      expect(find.text('Read saved notes'), findsOneWidget);
+      store.unavailable = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Read saved notes'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      store.unavailable = false;
+      store.rows['resume'] = TaskModel(
+        id: 'resume',
+        title: 'Updated notes',
+        dueDate: _testDay,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Updated notes'), findsOneWidget);
+      expect(store.loads, 3);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'sheets retain confirmed values across dismissal and handle leap day and midnight',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 650);
+      addTearDown(tester.view.reset);
+      final store = _TasksStore();
+      await _pump(
+        tester,
+        store,
+        clock: () => DateTime(2032, 2, 28, 20),
+        scale: 1.2,
+      );
+      await _tap(tester, _button('Add Task'));
+      await tester.enterText(_field(0), 'Leap day revision');
+      await tester.enterText(_field(1), 'Keep these notes');
+      await _tap(tester, find.text('Date'));
+      await _tap(tester, find.byTooltip('Next week'));
+      expect(find.text('March 2032'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Previous week'));
+      final dates = MaterialLocalizations.of(
+        tester.element(find.text('Date & time')),
+      );
+      await _tap(
+        tester,
+        find.bySemanticsLabel(dates.formatFullDate(DateTime(2032, 2, 29))),
+      );
+      await _setWheel(tester, 'Hours', 11);
+      await _setWheel(tester, 'AM or PM', 0);
+      await _tap(tester, _button('Set date & time'));
+
+      await _tap(tester, find.text('Time'));
+      await _setWheel(tester, 'AM or PM', 1);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Priority'));
+      expect(tester.widget<ListTile>(_sheetOption('Medium')).selected, isTrue);
+      await _tap(tester, _sheetOption('High'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Priority'));
+      expect(tester.widget<ListTile>(_sheetOption('Medium')).selected, isTrue);
+      await _tap(tester, _sheetOption('Low'));
+      await _tap(tester, _button('Set priority'));
+      await _tap(tester, find.text('Reminder'));
+      await _tap(tester, _sheetOption('30 minutes before'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Reminder'));
+      expect(tester.widget<ListTile>(_sheetOption('None')).selected, isTrue);
+      await _tap(tester, _sheetOption('At task time'));
+      await _tap(tester, _button('Set reminder'));
+      expect(store.saves, 0);
+      await _tap(tester, _button('Save Task'));
+      final saved = store.rows.values.single;
+      expect(saved.description, 'Keep these notes');
+      expect(saved.dueAt?.toLocal(), DateTime(2032, 2, 29));
+      expect(saved.reminderAt, saved.dueAt);
+      expect(saved.priority, TaskPriority.low);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await _tap(
+        tester,
+        find.bySemanticsLabel(dates.formatFullDate(DateTime(2032, 2, 29))),
+      );
+      await _openTaskAction(tester, saved.id, 'Edit Task');
+      await _tap(tester, find.text('Time'));
+      await _setWheel(tester, 'AM or PM', 1);
+      await _tap(tester, _button('Set date & time'));
+      await _tap(tester, _button('Save Changes'));
+      final updated = store.rows.values.single;
+      expect(updated.id, saved.id);
+      expect(updated.dueAt?.toLocal(), DateTime(2032, 2, 29, 12));
+      expect(updated.reminderAt, updated.dueAt);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Completed tab keeps progress scoped to the day and reopens by ID',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 720);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final due = _testDay.add(const Duration(hours: 3));
+      final store = _TasksStore([
+        TaskModel(
+          id: 'complete',
+          title: 'Completed task with a long title that needs to wrap',
+          dueAt: due,
+          isCompleted: true,
+          completedAt: _testDay,
+        ),
+        TaskModel(id: 'pending', title: 'Pending task', dueDate: _testDay),
+      ]);
+      await _pump(tester, store);
+      await _tap(tester, find.text('Completed').first);
+      expect(find.text('1 of 2 completed'), findsOneWidget);
+      expect(_task('pending'), findsNothing);
+      expect(_button('Add Task'), findsNothing);
+      final row = _task('complete');
+      final time = TimeOfDay.fromDateTime(due).format(tester.element(row));
+      final scheduledTime = find.descendant(of: row, matching: find.text(time));
+      expect(tester.getCenter(scheduledTime).dx, greaterThan(230));
+
+      await _tap(tester, find.byTooltip('Open calendar'));
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tap(tester, _check('complete'));
+      expect(find.text('0 of 2 completed'), findsOneWidget);
+      expect(find.text('No completed tasks yet.'), findsOneWidget);
+      expect(store.rows['complete']!.completedAt, isNull);
+      await _tap(tester, find.text('Pending').first);
+      expect(row, findsOneWidget);
+      expect(store.loads, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'populated day sorts times and keeps each queued Undo bound to its task',
+    (tester) async {
+      final store = _TasksStore([
+        TaskModel(
+          id: 'later',
+          title: 'Later review',
+          dueAt: _testDay.add(const Duration(hours: 4)),
+        ),
+        TaskModel(
+          id: 'early',
+          title: 'Earlier review',
+          dueAt: _testDay.add(const Duration(hours: 1)),
+          reminderAt: _testDay.add(const Duration(minutes: 30)),
+        ),
+        TaskModel(id: 'any', title: 'Read anytime', dueDate: _testDay),
+      ]);
+      await _pump(tester, store, notifications: true);
+      expect(find.text('0 of 3 completed'), findsOneWidget);
+      expect(find.text('Quick add'), findsNothing);
+      expect(
+        tester.getTopLeft(_task('early')).dy,
+        lessThan(tester.getTopLeft(_task('later')).dy),
+      );
+      expect(
+        tester.getTopLeft(_task('later')).dy,
+        lessThan(tester.getTopLeft(_task('any')).dy),
+      );
+      final bells = find.byIcon(Icons.notifications_none_rounded);
+      expect(bells, findsOneWidget);
+      expect(
+        find.descendant(of: _task('early'), matching: bells),
+        findsOneWidget,
+      );
+
+      final delayedCompletion = store.completing = Completer<void>();
+      store.failMutation = true;
+      await _tap(tester, _check('early'));
+      expect(find.text('1 of 3 completed'), findsOneWidget);
+      expect(store.rows['early']!.isCompleted, isFalse);
+      delayedCompletion.complete();
+      store.completing = null;
+      await tester.pumpAndSettle();
+      expect(find.text('0 of 3 completed'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+
+      store.failMutation = false;
+      await _tap(tester, find.text('Retry'));
+      await _tap(tester, _check('later'));
+      expect(find.text('2 of 3 completed'), findsOneWidget);
+      expect(find.text('Task details'), findsNothing);
+      await _tap(tester, find.text('Undo'));
+      expect(store.rows['early']!.isCompleted, isFalse);
+      expect(store.rows['later']!.isCompleted, isTrue);
+      expect(find.text('1 of 3 completed'), findsOneWidget);
+      await _tap(tester, find.text('Undo'));
+      expect(store.rows['later']!.isCompleted, isFalse);
+      await _tap(tester, find.text('Completed').first);
+      expect(find.text('No completed tasks yet.'), findsOneWidget);
+      expect(find.text('0 of 3 completed'), findsOneWidget);
+      expect(find.text('No tasks for today'), findsNothing);
+      expect(store.loads, 1);
+    },
+  );
+
+  testWidgets(
+    'large lists are lazy and the fixed Add Task action stays accessible',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+      final store = _TasksStore([
+        for (var i = 0; i < 80; i++)
+          TaskModel(
+            id: 'row-$i',
+            title: 'Revision task $i',
+            dueAt: DateTime(2031, 8, 3, 10, i),
+          ),
+      ]);
+      await _pump(tester, store);
+      expect(_task('row-79'), findsNothing);
+      await tester.scrollUntilVisible(_task('row-79'), 440, maxScrolls: 25);
+      expect(_task('row-79').hitTestable(), findsOneWidget);
+      expect(_button('Add Task').hitTestable(), findsOneWidget);
+      await _tap(tester, _openRow('row-79'));
+      expect(find.text('Revision task 79'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Back'));
+      expect(_task('row-79').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'recent labels cross the year boundary and Add keeps the selected date',
+    (tester) async {
+      final clock = DateTime(2032, 1, 1, 10);
+      final store = _TasksStore();
+      await _pump(tester, store, clock: () => clock);
+      final dates = MaterialLocalizations.of(
+        tester.element(find.byType(TasksScreen)),
+      );
+      await _tap(
+        tester,
+        find.bySemanticsLabel(dates.formatFullDate(DateTime(2031, 12, 31))),
+      );
+      expect(find.text('Yesterday'), findsOneWidget);
+      expect(find.text('December 2031'), findsOneWidget);
+      await _tap(tester, find.text('Add Task'));
+      await tester.enterText(_field(0), 'Review');
+      await _tap(tester, _button('Save Task'));
+      expect(find.text('Choose today or a future date.'), findsOneWidget);
+      expect(store.saves, 0);
+      await _tap(tester, find.text('Date'));
+      expect(find.text('Date & time'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Back'));
+      await _tap(tester, find.text('Discard'));
+      await _tap(
+        tester,
+        find.bySemanticsLabel(dates.formatFullDate(DateTime(2032, 1, 2))),
+      );
+      expect(find.text('Tomorrow'), findsOneWidget);
+      expect(find.text('January 2032'), findsOneWidget);
+    },
+  );
+
+  for (final (width, theme) in [
+    (360.0, ThemeMode.light),
+    (390.0, ThemeMode.dark),
+    (430.0, ThemeMode.light),
+  ]) {
+    testWidgets(
+      'Task details fits at ${width.toInt()} with large text and no notes',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 740);
+        addTearDown(tester.view.reset);
+        final title = List.filled(
+          8,
+          'Review material from the lecture',
+        ).join(' ');
+        await _pump(
+          tester,
+          _TasksStore([
+            TaskModel(id: 'details', title: title, priority: TaskPriority.high),
+          ]),
+          initialTaskId: 'details',
+          theme: theme,
+          scale: 1.6,
+        );
+        expect(find.text('Task details'), findsOneWidget);
+        expect(find.text(title), findsOneWidget);
+        expect(find.text('Notes'), findsNothing);
+        expect(find.text('None'), findsOneWidget);
+        expect(find.text('No date'), findsOneWidget);
+        expect(find.text('High'), findsOneWidget);
+        expect(_button('Mark Complete').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'details changes only the selected ID and can Undo or cancel deletion',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 720);
+      addTearDown(tester.view.reset);
+      final time = _testDay.add(const Duration(hours: 2));
+      final store = _TasksStore([
+        TaskModel(id: 'first', title: 'Review notes', dueDate: _testDay),
+        TaskModel(
+          id: 'second',
+          title: 'Review notes',
+          dueDate: _testDay,
+          dueAt: time,
+          reminderAt: time.subtract(const Duration(minutes: 10)),
+          description: 'Review definitions.\nCompare the examples.',
+          priority: TaskPriority.low,
+        ),
+      ]);
+      await _pump(tester, store, theme: ThemeMode.dark, scale: 1.4);
+      await _tap(tester, find.text('Pending').first);
+      await _tap(
+        tester,
+        find.descendant(
+          of: _task('second'),
+          matching: find.text('Review notes'),
+        ),
+      );
+      expect(find.text('Task details'), findsOneWidget);
+      expect(find.text('Pending').first, findsOneWidget);
+      expect(find.text('10 min before'), findsOneWidget);
+      expect(
+        find.text('Review definitions.\nCompare the examples.'),
+        findsOneWidget,
+      );
+
+      store.failMutation = true;
+      await _tap(tester, _button('Mark Complete'));
+      expect(store.rows['second']!.isCompleted, isFalse);
+      expect(find.text('Pending').first, findsOneWidget);
+      store.failMutation = false;
+      await _tap(tester, find.text('Retry'));
+      expect(store.rows['second']!.isCompleted, isTrue);
+      expect(store.rows['second']!.completedAt, isNotNull);
+      expect(store.rows['first']!.isCompleted, isFalse);
+      expect(find.text('Completed').first, findsOneWidget);
+      await _tap(tester, find.text('Undo'));
+      expect(store.rows['second']!.completedAt, isNull);
+      expect(find.text('Pending').first, findsOneWidget);
+
+      await _tap(tester, find.byTooltip('Task options'));
+      await _tap(tester, find.text('Delete Task'));
+      expect(find.text('Delete task?'), findsOneWidget);
+      expect(
+        find.text('This will remove “Review notes” and its reminder.'),
+        findsOneWidget,
+      );
+      await _tap(tester, find.text('Cancel'));
+      expect(store.rows, hasLength(2));
+      await _tap(tester, find.byTooltip('Task options'));
+      await _tap(tester, find.text('Delete Task'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(store.rows, hasLength(2));
+      store.failMutation = true;
+      await _tap(tester, find.byTooltip('Task options'));
+      await _tap(tester, find.text('Delete Task'));
+      await _tap(tester, find.text('Delete Task'));
+      expect(store.rows, hasLength(2));
+      expect(find.text('Task details'), findsOneWidget);
+      store.failMutation = false;
+      await _tap(tester, find.text('Retry'));
+      await _tap(tester, find.text('Delete Task'));
+      expect(store.rows.keys, ['first']);
+      expect(find.text('Task details'), findsNothing);
+      expect(find.text('Pending').first, findsOneWidget);
+      expect(_task('first'), findsOneWidget);
+      expect(store.loads, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('denied Android reminder permission preserves the saved task', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var prompts = 0;
+    messenger.setMockMethodCallHandler(TaskReminders.channel, (call) async {
+      if (call.method == 'permission') {
+        prompts++;
+        return false;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(TaskReminders.channel, null),
+    );
+    final store = _TasksStore();
+    await _pump(tester, store, notifications: true);
+    await _tap(tester, find.text('Add Task'));
+    expect(find.byType(BottomNavigationBar), findsNothing);
+    await tester.enterText(_field(0), 'Review');
+    final notes = List.filled(
+      35,
+      'Study the definitions and worked examples.',
+    ).join('\n');
+    await tester.enterText(_field(1), notes);
+    await _tap(tester, find.text('Time'));
+    await _tap(tester, _button('Set date & time'));
+    await _tap(tester, find.text('Reminder'));
+    await _tap(tester, _sheetOption('At task time'));
+    await _tap(tester, _button('Set reminder'));
+    await _tap(tester, _button('Save Task'));
+    expect(prompts, 1);
+    expect(store.rows.values.single.description, notes);
+    expect(store.rows.values.single.reminderAt, store.rows.values.single.dueAt);
+    expect(
+      find.textContaining('Allow notifications in Android settings'),
+      findsOneWidget,
+    );
+    debugDefaultTargetPlatformOverride = null;
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('week swipe scopes the list and Quick Add prefills that date', (
+    tester,
+  ) async {
+    final today = DateUtils.dateOnly(_testDay);
+    final nextWeek = DateUtils.addDaysToDate(today, 7);
+    final store = _TasksStore([
+      TaskModel(id: 'today', title: 'Read today', dueDate: today),
+      TaskModel(id: 'later', title: 'Read next week', dueDate: nextWeek),
+    ]);
+    await _pump(tester, store);
+    expect(find.text('Read today'), findsOneWidget);
+    expect(find.text('Read next week'), findsNothing);
+    await tester.fling(find.text('Mon'), const Offset(-260, 0), 700);
+    await tester.pumpAndSettle();
+    expect(find.text('Read today'), findsNothing);
+    expect(find.text('Read next week'), findsOneWidget);
+    expect(store.loads, 1);
+
+    final nextDay = DateUtils.addDaysToDate(nextWeek, -1);
+    final localizations = MaterialLocalizations.of(
+      tester.element(find.byType(TasksScreen)),
+    );
+    await _tap(
+      tester,
+      find.bySemanticsLabel(localizations.formatFullDate(nextDay)),
+    );
+    expect(find.text('No tasks for this day'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await _tap(tester, find.text('Review lecture notes'));
+    expect(
+      tester.widget<TextFormField>(_field(0)).controller!.text,
+      'Review lecture notes',
+    );
+    await _tap(tester, find.text('Priority'));
+    await _tap(tester, _sheetOption('None'));
+    await _tap(tester, _button('Set priority'));
+    await _tap(tester, _button('Save Task'));
+    final saved = store.rows.values.singleWhere(
+      (row) => row.title == 'Review lecture notes',
+    );
+    expect(saved.dueDate, nextDay);
+    expect(saved.priority, TaskPriority.none);
+    await _tap(tester, find.byTooltip('Open calendar'));
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(find.text('Review lecture notes'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('custom reminder remains usable above a tall phone keyboard', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -168,30 +692,34 @@ void main() {
 
     await _tap(tester, find.text('Add Task'));
     await tester.enterText(_field(0), 'Reminder keyboard test');
-    await _tap(tester, find.text('Add Reminder'));
-    await _tap(tester, find.byTooltip('Switch to text input mode'));
-    final picker = find.byType(TimePickerDialog);
-    final fields = find.descendant(
-      of: picker,
-      matching: find.byType(TextFormField),
-    );
-    expect(fields, findsNWidgets(2));
-    await tester.enterText(fields.first, '11');
-    tester.view.viewInsets = const FakeViewPadding(bottom: 535);
+    await _tap(tester, find.text('Time'));
+    await _setWheel(tester, 'Hours', 10);
+    await _setWheel(tester, 'Minutes', 45);
+    await _tap(tester, _button('Set date & time'));
+    await _tap(tester, find.text('Reminder'));
+    await _tap(tester, _sheetOption('Custom'));
+    final input = find
+        .descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextFormField),
+        )
+        .first;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 440);
+    await tester.enterText(input, '15');
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-
-    await tester.enterText(fields.last, '45');
-    await _tap(tester, find.widgetWithText(TextButton, 'OK'));
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
-    await _tap(tester, _button('Create Task'));
+    await _tap(tester, find.text('Apply'));
+    await _tap(tester, _button('Set reminder'));
+    await _tap(tester, _button('Save Task'));
 
+    final task = store.rows.values.single;
+    expect(task.dueAt?.toLocal(), DateTime(2031, 8, 3, 11, 45));
     expect(
-      store.rows.values.single.reminderAt?.toLocal(),
-      DateTime(2031, 8, 3, 23, 45),
+      task.dueAt!.difference(task.reminderAt!),
+      const Duration(minutes: 15),
     );
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -254,7 +782,7 @@ void main() {
       await _pump(tester, store, router: router);
       await _tap(tester, find.text('Tasks'));
       expect(find.text('Daily Tasks'), findsOneWidget);
-      await _tap(tester, find.text('Completed'));
+      await _tap(tester, find.text('Completed').first);
       expect(find.text('No completed tasks yet.'), findsOneWidget);
       await _tap(tester, find.text('Library'));
       expect(find.text('Library fixture'), findsOneWidget);
@@ -268,6 +796,8 @@ void main() {
   testWidgets('account changes discard an old in-flight task result', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({kNotificationPreferenceKey: false});
+    final storage = StorageService(await SharedPreferences.getInstance());
     final selectedOwner = StateProvider<String?>((ref) => 'account-a');
     final first = _TasksStore([
       const TaskModel(id: 'a', title: 'Account A only'),
@@ -277,6 +807,9 @@ void main() {
     ]);
     final container = ProviderContainer(
       overrides: [
+        notificationPreferenceProvider.overrideWith(
+          (_) => NotificationPreferenceNotifier(storage),
+        ),
         tasksOwnerProvider.overrideWith((ref) => ref.watch(selectedOwner)),
         tasksRepositoryProvider.overrideWith(
           (ref) =>
@@ -320,21 +853,24 @@ void main() {
           reminderAt: old.subtract(const Duration(hours: 1)),
         ),
       ]);
-      await _pump(tester, store);
-      await _tap(tester, _menu('old'));
-      await _tap(tester, find.text('Edit'));
-      await _tap(tester, find.textContaining('Due:'));
-      expect(find.byType(DatePickerDialog), findsOneWidget);
-      await _tap(tester, find.text('Cancel'));
+      await _pump(tester, store, initialTaskId: 'old');
+      expect(find.text('Task details'), findsOneWidget);
+      expect(find.text('Past deadline'), findsOneWidget);
+      expect(find.text('Overdue'), findsOneWidget);
+      await _tap(tester, find.text('Edit Task'));
+      await _tap(tester, find.text('Date'));
+      expect(find.text('Date & time'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tester.enterText(_field(0), 'Retained old deadline');
       await _tap(tester, _button('Save Changes'));
       expect(store.rows['old']!.dueAt, old);
       expect(store.rows['old']!.reminderAt, isNotNull);
 
-      await _tap(tester, _menu('old'));
-      await _tap(tester, find.text('Edit'));
-      await _tap(tester, find.byTooltip('Date and reminder options'));
+      await _tap(tester, find.text('Edit Task'));
+      await _tap(tester, find.byTooltip('More task settings'));
       await _tap(tester, find.text('Remove due date'));
+      expect(find.text('No date'), findsOneWidget);
       await _tap(tester, _button('Save Changes'));
       expect(store.rows['old']!.dueDate, isNull);
       expect(store.rows['old']!.dueAt, isNull);
@@ -345,33 +881,54 @@ void main() {
   );
 
   testWidgets(
-    'past reminder time fails validation and can be removed without losing the task',
+    'expired due time is rejected and an elapsed reminder is revalidated on save',
     (tester) async {
-      final now = DateTime(_testDay.year, _testDay.month, _testDay.day, 15);
+      var now = _testDay;
       final store = _TasksStore();
       await _pump(tester, store, clock: () => now);
       await _tap(tester, find.text('Add Task'));
-      await tester.enterText(_field(0), 'Keep schedule draft');
-      await _tap(tester, find.text('Add Reminder'));
-      expect(find.byType(TimePickerDialog), findsOneWidget);
-      await _tap(tester, find.text('OK'));
-      await _tap(tester, _button('Create Task'));
+      await tester.enterText(_field(0), 'Read');
+      await _tap(tester, find.text('Time'));
+      await _setWheel(tester, 'Hours', 8);
+      await _tap(tester, _button('Set date & time'));
+      expect(find.text('Choose a time that is still ahead.'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await _tap(tester, find.text('Reminder'));
+      expect(find.text('Set a task time to enable reminders.'), findsOneWidget);
       expect(
-        find.text('Choose a future reminder or remove it.'),
+        tester
+            .widget<ListTile>(find.widgetWithText(ListTile, 'At task time'))
+            .enabled,
+        isFalse,
+      );
+      await _tap(tester, _sheetOption('None'));
+      await _tap(tester, _button('Set reminder'));
+      await _tap(tester, find.text('Time'));
+      await _tap(tester, _button('Set date & time'));
+      await _tap(tester, find.text('Reminder'));
+      await _tap(tester, _sheetOption('10 minutes before'));
+      await _tap(tester, _button('Set reminder'));
+      expect(find.text('10 min before'), findsOneWidget);
+      now = now.add(const Duration(minutes: 22));
+      await _tap(tester, _button('Save Task'));
+      expect(
+        find.textContaining('That reminder time has passed'),
         findsOneWidget,
       );
       expect(store.rows, isEmpty);
-      await _tap(tester, find.byTooltip('Date and reminder options'));
-      await _tap(tester, find.text('Remove reminder'));
-      await _tap(tester, _button('Create Task'));
-      expect(store.rows.values.single.title, 'Keep schedule draft');
+      await _tap(tester, find.text('Reminder'));
+      await _tap(tester, _sheetOption('None'));
+      await _tap(tester, _button('Set reminder'));
+      await _tap(tester, _button('Save Task'));
+      expect(store.rows.values.single.title, 'Read');
       expect(store.rows.values.single.reminderAt, isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
   testWidgets(
-    'valid future deadline and reminder times save from the existing editor',
+    'reminder presets and custom duration save exact offsets from the task time',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -379,18 +936,59 @@ void main() {
       await _pump(tester, store);
       await _tap(tester, find.text('Add Task'));
       await tester.enterText(_field(0), 'Scheduled reading');
-      await _tap(tester, find.text('Add Reminder'));
-      await _tap(tester, find.text('OK'));
-      await _tap(tester, find.byTooltip('Date and reminder options'));
-      await _tap(tester, find.text('Set due time'));
-      await _tap(tester, find.text('OK'));
-      await _tap(tester, _button('Create Task'));
-      final saved = store.rows.values.single;
-      expect(
-        saved.dueAt,
-        DateTime(_testDay.year, _testDay.month, _testDay.day, 12),
+      await _tap(tester, find.text('Date'));
+      final drawableDate = DateUtils.addDaysToDate(_testDay, 2);
+      await _tap(tester, find.byTooltip('Next week'));
+      final dates = MaterialLocalizations.of(
+        tester.element(find.text('Date & time')),
       );
-      expect(saved.reminderAt, saved.dueAt);
+      await _tap(
+        tester,
+        find.bySemanticsLabel(dates.formatFullDate(drawableDate)),
+      );
+      await _tap(tester, _button('Set date & time'));
+      await _tap(tester, find.text('Time'));
+      await _tap(tester, _button('Set date & time'));
+      for (final label in [
+        'At task time',
+        '10 minutes before',
+        '30 minutes before',
+        '1 hour before',
+      ]) {
+        await _tap(tester, find.text('Reminder'));
+        final option = _sheetOption(label);
+        expect(tester.widget<ListTile>(option).enabled, isTrue);
+        await _tap(tester, option);
+        await _tap(tester, _button('Set reminder'));
+        await _tap(tester, find.text('Reminder'));
+        expect(tester.widget<ListTile>(_sheetOption(label)).selected, isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      await _tap(tester, find.text('Reminder'));
+      await _tap(tester, _sheetOption('Custom'));
+      final input = find
+          .descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextFormField),
+          )
+          .first;
+      await tester.enterText(input, '0');
+      await _tap(tester, find.text('Apply'));
+      expect(find.text('Enter a positive whole number.'), findsOneWidget);
+      await tester.enterText(input, '1');
+      await _tap(tester, find.text('Minutes'));
+      await _tap(tester, find.text('Days').last);
+      await _tap(tester, find.text('Apply'));
+      await _tap(tester, _button('Set reminder'));
+      await _tap(tester, _button('Save Task'));
+      final saved = store.rows.values.single;
+      expect(saved.dueDate, drawableDate);
+      expect(
+        saved.dueAt!.difference(saved.reminderAt!),
+        const Duration(days: 1),
+      );
+      expect(find.text('Scheduled reading'), findsOneWidget);
       expect(
         find.text('Task created. Reminders are off in Settings.'),
         findsOneWidget,
@@ -399,73 +997,90 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
-
   testWidgets(
     'create, reload, edit, complete, reopen and delete a task through the screen',
     (tester) async {
       final store = _TasksStore();
       await _pump(tester, store);
-      expect(find.text('0 of 0 tasks completed'), findsOneWidget);
-      expect(find.text('No tasks yet'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.text('No tasks for today'), findsOneWidget);
       await _tap(tester, find.text('Add Task'));
       await tester.enterText(_field(0), '  ');
       expect(find.text('Enter a task title.'), findsNothing);
-      await _tap(tester, _button('Create Task'));
+      await _tap(tester, _button('Save Task'));
       expect(find.text('Enter a task title.'), findsOneWidget);
       expect(store.saves, 0);
       await tester.enterText(_field(0), '  Finish reading  ');
       await tester.enterText(_field(1), 'Read two sections');
-      await tester.enterText(_field(2), 'Physics');
-      await _tap(tester, find.widgetWithText(ChoiceChip, 'High'));
-      await _tap(tester, _button('Create Task'));
+      await _tap(tester, find.text('Priority'));
+      await _tap(tester, _sheetOption('High'));
+      await _tap(tester, _button('Set priority'));
+      await _tap(tester, _button('Save Task'));
       final id = store.rows.keys.single;
       expect(store.rows[id]!.title, 'Finish reading');
       expect(store.rows[id]!.priority, TaskPriority.high);
-      expect(find.text('0 of 1 tasks completed'), findsOneWidget);
-      expect(find.text('Next Up'), findsOneWidget);
+      expect(find.text('0 of 1 completed'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await _pump(tester, store);
       expect(_task(id), findsOneWidget);
-      await _tap(tester, find.byIcon(Icons.play_circle_fill_rounded));
+      await _tap(tester, find.text('Finish reading'));
+      expect(find.text('Task details'), findsOneWidget);
+      await _tap(tester, find.text('Edit Task'));
       expect(find.text('Edit Task'), findsOneWidget);
-      expect(find.text('Physics'), findsWidgets);
+
       await tester.enterText(_field(0), 'Discarded');
-      await _tap(tester, find.byTooltip('Close'));
+      await _tap(tester, find.byTooltip('Back'));
+      await _tap(tester, find.text('Keep editing'));
+      expect(find.text('Discarded'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Back'));
+      await _tap(tester, find.text('Discard'));
       expect(store.rows[id]!.title, 'Finish reading');
-      await _tap(tester, _menu(id));
-      await _tap(tester, find.text('Edit'));
+      await _tap(tester, find.byTooltip('Back'));
+      await _openTaskAction(tester, id, 'Edit Task');
       await tester.enterText(_field(0), 'Updated notes');
       await tester.enterText(_field(1), '');
-      await tester.enterText(_field(2), '');
-      await _tap(tester, find.widgetWithText(ChoiceChip, 'Low'));
+      await _tap(tester, find.byTooltip('More task settings'));
+      await _tap(tester, find.text('Edit category'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Category (optional)'),
+        '',
+      );
+      await _tap(tester, find.text('Apply'));
+      await _tap(tester, find.text('Priority'));
+      await _tap(tester, _sheetOption('Low'));
+      await _tap(tester, _button('Set priority'));
       await _tap(tester, _button('Save Changes'));
       expect(store.rows.length, 1);
       expect(store.rows[id]!.title, 'Updated notes');
       expect(store.rows[id]!.description, isNull);
       expect(store.rows[id]!.assignedCategory, isNull);
       expect(store.rows[id]!.priority, TaskPriority.low);
-      await _tap(tester, find.text('Pending'));
+      await _tap(tester, find.byTooltip('Back'));
+      await _tap(tester, find.text('Pending').first);
       await _tap(tester, _check(id));
       expect(_task(id), findsNothing);
-      expect(find.text('100%'), findsOneWidget);
+      expect(find.text('1 of 1 completed'), findsOneWidget);
       expect(find.text('No pending tasks.'), findsOneWidget);
       expect(store.rows[id]!.completedAt, isNotNull);
-      await _tap(tester, find.text('Completed'));
+      await _tap(tester, find.text('Undo'));
+      expect(store.rows[id]!.isCompleted, isFalse);
+      expect(_task(id), findsOneWidget);
+      await _tap(tester, _check(id));
+      await _tap(tester, find.text('Completed').first);
       expect(_task(id), findsOneWidget);
       await _tap(tester, _check(id));
       expect(find.text('No completed tasks yet.'), findsOneWidget);
-      expect(find.text('0 of 1 tasks completed'), findsOneWidget);
+      expect(find.text('0 of 1 completed'), findsOneWidget);
       await _tap(tester, find.text('All'));
-      await _tap(tester, _menu(id));
-      await _tap(tester, find.text('Delete'));
+      await _openTaskAction(tester, id, 'Delete Task');
       await _tap(tester, find.text('Cancel'));
       expect(store.rows.containsKey(id), isTrue);
-      await _tap(tester, _menu(id));
-      await _tap(tester, find.text('Delete'));
-      await _tap(tester, find.text('Delete'));
+      await _tap(tester, find.byTooltip('Back'));
+      await _openTaskAction(tester, id, 'Delete Task');
+      await _tap(tester, find.text('Delete Task'));
       expect(store.rows, isEmpty);
-      expect(find.text('No tasks yet'), findsOneWidget);
-      expect(find.text('0 of 0 tasks completed'), findsOneWidget);
+      expect(find.text('No tasks for today'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(store.loads, 2);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -484,7 +1099,7 @@ void main() {
       await tester.enterText(_field(0), 'Keep my title');
       store.saving = Completer<void>();
       store.failMutation = true;
-      final save = tester.widget<AppButton>(_button('Create Task')).onPressed!;
+      final save = tester.widget<AppButton>(_button('Save Task')).onPressed!;
       for (var index = 0; index < 10; index++) {
         save();
       }
@@ -499,7 +1114,7 @@ void main() {
         findsOneWidget,
       );
       store.failMutation = false;
-      await _tap(tester, _button('Create Task'));
+      await _tap(tester, _button('Save Task'));
       expect(store.rows.length, 1);
       expect(store.saveIds.toSet(), hasLength(1));
       final id = store.rows.keys.single;
@@ -507,50 +1122,44 @@ void main() {
       await _tap(tester, _check(id));
       expect(tester.widget<Checkbox>(_check(id)).value, isFalse);
       expect(store.rows[id]!.isCompleted, isFalse);
-      await _tap(tester, _menu(id));
-      await _tap(tester, find.text('Edit'));
+      await _openTaskAction(tester, id, 'Edit Task');
       await tester.enterText(_field(0), 'Unsaved edit');
       await _tap(tester, _button('Save Changes'));
       expect(find.text('Unsaved edit'), findsOneWidget);
       expect(store.rows[id]!.title, 'Keep my title');
-      await _tap(tester, find.byTooltip('Close'));
-      await _tap(tester, _menu(id));
-      await _tap(tester, find.text('Delete'));
-      await _tap(tester, find.text('Delete'));
+      await _tap(tester, find.byTooltip('Back'));
+      await _tap(tester, find.text('Discard'));
+      await _tap(tester, find.byTooltip('Back'));
+      await _openTaskAction(tester, id, 'Delete Task');
+      await _tap(tester, find.text('Delete Task'));
       expect(store.rows.containsKey(id), isTrue);
-      expect(_task(id), findsOneWidget);
+      expect(find.text('Task details'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
-  testWidgets(
-    'clock rollover refreshes progress, overdue count and Next Up without another fetch',
-    (tester) async {
-      var clock = DateTime(2031, 8, 3, 23, 59, 59);
-      final due = DateUtils.dateOnly(clock);
-      final store = _TasksStore([
-        TaskModel(id: 'dated', title: 'Due Friday', dueDate: due),
-        const TaskModel(
-          id: 'undated',
-          title: 'Organize notes',
-          priority: TaskPriority.high,
-        ),
-      ]);
-      await _pump(tester, store, clock: () => clock);
-      expect(find.text('0 of 1 tasks completed'), findsOneWidget);
-      expect(find.textContaining('overdue task'), findsNothing);
-      clock = clock.add(const Duration(seconds: 1));
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text('0 of 0 tasks completed'), findsOneWidget);
-      expect(find.textContaining('You have 1 overdue task.'), findsOneWidget);
-      await _tap(tester, find.text('Completed'));
-      expect(find.textContaining('You have 1 overdue task.'), findsOneWidget);
-      expect(find.text('0 of 0 tasks completed'), findsOneWidget);
-      expect(store.loads, 1);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+  testWidgets('clock rollover changes today without another fetch', (
+    tester,
+  ) async {
+    var clock = DateTime(2031, 8, 3, 23, 59, 59);
+    final due = DateUtils.dateOnly(clock);
+    final store = _TasksStore([
+      TaskModel(id: 'dated', title: 'Due Friday', dueDate: due),
+    ]);
+    await _pump(tester, store, clock: () => clock);
+    expect(find.text('0 of 1 completed'), findsOneWidget);
+    expect(find.textContaining('overdue task'), findsNothing);
+    clock = clock.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('No tasks for today'), findsOneWidget);
+    expect(find.text('Due Friday'), findsNothing);
+    await _tap(tester, find.text('Completed').first);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('No completed tasks yet.'), findsOneWidget);
+    expect(store.loads, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'header Back returns through the existing router and reopening retains state',
@@ -618,15 +1227,16 @@ void main() {
             theme: theme,
             scale: 1.6,
           );
-          await _tap(tester, _menu('last'));
-          await _tap(tester, find.text('Edit'));
+          await tester.scrollUntilVisible(_task('last'), 240);
+          await _openTaskAction(tester, 'last', 'Edit Task');
           expect(find.text('Edit Task'), findsOneWidget);
-          await _tap(tester, find.byTooltip('Close'));
-          await _tap(tester, _menu('long'));
-          await _tap(tester, find.text('Edit'));
-          await tester.ensureVisible(
-            find.byTooltip('Date and reminder options'),
-          );
+          await _tap(tester, find.byTooltip('Back'));
+          await _tap(tester, find.byTooltip('Back'));
+          if (_task('long').evaluate().isEmpty) {
+            await tester.scrollUntilVisible(_task('long'), -240);
+          }
+          await _openTaskAction(tester, 'long', 'Edit Task');
+          await tester.ensureVisible(find.byTooltip('More task settings'));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());

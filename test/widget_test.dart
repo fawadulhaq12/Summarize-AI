@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:summarizeai/app/app.dart';
+import 'package:summarizeai/core/widgets/app_brand_mark.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
 import 'package:summarizeai/core/storage/storage_service.dart';
 import 'package:summarizeai/core/storage/secure_storage_service.dart';
@@ -51,6 +52,9 @@ class TestNotificationsRepository implements NotificationsRepository {
   @override
   Future<List<NotificationEntity>> getNotifications() async =>
       List.unmodifiable(_items);
+
+  @override
+  Future<void> markAsUnread(String id) async {}
 
   @override
   Future<void> markAsRead(String id) async {
@@ -172,7 +176,9 @@ class TestDashboardRepository implements DashboardRepository {
 Widget createTestWidget(Widget child, {StorageService? storage}) {
   return ProviderScope(
     overrides: [
-      secureStorageServiceProvider.overrideWithValue(SecureStorageService(useFallback: true)),
+      secureStorageServiceProvider.overrideWithValue(
+        SecureStorageService(useFallback: true),
+      ),
       if (storage != null) storageServiceProvider.overrideWithValue(storage),
       dashboardRepositoryProvider.overrideWithValue(TestDashboardRepository()),
       notificationsRepositoryProvider.overrideWithValue(
@@ -204,10 +210,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('RecallAI'), findsOneWidget);
+      expect(find.text('Summarize AI'), findsOneWidget);
       expect(find.text('Study Smarter,\nBe More Productive'), findsOneWidget);
       expect(find.text('Get Started'), findsOneWidget);
-      expect(find.byIcon(Icons.psychology_rounded), findsWidgets);
+      expect(find.byType(AppBrandMark), findsOneWidget);
     },
   );
 
@@ -241,7 +247,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Welcome Back'), findsOneWidget);
-    expect(find.text('Sign in to continue to RecallAI'), findsOneWidget);
+    expect(find.text('Sign in to continue to Summarize AI'), findsOneWidget);
     expect(find.text('Sign In'), findsOneWidget);
     expect(find.text('Forgot Password?'), findsOneWidget);
     expect(find.text('Google'), findsOneWidget);
@@ -323,7 +329,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Notifications (2)'), findsOneWidget);
+    expect(find.text('Notifications'), findsOneWidget);
     expect(find.text('All'), findsOneWidget);
     expect(find.text('Study'), findsOneWidget);
     expect(find.text('Tasks'), findsOneWidget);
@@ -348,7 +354,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-      secureStorageServiceProvider.overrideWithValue(SecureStorageService(useFallback: true)),
+          secureStorageServiceProvider.overrideWithValue(
+            SecureStorageService(useFallback: true),
+          ),
           storageServiceProvider.overrideWithValue(storage),
           dashboardRepositoryProvider.overrideWithValue(
             TestDashboardRepository(),
@@ -362,7 +370,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('RecallAI'), findsWidgets);
+    expect(find.text('Summarize AI'), findsWidgets);
     expect(find.text('Get Started'), findsOneWidget);
   });
 }

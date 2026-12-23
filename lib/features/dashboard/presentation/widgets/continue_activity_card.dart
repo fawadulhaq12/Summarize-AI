@@ -80,16 +80,18 @@ class ContinueActivityCard extends StatelessWidget {
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: onTap ?? () {
-                if (documentId.isEmpty) {
-                  context.goNamed(RouteNames.study);
-                  return;
-                }
-                context.pushNamed(
-                  RouteNames.documentDetails,
-                  pathParameters: {'id': documentId},
-                );
-              },
+              onTap:
+                  onTap ??
+                  () {
+                    if (documentId.isEmpty) {
+                      context.goNamed(RouteNames.study);
+                      return;
+                    }
+                    context.pushNamed(
+                      RouteNames.documentDetails,
+                      pathParameters: {'id': documentId},
+                    );
+                  },
               borderRadius: BorderRadius.circular(20),
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.md),
@@ -121,30 +123,32 @@ class ContinueActivityCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
                             children: [
-                              Flexible(
+                              Expanded(
                                 child: Text(
                                   title,
                                   style: AppTypography.of(context).titleSmall!
                                       .copyWith(
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w800,
                                         fontSize: 15,
                                         color: colors.onSurface,
                                         letterSpacing: -0.2,
                                       ),
-                                  maxLines: 1,
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Text(
                                 '$percentInt%',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: accent,
-                                ),
+                                style: AppTypography.of(context).labelLarge!
+                                    .copyWith(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: accent,
+                                    ),
                               ),
                             ],
                           ),
@@ -155,7 +159,7 @@ class ContinueActivityCard extends StatelessWidget {
                                 .copyWith(
                                   color: colors.onSurfaceVariant,
                                   fontSize: 13,
-                                  fontWeight: FontWeight.w500,
+                                  fontWeight: FontWeight.w400,
                                 ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -165,6 +169,7 @@ class ContinueActivityCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(999),
                             child: LinearProgressIndicator(
                               value: progress,
+                              semanticsLabel: 'Study progress',
                               minHeight: 6.0,
                               backgroundColor: colors.primaryContainer,
                               valueColor: AlwaysStoppedAnimation<Color>(accent),

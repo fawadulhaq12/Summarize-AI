@@ -5,55 +5,54 @@ import '../../../../app/theme/app_typography.dart';
 import '../../domain/entities/notification_entity.dart';
 
 class NotificationFilters extends StatelessWidget {
-  final NotificationFilter activeFilter;
-  final ValueChanged<NotificationFilter> onFilterChanged;
-
   const NotificationFilters({
     super.key,
     required this.activeFilter,
     required this.onFilterChanged,
+    required this.unreadCount,
   });
+  final NotificationFilter activeFilter;
+  final ValueChanged<NotificationFilter> onFilterChanged;
+  final int unreadCount;
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: NotificationFilter.values.map((filter) {
-          final isSelected = activeFilter == filter;
-          final label = filter.name[0].toUpperCase() + filter.name.substring(1);
-
-          return Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.sm),
-            child: ChoiceChip(
-              label: Text(label),
-              selected: isSelected,
+        children: [
+          for (final filter in NotificationFilter.values) ...[
+            if (filter != NotificationFilter.all) const SizedBox(width: 8),
+            ChoiceChip(
+              label: Text(
+                filter == NotificationFilter.unread
+                    ? 'Unread ($unreadCount)'
+                    : '${filter.name[0].toUpperCase()}${filter.name.substring(1)}',
+              ),
+              selected: activeFilter == filter,
               onSelected: (_) => onFilterChanged(filter),
               selectedColor: AppColors.primary,
-              backgroundColor: AppColors.of(context).surface,
-              labelStyle: AppTypography.of(context).labelMedium!.copyWith(
-                color: isSelected
+              backgroundColor: colors.surface,
+              labelStyle: AppTypography.of(context).labelLarge!.copyWith(
+                color: activeFilter == filter
                     ? Colors.white
-                    : AppColors.of(context).textSecondary,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    : colors.textPrimary,
+                fontWeight: FontWeight.w700,
               ),
               side: BorderSide(
-                color: isSelected
-                    ? AppColors.of(context).primaryAccent
-                    : AppColors.of(context).border,
-                width: 1,
+                color: activeFilter == filter
+                    ? AppColors.primary
+                    : colors.border,
               ),
               shape: RoundedRectangleBorder(
                 borderRadius: AppSpacing.roundedFull,
               ),
               showCheckmark: false,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: 6,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             ),
-          );
-        }).toList(),
+          ],
+        ],
       ),
     );
   }

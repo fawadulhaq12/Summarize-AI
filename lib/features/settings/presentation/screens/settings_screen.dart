@@ -1,3 +1,6 @@
+import '../../../../core/widgets/app_feedback.dart';
+import '../../../../core/widgets/app_brand_mark.dart';
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../study_plan/domain/services/study_reminders.dart';
@@ -167,7 +170,7 @@ class SettingsScreen extends ConsumerWidget {
           _buildSettingsRow(
             context: context,
             isDark: isDark,
-            icon: Icons.auto_awesome_outlined,
+            icon: LearningCategoryIcons.summary,
             title: 'Summary Preferences',
             subtitle: summaryLabel,
             onTap: () => _showSummaryPreferencesModal(context, ref, isDark),
@@ -444,11 +447,22 @@ class SettingsScreen extends ConsumerWidget {
       if (owner == null) return;
       try {
         await enableStudyPush(ref.read(dioClientProvider).dio, owner);
-      } catch (_) {
+      } catch (error) {
         if (context.mounted) {
-          _showToast(
-            context,
-            'Chrome reminders could not be registered. Check site notification permission and try again.',
+          ScaffoldMessenger.of(context).showFeedback(
+            error is StudyPushFailure
+                ? error.message
+                : StudyPushFailure.registrationFailed.message,
+            tone: FeedbackTone.warning,
+            title: 'Study reminders aren’t enabled',
+            incident: 'browser-study-reminders',
+            persistent: true,
+            action: error == StudyPushFailure.unsupported
+                ? null
+                : SnackBarAction(
+                    label: 'Retry',
+                    onPressed: () => _toggleNotifications(context, ref, val),
+                  ),
           );
         }
         return;
@@ -458,7 +472,17 @@ class SettingsScreen extends ConsumerWidget {
       try {
         if (!await StudyReminders.requestPermission()) {
           if (context.mounted) {
-            _showToast(context, 'Android notification permission is off.');
+            ScaffoldMessenger.of(context).showFeedback(
+              'Allow notifications for Summarize AI in Android Settings, then choose Retry.',
+              tone: FeedbackTone.warning,
+              title: 'Notification permission is off',
+              incident: 'android-study-reminders',
+              persistent: true,
+              action: SnackBarAction(
+                label: 'Retry',
+                onPressed: () => _toggleNotifications(context, ref, val),
+              ),
+            );
           }
           return;
         }
@@ -488,9 +512,13 @@ class SettingsScreen extends ConsumerWidget {
     }
     if (!context.mounted) return;
     ref.read(notificationPreferenceProvider.notifier).setNotifications(val);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.resolveFeedback('browser-study-reminders');
+    messenger.resolveFeedback('android-study-reminders');
     _showToast(
       context,
       val ? 'Study reminders & alerts enabled' : 'Notifications paused',
+      tone: val ? FeedbackTone.success : FeedbackTone.info,
     );
   }
 
@@ -779,9 +807,6 @@ class SettingsScreen extends ConsumerWidget {
         ? AppColors.darkTextSecondary
         : AppColors.of(context).textSecondary;
     final primary = isDark ? AppColors.darkPrimary : AppColors.primary;
-    final primaryContainer = isDark
-        ? AppColors.darkPrimaryContainer
-        : AppColors.of(context).primaryLight;
 
     showDialog(
       context: context,
@@ -797,14 +822,7 @@ class SettingsScreen extends ConsumerWidget {
         actionsPadding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
         title: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: primaryContainer,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.psychology_rounded, color: primary, size: 24),
-            ),
+            const AppBrandMark(size: 44),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -1236,7 +1254,10 @@ class SettingsScreen extends ConsumerWidget {
                 if (context.mounted) context.goNamed(RouteNames.login);
               } catch (_) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t sign out. Please try again.')));
+                  ScaffoldMessenger.of(context).showFeedback(
+                    'Couldn’t sign out. Please try again.',
+                    tone: FeedbackTone.error,
+                  );
                 }
               }
             },
@@ -1295,23 +1316,12 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  void _showToast(BuildContext context, String message) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: GoogleFonts.inter(
-            color: isDark ? AppColors.darkBackground : Colors.white,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        backgroundColor: isDark ? AppColors.darkPrimary : AppColors.primary,
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
+  void _showToast(
+    BuildContext context,
+    String message, {
+    FeedbackTone tone = FeedbackTone.info,
+  }) {
+    ScaffoldMessenger.of(context).showFeedback(message, tone: tone);
   }
 }
 

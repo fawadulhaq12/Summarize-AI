@@ -5,7 +5,7 @@ from fastapi import HTTPException
 
 from app.api.v1.endpoints import learning_practice as practice
 from app.services.study_material import item_fingerprint, extractive_recovery
-from types import SimpleNamespace
+from app.schemas.study_plan import StudyConfig
 from app.services.study_coverage import inventory, partition_sections, covered_units
 from app.api.v1.endpoints.documents import shingles, verified_answer, DocumentAnswer, AnswerEvidence
 
@@ -31,7 +31,12 @@ def test_summary_deduplication_compares_teaching_material_and_accepts_equivalent
 def test_extractive_recovery_keeps_actual_evidence_and_does_not_invent_quiz():
     text = "Definition: Electric current is the rate of flow of electric charge. Formula: V = I × R relates voltage, current and resistance."
     sections = partition_sections(text)
-    config = SimpleNamespace(summary_length="Short")
+    config = StudyConfig(
+        source_id=uuid4(), content_type="quiz", weekdays=[1],
+        start_date="2032-02-23", end_date="2032-02-23", timezone="UTC",
+        window_start=600, window_end=720, interval=30, frequency=1,
+        reminders=False, topics=["Electric current"], summary_length="Short",
+    )
     units = inventory(sections)
     cards = extractive_recovery("flashcards", 2, sections, config, [], units)
     assert len(cards) == 2

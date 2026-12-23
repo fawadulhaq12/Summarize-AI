@@ -61,7 +61,7 @@ class ProfileTypeScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'Customize your RecallAI workflow and study algorithms',
+                  'Customize your Summarize AI workflow and study algorithms',
                   style: AppTypography.of(context).bodyMedium!.copyWith(
                     color: AppColors.of(context).textSecondary,
                   ),

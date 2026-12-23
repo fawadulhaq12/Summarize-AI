@@ -55,6 +55,7 @@ class SummaryStorageService:
         summary_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
         word_count = len(extracted_text.split())
+        original_title = (file_path.replace("\\", "/").rsplit("/", 1)[-1] if file_path else title)
 
         definitions_dicts = [d.model_dump() for d in summary_data.definitions]
         formulas_dicts = [f.model_dump() for f in summary_data.formulas]
@@ -63,7 +64,7 @@ class SummaryStorageService:
         doc_record = {
             "id": doc_id,
             "user_id": user_id,
-            "title": title,
+            "title": original_title,
             "source_type": source_type,
             "file_path": file_path,
             "source_url": source_url,
@@ -104,7 +105,7 @@ class SummaryStorageService:
                         admin_client.table("documents").insert({
                         "id": doc_id,
                         "user_id": user_id,
-                        "title": title,
+                        "title": original_title,
                         "type": document_kind or source_type,
                         "source_type": source_type,
                         "word_count": word_count,
@@ -301,16 +302,21 @@ class SummaryStorageService:
         return None
 
     @staticmethod
-    def get_document_metadata(user_id: str, document_id: str) -> Optional[dict]:
+    def get_complete_document(user_id: str, document_id: str) -> Optional[dict]:
         if settings.canonical_env == "test" and not is_supabase_configured():
             row = _mock_documents.get(document_id)
-            return row if row and row.get("user_id") == user_id else None
+            if row and row.get("user_id") == user_id:
+                return row if row.get("extracted_text") else None
+            return None
         try:
             if not is_supabase_configured():
                 raise RuntimeError("Storage is unavailable")
-            result = (get_supabase_admin_client().table("documents").select("id,title,type")
-                      .eq("id", document_id).eq("user_id", user_id).execute())
-            return result.data[0] if result.data else None
+            result = (get_supabase_admin_client().table("documents")
+                      .select("id,title,type,source_type,extracted_text,size_bytes")
+                      .eq("id", document_id).eq("user_id", user_id).limit(1).execute())
+            row = result.data[0] if result.data else None
+            text = row.get("extracted_text") if row else None
+            return row if text and row.get("size_bytes", 0) <= len(text.encode("utf-8")) else None
         except Exception:
             raise HTTPException(503, "The original document could not be loaded. Please retry.") from None
 

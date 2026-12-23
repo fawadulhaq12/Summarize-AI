@@ -27,6 +27,43 @@ def config(topics):
                        interval=10, frequency=3, topics=topics, reminders=True, key_point_count=1)
 
 
+@pytest.mark.parametrize(("reminders", "quantity"), [(3, 1), (5, 1), (2, 2)])
+def test_quiz_assigns_only_distinct_questions_to_each_reminder(monkeypatch, reminders, quantity):
+    facts = [
+        "Current is the rate of charge flowing through a conductor.",
+        "Voltage measures the electrical potential difference between two points.",
+        "Resistance opposes the flow of current through a material.",
+        "Power measures the rate of electrical energy transfer.",
+        "Capacitance measures a component's ability to store electrical charge.",
+    ][:reminders * quantity]
+    sections = sections_from_text("\n".join(
+        f"Slide {i + 1}: Circuits\nDefinition: {fact}" for i, fact in enumerate(facts)))
+    settings = config([section["id"] for section in sections]).model_copy(
+        update={"content_type": "quiz", "quiz_count": quantity}).with_assigned_quiz()
+
+    def generate(mode, quantity, sources, config, seen, *, learning_units, **kwargs):
+        unit = learning_units[0]
+        return [{"question": f"Which statement explains {unit.id}?", "reference": unit.reference,
+                 "options": [unit.evidence, *(fact for fact in facts if fact != unit.evidence)][:3] + ["All units are identical."],
+                 "correct": [0], "explanation": unit.evidence}]
+
+    monkeypatch.setattr("app.services.study_material.generate_items", generate)
+    namespace = uuid4()
+    start = datetime(2032, 1, 5, 9, tzinfo=timezone.utc)
+    slots = [(start + timedelta(minutes=i), "quiz") for i in range(reminders)]
+    sessions = build_sessions(namespace, settings, sections, slots)
+    first = sessions[0]
+    again = build_sessions(namespace, settings, sections, slots,
+                           first_session=first, fixed_sessions=[first], previous_sessions=[first])
+    assert again == sessions
+    assert all(len(session["items"]) == quantity for session in sessions)
+    items = [item for session in sessions for item in session["items"]]
+    assert len({item["question"] for item in items}) == len({item["id"] for item in items}) == reminders * quantity
+    assert all(len(set(item["options"])) == 4 and len(item["correct"]) == 1 for item in items)
+    with pytest.raises(HTTPException, match="distinct quiz questions"):
+        build_sessions(namespace, settings, sections, slots + [(start + timedelta(minutes=reminders), "quiz")])
+
+
 def test_inventory_repeated_titles_late_formula_and_verifiable_answer():
     units = inventory(sections_from_text(LECTURE))
     essentials = [unit for unit in units if unit.importance == "essential"]
@@ -148,3 +185,35 @@ def test_summary_combines_adjacent_substantive_sections(monkeypatch):
     assert len(item["learning_units"]) == 2
     assert "Slide 1" in item["reference"] and "Slide 3" in item["reference"]
     assert any("V = I" in paragraph for paragraph in item["paragraphs"])
+
+
+@pytest.mark.parametrize("mode", ["quiz", "flashcards", "summary", "keyPoints"])
+def test_shared_bank_reuses_distinct_source_items_across_thirty_reminders(monkeypatch, mode):
+    facts = ["Electric current is the rate of charge flowing through a conductor.",
+             "Voltage measures the electrical potential difference between two points.",
+             "Resistance opposes the flow of electric current through a material.",
+             "Power measures the rate at which electrical energy is transferred.",
+             "Capacitance measures the ability to store electric charge."]
+    sections = sections_from_text("\n".join(f"Slide {i+1}: Circuit concept\nDefinition: {fact}" for i, fact in enumerate(facts)))
+    quantity = 1 if mode == "summary" else 5
+    settings = config([section["id"] for section in sections]).model_copy(update={"content_type": mode, "quiz_count": quantity, "flashcard_count": quantity, "key_point_count": quantity})
+    calls = []
+    def generate(mode, quantity, sources, config, seen, *, learning_units=(), **kwargs):
+        calls.append(quantity)
+        unit = learning_units[0]
+        fields = {"quiz": {"question": f"Explain {unit.id}?", "options": [unit.evidence, "Other A", "Other B", "Other C"], "correct": [0], "explanation": unit.evidence},
+                  "flashcards": {"front": f"Explain {unit.id}?", "back": unit.evidence},
+                  "summary": {"title": unit.concept, "paragraphs": [u.evidence for u in learning_units]},
+                  "keyPoints": {"point": unit.evidence}}[mode]
+        return [{"reference": sources[0]["label"], **fields}]
+    monkeypatch.setattr("app.services.study_material.generate_items", generate)
+    start = datetime(2032, 1, 5, 9, tzinfo=timezone.utc)
+    slots = [(start + timedelta(minutes=10*i), mode) for i in range(30)]
+    sessions = build_sessions(uuid4(), settings, sections, slots)
+    assert len(sessions) == 30 and all(len(item["items"]) == quantity for item in sessions)
+    assert [item["at"] for item in sessions] == [stamp.isoformat() for stamp, _ in slots]
+    assert sum(calls) <= 5
+    assert {u.id for u in inventory(sections)} <= {key for session in sessions for item in session["items"] for key in item["learning_units"]}
+    if mode != "summary":
+        with pytest.raises(HTTPException, match="distinct items per reminder"):
+            build_sessions(uuid4(), settings.model_copy(update={"quiz_count": 6, "flashcard_count": 6, "key_point_count": 6}), sections, slots)

@@ -1,3 +1,5 @@
+import '../../../../core/widgets/app_feedback.dart';
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
@@ -118,14 +120,14 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
               children: [
                 _TabButton(
                   title: 'MCQ Practice',
-                  icon: Icons.quiz_outlined,
+                  icon: LearningCategory.quiz.icon,
                   isSelected: _selectedTabIndex == 0,
                   onTap: () => setState(() => _selectedTabIndex = 0),
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 _TabButton(
                   title: 'Flashcards',
-                  icon: Icons.style_outlined,
+                  icon: LearningCategory.flashcards.icon,
                   isSelected: _selectedTabIndex == 1,
                   onTap: () => setState(() => _selectedTabIndex = 1),
                 ),
@@ -181,10 +183,9 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
       }
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not load your documents. Please try again.'),
-          ),
+        ScaffoldMessenger.of(context).showFeedback(
+          'Could not load your documents. Please try again.',
+          tone: FeedbackTone.error,
         );
       }
     }
@@ -230,11 +231,30 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
   );
 
   Future<void> _ask() async {
-    if (_asking || _question.text.trim().length < 3 || widget.documentId == null) return;
-    setState(() { _asking = true; _answerError = null; _answer = null; });
+    if (_asking ||
+        _question.text.trim().length < 3 ||
+        widget.documentId == null) {
+      return;
+    }
+    setState(() {
+      _asking = true;
+      _answerError = null;
+      _answer = null;
+    });
     try {
-      final response = await ref.read(dioClientProvider).dio.post('/documents/${widget.documentId}/ask', data: {'question': _question.text.trim()}, options: Options(receiveTimeout: const Duration(seconds: 55)));
-      if (mounted) setState(() => _answer = Map<String, dynamic>.from(response.data as Map));
+      final response = await ref
+          .read(dioClientProvider)
+          .dio
+          .post(
+            '/documents/${widget.documentId}/ask',
+            data: {'question': _question.text.trim()},
+            options: Options(receiveTimeout: const Duration(seconds: 55)),
+          );
+      if (mounted) {
+        setState(
+          () => _answer = Map<String, dynamic>.from(response.data as Map),
+        );
+      }
     } catch (error) {
       if (mounted) setState(() => _answerError = learningPracticeError(error));
     } finally {
@@ -253,23 +273,66 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
         ),
         const SizedBox(height: AppSpacing.md),
         if (widget.documentId == null) ...[
-          Text('Choose a document to ask questions about its actual source material.', style: AppTypography.of(context).bodyMedium),
+          Text(
+            'Choose a document to ask questions about its actual source material.',
+            style: AppTypography.of(context).bodyMedium,
+          ),
           const SizedBox(height: AppSpacing.md),
-          AppButton(label: 'Choose document', onPressed: () => _chooseDocument(context, 'studyCenter')),
+          AppButton(
+            label: 'Choose document',
+            onPressed: () => _chooseDocument(context, 'studyCenter'),
+          ),
         ] else ...[
-          Text(ref.watch(documentDetailsProvider(widget.documentId!)).valueOrNull?.title ?? 'Selected document', style: AppTypography.of(context).bodyMedium),
+          Text(
+            ref
+                    .watch(documentDetailsProvider(widget.documentId!))
+                    .valueOrNull
+                    ?.title ??
+                'Selected document',
+            style: AppTypography.of(context).bodyMedium,
+          ),
           const SizedBox(height: AppSpacing.md),
-          TextField(controller: _question, maxLength: 600, minLines: 2, maxLines: 4, enabled: !_asking,
-            decoration: const InputDecoration(hintText: 'Ask a question about this document'), onChanged: (_) => setState(() {})),
-          AppButton(label: 'Ask', isLoading: _asking, onPressed: _asking || _question.text.trim().length < 3 ? null : _ask),
-          if (_answerError != null) ...[const SizedBox(height: AppSpacing.md), Text(_answerError!, style: TextStyle(color: AppColors.of(context).error))],
+          TextField(
+            controller: _question,
+            maxLength: 600,
+            minLines: 2,
+            maxLines: 4,
+            enabled: !_asking,
+            decoration: const InputDecoration(
+              hintText: 'Ask a question about this document',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          AppButton(
+            label: 'Ask',
+            isLoading: _asking,
+            onPressed: _asking || _question.text.trim().length < 3
+                ? null
+                : _ask,
+          ),
+          if (_answerError != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              _answerError!,
+              style: TextStyle(color: AppColors.of(context).error),
+            ),
+          ],
           if (_answer != null) ...[
             const SizedBox(height: AppSpacing.md),
-            Text(_answer!['answer'] as String, style: AppTypography.of(context).bodyMedium),
+            Text(
+              _answer!['answer'] as String,
+              style: AppTypography.of(context).bodyMedium,
+            ),
             for (final item in _answer!['evidence'] as List) ...[
               const SizedBox(height: AppSpacing.sm),
-              Text(item['reference'] as String, style: AppTypography.of(context).labelMedium),
-              Text(item['quote'] as String, style: AppTypography.of(context).bodySmall),
+              Text(
+                item['reference'] as String,
+                style: AppTypography.of(context).labelMedium,
+              ),
+              Text(
+                item['quote'] as String,
+                style: AppTypography.of(context).bodySmall,
+              ),
             ],
           ],
         ],
@@ -312,13 +375,16 @@ class _TabButton extends StatelessWidget {
           ),
           child: Column(
             children: [
-              Icon(
-                icon,
-                size: 18,
-                color: isSelected
-                    ? Colors.white
-                    : AppColors.of(context).textSecondary,
-              ),
+              if (LearningCategory.forIcon(icon) case final category?)
+                LearningCategoryIcon(category, size: 26)
+              else
+                Icon(
+                  icon,
+                  size: 18,
+                  color: isSelected
+                      ? Colors.white
+                      : AppColors.of(context).textSecondary,
+                ),
               const SizedBox(height: 4),
               Text(
                 title,

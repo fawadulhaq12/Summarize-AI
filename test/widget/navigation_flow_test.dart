@@ -17,7 +17,8 @@ import 'package:summarizeai/features/notifications/domain/repositories/notificat
 import 'package:summarizeai/shared/providers/core_providers.dart';
 
 class _NavigationAuth extends Fake implements AuthRepository {
-  _NavigationAuth(StorageService storage) : local = AuthLocalDataSourceImpl(storage);
+  _NavigationAuth(StorageService storage)
+    : local = AuthLocalDataSourceImpl(storage);
   final AuthLocalDataSourceImpl local;
   String? registeredName, registeredEmail, registeredPassword;
 
@@ -30,20 +31,39 @@ class _NavigationAuth extends Fake implements AuthRepository {
   @override
   Future<bool> isOnboardingCompleted() => local.isOnboardingCompleted();
   @override
-  Future<void> setOnboardingCompleted(bool value) => local.setOnboardingCompleted(value);
+  Future<void> setOnboardingCompleted(bool value) =>
+      local.setOnboardingCompleted(value);
   @override
-  Future<void> signUp({required String fullName, required String email, required String password}) async {
+  Future<void> signUp({
+    required String fullName,
+    required String email,
+    required String password,
+  }) async {
     registeredName = fullName;
     registeredEmail = email;
     registeredPassword = password;
   }
+
   @override
-  Future<UserEntity> login({required String email, required String password}) async {
-    if (email != registeredEmail || password != registeredPassword) throw StateError('The submitted credentials do not match the registration');
-    final user = UserModel(id: 'u1', email: email, fullName: registeredName!, profileType: ProfileType.student, createdAt: DateTime(2025));
+  Future<UserEntity> login({
+    required String email,
+    required String password,
+  }) async {
+    if (email != registeredEmail || password != registeredPassword)
+      throw StateError(
+        'The submitted credentials do not match the registration',
+      );
+    final user = UserModel(
+      id: 'u1',
+      email: email,
+      fullName: registeredName!,
+      profileType: ProfileType.student,
+      createdAt: DateTime(2025),
+    );
     await local.saveUser(user);
     return user;
   }
+
   @override
   Future<Map<String, bool>> getAvailableOAuthProviders() async => {};
 }
@@ -79,6 +99,9 @@ class MockTestNotificationsRepo implements NotificationsRepository {
   @override
   Future<List<NotificationEntity>> getNotifications() async =>
       List.unmodifiable(_items);
+
+  @override
+  Future<void> markAsUnread(String id) async {}
 
   @override
   Future<void> markAsRead(String id) async {
@@ -162,7 +185,9 @@ void main() {
     return ProviderScope(
       overrides: [
         storageServiceProvider.overrideWithValue(storage),
-        secureStorageServiceProvider.overrideWithValue(SecureStorageService(useFallback: true)),
+        secureStorageServiceProvider.overrideWithValue(
+          SecureStorageService(useFallback: true),
+        ),
         authRepositoryProvider.overrideWithValue(_NavigationAuth(storage)),
         dashboardRepositoryProvider.overrideWithValue(MockTestDashboardRepo()),
         notificationsRepositoryProvider.overrideWithValue(
@@ -173,89 +198,94 @@ void main() {
     );
   }
 
-  testWidgets(
-    'Navigation Flow: Splash -> Onboarding -> Login -> Signup -> Home',
-    (tester) async {
-      tester.view.physicalSize = const Size(1080, 2400);
-      tester.view.devicePixelRatio = 2.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
+  testWidgets('Navigation Flow: Splash -> Onboarding -> Login -> Signup -> Home', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
 
-      await tester.pumpWidget(buildApp());
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
 
-      // 1. Splash Screen
-      expect(find.text('RecallAI'), findsWidgets);
-      final getStartedButton = find.text('Get Started');
-      expect(getStartedButton, findsOneWidget);
+    // 1. Splash Screen
+    expect(find.text('Summarize AI'), findsWidgets);
+    final getStartedButton = find.text('Get Started');
+    expect(getStartedButton, findsOneWidget);
 
-      // Tap Get Started -> Navigates to Onboarding
-      await tester.tap(getStartedButton);
-      await tester.pumpAndSettle();
+    // Tap Get Started -> Navigates to Onboarding
+    await tester.tap(getStartedButton);
+    await tester.pumpAndSettle();
 
-      // 2. Onboarding Screen
-      expect(find.text('Summarize Documents'), findsOneWidget);
-      final skipButton = find.text('Skip');
-      expect(skipButton, findsOneWidget);
+    // 2. Onboarding Screen
+    expect(find.text('Summarize Documents'), findsOneWidget);
+    final skipButton = find.text('Skip');
+    expect(skipButton, findsOneWidget);
 
-      // Tap Skip -> Navigates to Login
-      await tester.tap(skipButton);
-      await tester.pumpAndSettle();
+    // Tap Skip -> Navigates to Login
+    await tester.tap(skipButton);
+    await tester.pumpAndSettle();
 
-      // 3. Login Screen
-      expect(find.text('Welcome Back'), findsOneWidget);
-      final signUpLink = find.text('Sign Up');
-      expect(signUpLink, findsOneWidget);
+    // 3. Login Screen
+    expect(find.text('Welcome Back'), findsOneWidget);
+    final signUpLink = find.text('Sign Up');
+    expect(signUpLink, findsOneWidget);
 
-      // Tap Sign Up link -> Navigates to Signup
-      await tester.tap(signUpLink);
-      await tester.pumpAndSettle();
+    // Tap Sign Up link -> Navigates to Signup
+    await tester.tap(signUpLink);
+    await tester.pumpAndSettle();
 
-      // 4. Signup Screen
-      expect(find.text('Create Account'), findsOneWidget);
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Enter your name'),
-        'Jordan Lee',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Enter your email'),
-        'jordan@example.com',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Create a password'),
-        'secret123',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Confirm your password'),
-        'secret123',
-      );
+    // 4. Signup Screen
+    expect(find.text('Create Account'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Enter your name'),
+      'Jordan Lee',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Enter your email'),
+      'jordan@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Create a password'),
+      'secret123',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Confirm your password'),
+      'secret123',
+    );
 
-      // Agree to terms
-      final checkbox = find.byType(Checkbox);
-      expect(checkbox, findsOneWidget);
-      await tester.tap(checkbox);
-      await tester.pumpAndSettle();
+    // Agree to terms
+    final checkbox = find.byType(Checkbox);
+    expect(checkbox, findsOneWidget);
+    await tester.tap(checkbox);
+    await tester.pumpAndSettle();
 
-      // Submit Sign Up
-      final submitSignUp = find.widgetWithText(ElevatedButton, 'Sign Up');
-      await tester.tap(submitSignUp);
-      await tester.pumpAndSettle();
+    // Submit Sign Up
+    final submitSignUp = find.widgetWithText(ElevatedButton, 'Sign Up');
+    await tester.tap(submitSignUp);
+    await tester.pumpAndSettle();
 
-      // Registration returns to sign-in, and valid credentials establish the session.
-      expect(find.text('Welcome Back'), findsOneWidget);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Enter your email'), 'jordan@example.com');
-      await tester.enterText(find.widgetWithText(TextFormField, 'Enter your password'), 'secret123');
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
-      await tester.pumpAndSettle();
-      // 5. Home Dashboard (Direct routing for students, profile type screen removed)
-      expect(find.text('Summary'), findsOneWidget);
-      expect(find.text('Study Planner'), findsOneWidget);
-      expect(find.text('Task Manager'), findsOneWidget);
+    // Registration returns to sign-in, and valid credentials establish the session.
+    expect(find.text('Welcome Back'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Enter your email'),
+      'jordan@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Enter your password'),
+      'secret123',
+    );
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+    await tester.pumpAndSettle();
+    // 5. Home Dashboard (Direct routing for students, profile type screen removed)
+    expect(find.text('Summary'), findsOneWidget);
+    expect(find.text('Study Planner'), findsOneWidget);
+    expect(find.text('Task Manager'), findsOneWidget);
 
-      // 7. Verify Drawer hamburger menu is removed
-      final menuButton = find.byIcon(Icons.menu_rounded);
-      expect(menuButton, findsNothing);
-    },
-  );
+    // 7. Verify Drawer hamburger menu is removed
+    final menuButton = find.byIcon(Icons.menu_rounded);
+    expect(menuButton, findsNothing);
+  });
 
   testWidgets('Bottom Navigation Tab Switching preserves branch state', (
     tester,
@@ -350,43 +380,44 @@ void main() {
     expect(find.text('Summary'), findsOneWidget);
   });
 
-  testWidgets('Home Dashboard renders cleanly without overflow at 360px and 412px widths', (
-    tester,
-  ) async {
-    // 360px width test (compact screen)
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() => tester.view.resetPhysicalSize());
+  testWidgets(
+    'Home Dashboard renders cleanly without overflow at 360px and 412px widths',
+    (tester) async {
+      // 360px width test (compact screen)
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
 
-    await storage.setBool(AppConstants.keyOnboardingComplete, true);
-    await storage.setString(
-      AppConstants.keyUserData,
-      '{"id":"u1","fullName":"Fawad Ul Haq","email":"fawad@example.com","profileType":"student"}',
-    );
+      await storage.setBool(AppConstants.keyOnboardingComplete, true);
+      await storage.setString(
+        AppConstants.keyUserData,
+        '{"id":"u1","fullName":"Fawad Ul Haq","email":"fawad@example.com","profileType":"student"}',
+      );
 
-    await tester.pumpWidget(buildApp());
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
 
-    // Verify dynamic name greeting on compact screen
-    expect(find.text('Hello, Fawad! 👋'), findsOneWidget);
-    expect(find.text('Summary'), findsOneWidget);
-    expect(find.text('Study Planner'), findsOneWidget);
-    expect(find.text('Task Manager'), findsOneWidget);
-    expect(find.text('Continue Studying'), findsOneWidget);
+      // Verify dynamic name greeting on compact screen
+      expect(find.text('Hello, Fawad! 👋'), findsOneWidget);
+      expect(find.text('Summary'), findsOneWidget);
+      expect(find.text('Study Planner'), findsOneWidget);
+      expect(find.text('Task Manager'), findsOneWidget);
+      expect(find.text('Continue Studying'), findsOneWidget);
 
-    // Verify 4 bottom navigation tabs are visible
-    expect(find.text('Home'), findsWidgets);
-    expect(find.text('Study'), findsOneWidget);
-    expect(find.text('Tasks'), findsOneWidget);
-    expect(find.text('Library'), findsOneWidget);
+      // Verify 4 bottom navigation tabs are visible
+      expect(find.text('Home'), findsWidgets);
+      expect(find.text('Study'), findsOneWidget);
+      expect(find.text('Tasks'), findsOneWidget);
+      expect(find.text('Library'), findsOneWidget);
 
-    // 412px width test (standard modern mobile)
-    tester.view.physicalSize = const Size(412, 915);
-    await tester.pumpAndSettle();
+      // 412px width test (standard modern mobile)
+      tester.view.physicalSize = const Size(412, 915);
+      await tester.pumpAndSettle();
 
-    expect(find.text('Hello, Fawad! 👋'), findsOneWidget);
-    expect(find.text('Summary'), findsOneWidget);
-    expect(find.text('Study Planner'), findsOneWidget);
-    expect(find.text('Task Manager'), findsOneWidget);
-  });
+      expect(find.text('Hello, Fawad! 👋'), findsOneWidget);
+      expect(find.text('Summary'), findsOneWidget);
+      expect(find.text('Study Planner'), findsOneWidget);
+      expect(find.text('Task Manager'), findsOneWidget);
+    },
+  );
 }

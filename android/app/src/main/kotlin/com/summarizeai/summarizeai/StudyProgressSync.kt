@@ -23,10 +23,7 @@ class StudyProgressSync : JobService() {
         worker = Thread {
             for (entry in StudyAlarms.queued(this)) {
                 if (Thread.currentThread().isInterrupted) break
-                val submitted = upload(entry)
-                if (submitted != null && !Thread.currentThread().isInterrupted) {
-                    StudyAlarms.acknowledge(this, entry.getString("version"), submitted)
-                }
+                submit(this, entry)
             }
             val completedWorker = Thread.currentThread()
             Handler(Looper.getMainLooper()).post {
@@ -45,34 +42,58 @@ class StudyProgressSync : JobService() {
         return true
     }
 
-    private fun upload(entry: JSONObject): Boolean? {
-        val connection = URL(entry.getString("endpoint")).openConnection() as HttpURLConnection
-        return try {
-            val data = entry.getJSONObject("payload").toString().toByteArray(Charsets.UTF_8)
-            connection.requestMethod = "PUT"
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 8_000
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("X-Study-Progress-Grant", entry.getString("grant"))
-            connection.setFixedLengthStreamingMode(data.size)
-            connection.outputStream.use { it.write(data) }
-            when (connection.responseCode) {
-                204 -> true
-                400, 401, 403, 404, 410, 422 -> false
-                // An optimistic concurrency conflict or temporary outage can be retried.
-                else -> null
-            }
-        } catch (_: IOException) {
-            null
-        } finally {
-            connection.disconnect()
-        }
-    }
-
     companion object {
         private const val JOB_ID = 87341
+        private val submitting = mutableSetOf<String>()
+
+        fun submit(context: Context, entry: JSONObject, timeout: Int = 8_000) {
+            val version = entry.getString("version")
+            if (!synchronized(submitting) { submitting.add(version) }) return
+            try {
+                if (StudyAlarms.queued(context).none { it.getString("version") == version }) return
+                upload(entry, timeout)?.let { (saved, answers) ->
+                    if (!Thread.currentThread().isInterrupted) StudyAlarms.acknowledge(context, version, saved, answers)
+                }
+            } finally {
+                synchronized(submitting) { submitting.remove(version) }
+            }
+        }
+
+        private fun upload(entry: JSONObject, timeout: Int): Pair<Boolean, JSONObject?>? {
+            val includeResult = entry.optBoolean("includeResult")
+            val url = entry.getString("endpoint") + if (includeResult) "?include_result=true" else ""
+            val connection = URL(url).openConnection() as HttpURLConnection
+            return try {
+                val data = entry.getJSONObject("payload").toString().toByteArray(Charsets.UTF_8)
+                connection.requestMethod = "PUT"
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = timeout
+                connection.readTimeout = timeout
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("X-Study-Progress-Grant", entry.getString("grant"))
+                connection.setFixedLengthStreamingMode(data.size)
+                connection.outputStream.use { it.write(data) }
+                when (connection.responseCode) {
+                    200 -> {
+                        val answers = JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).getJSONObject("answers")
+                        val question = entry.getJSONObject("payload").getJSONObject("answers").keys().asSequence().single()
+                        val saved = answers.optJSONArray(question)
+                        if (includeResult && saved?.length() == 1 && saved.optInt(0, -1) in 0..2) true to answers else null
+                    }
+                    204 -> if (includeResult) null else true to null
+                    400, 401, 403, 404, 410, 422 -> false to null
+                    // An optimistic concurrency conflict or temporary outage can be retried.
+                    else -> null
+                }
+            } catch (_: IOException) {
+                null
+            } catch (_: org.json.JSONException) {
+                null
+            } finally {
+                connection.disconnect()
+            }
+        }
 
         fun endpoint(context: Context, baseUrl: String, session: JSONObject): String {
             val root = URI(baseUrl.trimEnd('/'))
@@ -90,11 +111,22 @@ class StudyProgressSync : JobService() {
 
         fun schedule(context: Context) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
-            if (scheduler.allPendingJobs.any { it.id == JOB_ID }) return
+            val debug = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val usesReverse = debug && StudyAlarms.queued(context).any {
+                val uri = android.net.Uri.parse(it.optString("endpoint"))
+                uri.scheme == "http" && uri.port == 8000 &&
+                    uri.host in setOf("127.0.0.1", "localhost")
+            }
+            // A USB reverse connection can work with Wi-Fi and mobile data off.
+            // Hosted requests still wait for an Android network.
+            val requiredNetwork = if (usesReverse) JobInfo.NETWORK_TYPE_NONE else JobInfo.NETWORK_TYPE_ANY
+            @Suppress("DEPRECATION")
+            if (scheduler.allPendingJobs.any { it.id == JOB_ID && it.networkType == requiredNetwork }) return
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, StudyProgressSync::class.java))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setRequiredNetworkType(requiredNetwork)
                 .setPersisted(true)
                 .setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+                .apply { if (usesReverse) setMinimumLatency(100) }
                 .build()
             scheduler.schedule(job)
         }

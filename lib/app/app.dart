@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../core/constants/app_constants.dart';
 import '../features/study_plan/presentation/widgets/study_reminder_coordinator.dart';
 import '../features/tasks/presentation/widgets/task_reminder_coordinator.dart';
 import '../shared/providers/theme_provider.dart';
@@ -16,7 +15,7 @@ class RecallAiApp extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp.router(
-      title: AppConstants.appName,
+      title: 'Summarize AI',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,

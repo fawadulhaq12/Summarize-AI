@@ -229,6 +229,7 @@ void main() {
                 type: DioExceptionType.badResponse,
                 response: Response(requestOptions: request, statusCode: 503),
               ),
+              true,
             );
           } else {
             handler.resolve(

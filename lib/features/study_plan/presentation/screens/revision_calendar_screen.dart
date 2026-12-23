@@ -1,3 +1,5 @@
+import '../../../../core/widgets/app_feedback.dart';
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,42 +19,36 @@ import '../../domain/services/study_reminders.dart';
 import '../../../settings/presentation/providers/settings_provider.dart';
 import '../providers/study_plan_provider.dart';
 
-class RevisionCalendarScreen extends ConsumerStatefulWidget {
+class RevisionCalendarScreen extends StatelessWidget {
   const RevisionCalendarScreen({super.key});
 
   @override
-  ConsumerState<RevisionCalendarScreen> createState() =>
+  Widget build(BuildContext context) =>
+      const ScaffoldMessenger(child: _RevisionCalendarView());
+}
+
+class _RevisionCalendarView extends ConsumerStatefulWidget {
+  const _RevisionCalendarView();
+
+  @override
+  ConsumerState<_RevisionCalendarView> createState() =>
       _RevisionCalendarScreenState();
 }
 
-class _RevisionCalendarScreenState extends ConsumerState<RevisionCalendarScreen>
+class _RevisionCalendarScreenState extends ConsumerState<_RevisionCalendarView>
     with WidgetsBindingObserver {
+  String? _cachedOwner;
+  List<ReviewEventModel>? _lastLoadedEvents;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final currentSelected = ref
-          .read(calendarViewNotifierProvider)
-          .selectedDate;
-      if (currentSelected.year != today.year ||
-          currentSelected.month != today.month ||
-          currentSelected.day != today.day) {
-        ref.read(calendarViewNotifierProvider.notifier).selectDate(today);
-      }
-    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
-    final events = ref.read(calendarEventsProvider);
-    if (!events.isLoading &&
-        events.hasError &&
-        events.error is! StudyPlanAuthException) {
+    if (state == AppLifecycleState.resumed &&
+        ModalRoute.isCurrentOf(context) != false) {
       ref.invalidate(calendarEventsProvider);
     }
   }
@@ -68,7 +64,52 @@ class _RevisionCalendarScreenState extends ConsumerState<RevisionCalendarScreen>
     final colors = Theme.of(context).colorScheme;
     final calendarState = ref.watch(calendarViewNotifierProvider);
     final notifier = ref.read(calendarViewNotifierProvider.notifier);
-    final eventsAsync = ref.watch(calendarEventsProvider);
+    final owner = ref.watch(
+      authNotifierProvider.select((state) => state.valueOrNull?.id),
+    );
+    if (_cachedOwner != owner) {
+      _cachedOwner = owner;
+      _lastLoadedEvents = null;
+    }
+    final eventsAsync = ref.watch(syncedStudyEventsProvider);
+    if (eventsAsync is AsyncData<List<ReviewEventModel>> &&
+        !eventsAsync.isLoading) {
+      _lastLoadedEvents = eventsAsync.value;
+    }
+    ref.listen(syncedStudyEventsProvider, (_, next) {
+      if (next.hasValue && !next.isLoading && !next.hasError) {
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.resolveFeedback('study-schedule-refresh');
+      }
+      if (ModalRoute.isCurrentOf(context) != false &&
+          !next.isLoading &&
+          next.hasError &&
+          next.error is! StudyPlanAuthException &&
+          _lastLoadedEvents != null &&
+          _cachedOwner == ref.read(authNotifierProvider).valueOrNull?.id) {
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.showFeedback(
+          next.error is StudyPlanRequestException
+              ? (next.error as StudyPlanRequestException).message
+              : 'Couldn’t refresh the study schedule. Please try again.',
+          tone: FeedbackTone.warning,
+          title: 'Schedule couldn’t refresh',
+          incident: 'study-schedule-refresh',
+          persistent: true,
+          action: SnackBarAction(
+            label: 'Retry',
+            onPressed: () => ref.invalidate(calendarEventsProvider),
+          ),
+        );
+      }
+    });
+    final visibleEvents =
+        eventsAsync.hasError &&
+            eventsAsync.error is! StudyPlanAuthException &&
+            _lastLoadedEvents != null
+        ? AsyncData(_lastLoadedEvents!)
+        : eventsAsync;
 
     return AppScaffold(
       appBar: const AppTransparentAppBar(
@@ -80,7 +121,7 @@ class _RevisionCalendarScreenState extends ConsumerState<RevisionCalendarScreen>
           // Header section
           Container(
             padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.lg,
+              horizontal: 18,
               vertical: AppSpacing.md,
             ),
             child: Column(
@@ -119,8 +160,8 @@ class _RevisionCalendarScreenState extends ConsumerState<RevisionCalendarScreen>
           ),
 
           Expanded(
-            child: eventsAsync.when(
-              skipLoadingOnRefresh: false,
+            child: visibleEvents.when(
+              skipLoadingOnRefresh: true,
               loading: () => const Center(
                 child: AppLoading(message: 'Loading schedule...'),
               ),
@@ -195,12 +236,9 @@ class _RevisionCalendarScreenState extends ConsumerState<RevisionCalendarScreen>
                                 ],
                               ),
                             )
-                          : ListView.builder(
-                              padding: const EdgeInsets.all(AppSpacing.lg),
-                              itemCount: dayEvents.length,
-                              itemBuilder: (context, index) {
-                                return _SessionCard(event: dayEvents[index]);
-                              },
+                          : _GroupedDayScheduleList(
+                              dayEvents: dayEvents,
+                              allEvents: allEvents,
                             ),
                     ),
                   ],
@@ -219,10 +257,9 @@ class _RevisionCalendarScreenState extends ConsumerState<RevisionCalendarScreen>
       if (mounted) context.goNamed(RouteNames.login);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not reopen sign-in. Please try again.'),
-          ),
+        ScaffoldMessenger.of(context).showFeedback(
+          'Could not reopen sign-in. Please try again.',
+          tone: FeedbackTone.error,
         );
       }
     }
@@ -356,21 +393,23 @@ class _HorizontalDateStripState extends State<_HorizontalDateStrip> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            child: Row(
-              children: [
-                Text(
-                  _getMonthYear(selected),
-                  style: AppTypography.of(
-                    context,
-                  ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ],
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                _getMonthYear(selected),
+                style: AppTypography.of(
+                  context,
+                ).titleMedium!.copyWith(fontWeight: FontWeight.w700),
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
           SizedBox(
-            height: 72,
+            height:
+                72 +
+                (MediaQuery.textScalerOf(context).scale(16) - 16).clamp(0, 64) *
+                    2,
             child: ListView.builder(
               controller: _scrollController,
               scrollDirection: Axis.horizontal,
@@ -468,111 +507,364 @@ class _HorizontalDateStripState extends State<_HorizontalDateStrip> {
   }
 }
 
-class _SessionCard extends ConsumerWidget {
-  final ReviewEventModel event;
+class _PlanDayGroup {
+  final String planId;
+  final String documentTitle;
+  final String revisionType;
+  final String planStatus;
+  final List<ReviewEventModel> sessions;
+  final int planCompleted;
+  final int planTotal;
 
-  const _SessionCard({required this.event});
+  const _PlanDayGroup({
+    required this.planId,
+    required this.documentTitle,
+    required this.revisionType,
+    required this.planStatus,
+    required this.sessions,
+    required this.planCompleted,
+    required this.planTotal,
+  });
+
+  int get completedCount =>
+      sessions.where((e) => e.status == ReviewSessionStatus.completed).length;
+
+  int get cancelledCount =>
+      sessions.where((e) => e.status == ReviewSessionStatus.cancelled).length;
+
+  int get trackedCount =>
+      sessions.where((event) => event.status.countsTowardProgress).length;
+
+  int get remainingCount => sessions
+      .where(
+        (event) =>
+            event.status.countsTowardProgress &&
+            event.status != ReviewSessionStatus.completed &&
+            event.status != ReviewSessionStatus.missed,
+      )
+      .length;
+}
+
+class _GroupedDayScheduleList extends StatelessWidget {
+  final List<ReviewEventModel> dayEvents;
+
+  final List<ReviewEventModel> allEvents;
+
+  const _GroupedDayScheduleList({
+    required this.dayEvents,
+    required this.allEvents,
+  });
+
+  List<_PlanDayGroup> _groupEvents() {
+    final seen = <String>{};
+    final grouped = <String, List<ReviewEventModel>>{};
+
+    for (final event in dayEvents) {
+      final key = '${event.planId}/${event.sessionId ?? event.id}';
+      if (!seen.add(key)) continue;
+      grouped.putIfAbsent(event.planId, () => []).add(event);
+    }
+
+    final groups = grouped.entries.map((entry) {
+      final sorted = [...entry.value]
+        ..sort((a, b) => a.scheduledDateTime.compareTo(b.scheduledDateTime));
+      final first = sorted.first;
+      final progress = StudyPlanSessionProgress.fromEvents(
+        allEvents.where((event) => event.planId == first.planId),
+      );
+      return _PlanDayGroup(
+        planId: first.planId,
+        documentTitle: first.documentTitle,
+        revisionType: first.mode.label,
+        planStatus: first.planStatus,
+        sessions: sorted,
+        planCompleted: progress.completed,
+        planTotal: progress.total,
+      );
+    }).toList();
+
+    groups.sort((a, b) {
+      final aNext = a.sessions.firstWhere(
+        (e) => e.status != ReviewSessionStatus.cancelled,
+        orElse: () => a.sessions.first,
+      );
+      final bNext = b.sessions.firstWhere(
+        (e) => e.status != ReviewSessionStatus.cancelled,
+        orElse: () => b.sessions.first,
+      );
+      return aNext.scheduledDateTime.compareTo(bNext.scheduledDateTime);
+    });
+
+    return groups;
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = Theme.of(context).colorScheme;
-    final timeStr =
-        '${event.scheduledDateTime.hour.toString().padLeft(2, '0')}:${event.scheduledDateTime.minute.toString().padLeft(2, '0')}';
-    final endTime = event.scheduledDateTime.add(
-      Duration(minutes: event.durationMinutes),
+  Widget build(BuildContext context) {
+    final groups = _groupEvents();
+    return ListView.builder(
+      key: const PageStorageKey('study-plan-cards'),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+      itemCount: groups.length,
+      itemBuilder: (context, index) {
+        return _PlanGroupCard(
+          key: ValueKey('plan_group_${groups[index].planId}'),
+          group: groups[index],
+          allSessions: allEvents
+              .where((event) => event.planId == groups[index].planId)
+              .toList(),
+        );
+      },
     );
-    final endTimeStr =
-        '${endTime.hour.toString().padLeft(2, '0')}:${endTime.minute.toString().padLeft(2, '0')}';
-    final isCompleted = event.status == ReviewSessionStatus.completed;
+  }
+}
+
+class _PlanGroupCard extends ConsumerStatefulWidget {
+  final _PlanDayGroup group;
+  final List<ReviewEventModel> allSessions;
+
+  const _PlanGroupCard({
+    super.key,
+    required this.group,
+    required this.allSessions,
+  });
+
+  @override
+  ConsumerState<_PlanGroupCard> createState() => _PlanGroupCardState();
+}
+
+class _PlanGroupCardState extends ConsumerState<_PlanGroupCard> {
+  bool _retrying = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final typography = AppTypography.of(context);
+    final group = widget.group;
+    final isPaused = group.planStatus == 'paused';
+    final tracked = group.planTotal;
+    final completed = group.planCompleted;
+    final learningProgress = StudyPlanSessionProgress.fromEvents(widget.allSessions, countQuizQuestions: true);
+    final preparing = widget.allSessions.any(
+      (event) => event.contentState == 'preparing',
+    );
+    final failure = widget.allSessions
+        .where((event) => event.contentState == 'failed')
+        .firstOrNull;
+    final progress = learningProgress.fraction;
+    final statusLabel = failure != null
+        ? 'Needs attention'
+        : preparing
+        ? 'Preparing'
+        : isPaused
+        ? 'Paused'
+        : tracked > 0 && completed == tracked
+        ? 'Completed'
+        : 'Active';
+    final statusColor = failure != null
+        ? colors.error
+        : preparing || isPaused
+        ? AppColors.of(context).warning
+        : AppColors.strongAccent(colors);
+    final failureCode = failure?.contentErrorCode;
+    final canRetry = failureCode != 404 && failureCode != 422;
+    final failureMessage = switch (failureCode) {
+      404 => 'The original study material is unavailable.',
+      422 => 'Adjust the content quantity or select more material.',
+      429 => 'The AI service has reached its limit. Try again later.',
+      _ => 'Content couldn’t be prepared. Try again.',
+    };
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: AppCard(
         backgroundColor: colors.surface,
         borderColor: colors.outlineVariant,
-        onTap: event.sessionId == null ? null : () => _open(context),
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Column(
-              children: [
-                Text(
-                  '$timeStr–$endTimeStr',
-                  style: AppTypography.of(context).titleSmall!.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colors.onSurface,
-                  ),
-                ),
-                if (isCompleted) ...[
-                  const SizedBox(height: 4),
-                  Icon(
-                    Icons.check_circle_rounded,
-                    color: AppColors.strongAccent(colors),
-                    size: 16,
-                  ),
-                ],
-                if (!isCompleted) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    event.status.label,
-                    style: AppTypography.of(
-                      context,
-                    ).labelSmall!.copyWith(color: colors.primary),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    event.documentTitle,
-                    style: AppTypography.of(context).titleSmall!.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colors.onSurface,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      LearningCategoryIcon(
+                        group.sessions.first.mode.category,
+                        size: 40,
+                      ),
+                      const SizedBox(width: AppSpacing.sm + 2),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            InkWell(
+                              onTap: () => _openSessions(context),
+                              child: Text(
+                                group.documentTitle,
+                                style: typography.titleSmall!.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.onSurface,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  group.revisionType,
+                                  style: typography.bodySmall!.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: statusColor.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    statusLabel,
+                                    style: typography.labelSmall!.copyWith(
+                                      color: statusColor,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Plan options',
+                        icon: Icon(
+                          Icons.more_vert_rounded,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        onSelected: (value) => _managePlan(context, value),
+                        itemBuilder: (context) => [
+                          const PopupMenuItem<String>(
+                            value: 'edit',
+                            child: Text('Edit schedule'),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'pause',
+                            child: Text(
+                              isPaused ? 'Resume plan' : 'Pause plan',
+                            ),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'delete_plan',
+                            child: Text(
+                              'Delete entire plan',
+                              style: TextStyle(color: colors.error),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm + 2),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      semanticsLabel: 'Study plan progress',
+                      semanticsValue: '${(progress * 100).round()} percent',
+                      minHeight: 6,
+                      backgroundColor: colors.outlineVariant.withValues(
+                        alpha: 0.45,
+                      ),
+                      valueColor: AlwaysStoppedAnimation<Color>(statusColor),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${event.mode.label} • ${event.durationMinutes} min',
-                    style: AppTypography.of(
-                      context,
-                    ).bodySmall!.copyWith(color: colors.onSurfaceVariant),
+                  const SizedBox(height: AppSpacing.xs),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          learningProgress.questions
+                              ? '${learningProgress.completed} of ${learningProgress.total} answered'
+                              : '$completed of $tracked completed',
+                          style: typography.bodySmall,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => _openSessions(context),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.only(left: 8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '$tracked ${tracked == 1 ? 'session' : 'sessions'}',
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right_rounded, size: 18),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
+                  if (failure != null)
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: AppSpacing.xs,
+                      children: [
+                        Text(failureMessage, style: typography.bodySmall),
+                        if (canRetry)
+                          TextButton(
+                            onPressed: _retrying
+                                ? null
+                                : () => _retryPreparation(context),
+                            child: const Text('Retry'),
+                          )
+                        else if (failureCode == 422)
+                          TextButton(
+                            onPressed: () => context.pushNamed(
+                              RouteNames.studyPlanSetup,
+                              queryParameters: {
+                                'planId': group.planId,
+                                'step': '5',
+                              },
+                            ),
+                            child: const Text('Edit content'),
+                          ),
+                      ],
+                    )
+                  else if (preparing)
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.hourglass_empty,
+                          size: 14,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Preparing content',
+                            style: typography.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
               ),
-            ),
-            PopupMenuButton<String>(
-              icon: Icon(
-                Icons.more_vert_rounded,
-                color: colors.onSurfaceVariant,
-              ),
-              onSelected: (value) => _manage(context, ref, value),
-              itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-                const PopupMenuItem<String>(
-                  value: 'view',
-                  child: Text('View details'),
-                ),
-                const PopupMenuItem<String>(
-                  value: 'edit',
-                  child: Text('Edit schedule'),
-                ),
-                PopupMenuItem<String>(
-                  value: 'pause',
-                  child: Text(
-                    event.planStatus == 'paused' ? 'Resume' : 'Pause',
-                  ),
-                ),
-                PopupMenuItem<String>(
-                  value: 'delete',
-                  child: Text('Delete', style: TextStyle(color: colors.error)),
-                ),
-              ],
             ),
           ],
         ),
@@ -580,37 +872,64 @@ class _SessionCard extends ConsumerWidget {
     );
   }
 
-  void _open(BuildContext context) => context.pushNamed(
-    'studySession',
-    pathParameters: {
-      'planId': event.planId,
-      'sessionId': event.sessionId ?? event.id,
-    },
-  );
+  void _openSessions(BuildContext context) {
+    context.pushNamed('studyQuizSessions', pathParameters: {'planId': widget.group.planId});
+  }
 
-  Future<void> _manage(
-    BuildContext context,
-    WidgetRef ref,
-    String action,
-  ) async {
-    if (action == 'view') {
-      _open(context);
-      return;
+  Future<void> _retryPreparation(BuildContext context) async {
+    setState(() => _retrying = true);
+    try {
+      await ref
+          .read(studyPlanApiProvider)
+          .retryPlanPreparation(widget.group.planId);
+      if (mounted) ref.invalidate(calendarEventsProvider);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showFeedback(
+          'Could not retry preparation. Try again shortly.',
+          tone: FeedbackTone.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _retrying = false);
     }
+  }
+
+  Future<void> _reconcileReminders(BuildContext context) async {
+    ref.invalidate(calendarEventsProvider);
+    final enabled = ref.read(notificationPreferenceProvider);
+    try {
+      await StudyReminders.reconcile(
+        await ref.read(calendarEventsProvider.future),
+        enabled: enabled,
+      );
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showFeedback(
+          'Schedule updated. Reminders could not be refreshed automatically.',
+          tone: FeedbackTone.error,
+        );
+      }
+    }
+  }
+
+  Future<void> _managePlan(BuildContext context, String action) async {
+    final planId = widget.group.planId;
+    final isPaused = widget.group.planStatus == 'paused';
     if (action == 'edit') {
       context.pushNamed(
         RouteNames.studyPlanSetup,
-        queryParameters: {'planId': event.planId, 'step': '1'},
+        queryParameters: {'planId': planId, 'step': '1'},
       );
       return;
     }
-    if (action == 'delete') {
+    if (action == 'delete_plan') {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
           title: const Text('Delete Study Plan?'),
           content: const Text(
-            'Future reminders will be cancelled. Recorded progress is retained.',
+            'This will delete the entire study plan and cancel all future reminders. Recorded completed history is retained.',
           ),
           actions: [
             TextButton(
@@ -619,7 +938,10 @@ class _SessionCard extends ConsumerWidget {
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Delete'),
+              child: Text(
+                'Delete plan',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             ),
           ],
         ),
@@ -627,13 +949,13 @@ class _SessionCard extends ConsumerWidget {
       if (confirmed != true || !context.mounted) return;
     }
     try {
-      final status = action == 'delete'
+      final status = action == 'delete_plan'
           ? 'deleted'
-          : event.planStatus == 'paused'
+          : isPaused
           ? 'active'
           : 'paused';
       try {
-        await ref.read(studyPlanApiProvider).setStatus(event.planId, status);
+        await ref.read(studyPlanApiProvider).setStatus(planId, status);
       } on StudyPlanRequestException catch (error) {
         if (status != 'active' ||
             !error.message.contains('Confirm the remaining schedule')) {
@@ -665,37 +987,20 @@ class _SessionCard extends ConsumerWidget {
         if (choice == 'edit') {
           context.pushNamed(
             RouteNames.studyPlanSetup,
-            queryParameters: {'planId': event.planId, 'step': '1'},
+            queryParameters: {'planId': planId, 'step': '1'},
           );
           return;
         }
         await ref
             .read(studyPlanApiProvider)
-            .setStatus(event.planId, status, confirmRemaining: true);
+            .setStatus(planId, status, confirmRemaining: true);
       }
       if (!context.mounted) return;
-      ref.invalidate(calendarEventsProvider);
-      final enabled = ref.read(notificationPreferenceProvider);
-      try {
-        await StudyReminders.reconcile(
-          await ref.read(calendarEventsProvider.future),
-          enabled: enabled,
-        );
-      } catch (_) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Plan changed. Android reminders could not be updated. Reopen the app to retry.',
-              ),
-            ),
-          );
-        }
-      }
+      await _reconcileReminders(context);
     } catch (error) {
       if (context.mounted) {
         if (action == 'pause' &&
-            event.planStatus == 'paused' &&
+            isPaused &&
             error.toString().contains('no future sessions')) {
           final revise = await showDialog<bool>(
             context: context,
@@ -719,15 +1024,14 @@ class _SessionCard extends ConsumerWidget {
           if (revise == true && context.mounted) {
             context.pushNamed(
               RouteNames.studyPlanSetup,
-              queryParameters: {'planId': event.planId, 'step': '1'},
+              queryParameters: {'planId': planId, 'step': '1'},
             );
           }
           return;
         }
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
+        ScaffoldMessenger.of(context).showFeedback(
+          'Couldn’t update the study schedule. Please try again.',
+          tone: FeedbackTone.error,
         );
       }
     }

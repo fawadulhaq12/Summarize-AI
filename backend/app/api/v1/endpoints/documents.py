@@ -61,16 +61,21 @@ def summaries(client, user_id):
     return latest
 
 
-def saved_material(client, user_id):
+def saved_material(client, user_id, *, document_id=None):
     result = {}
     def add(document_id, value):
         if document_id:
             result.setdefault(document_id, []).append(value)
-    for item in execute(client.table("summaries").select("id,document_id,title,created_at").eq("user_id", user_id).order("created_at", desc=True)):
+
+    def query(table, fields, link="document_id"):
+        base = client.table(table).select(fields).eq("user_id", user_id)
+        return base.eq(link, document_id) if document_id is not None else base
+
+    for item in execute(query("summaries", "id,document_id,title,created_at").order("created_at", desc=True)):
         add(item["document_id"], {"id": item["id"], "title": item.get("title") or "Summary", "mode": "summary", "at": item.get("created_at")})
-    for item in execute(client.table("learning_practice").select("id,document_id,title,mode,created_at").eq("user_id", user_id)):
+    for item in execute(query("learning_practice", "id,document_id,title,mode,created_at")):
         add(item["document_id"], {"id": item["id"], "title": item["title"], "mode": item["mode"], "at": item["created_at"]})
-    plans = execute(client.table("study_plans").select("id,source_id,title,created_at,sessions").eq("user_id", user_id).neq("status", "deleted"))
+    plans = execute(query("study_plans", "id,source_id,title,created_at,sessions", "source_id").neq("status", "deleted"))
     for plan in plans:
         for item in plan["sessions"]:
             add(plan["source_id"], {"id": item["id"], "plan_id": plan["id"], "title": item.get("preview") or plan["title"],
@@ -103,15 +108,17 @@ def upload_document(user: Owner, file: UploadFile = File(...)):
     payload = {"id": str(uuid4()), "user_id": user_id, "title": (file.filename or title).split("/")[-1].split("\\")[-1], "type": kind,
                "source_type": "document", "word_count": extractor_service.count_words(text),
                "size_bytes": len(text.encode("utf-8")), "status": "ready", "extracted_text": text}
-    execute(client.table("documents").insert(payload))
-    return document(client, user_id, payload["id"], full=True)
+    saved = execute(client.table("documents").insert(payload).select(FIELDS + ",extracted_text"))
+    if not saved:
+        raise HTTPException(503, "Could not verify that the document was saved. Please retry.")
+    return saved[0]
 
 
 @router.get("/{document_id}")
 def get_document(document_id: UUID, user: Owner):
     client, user_id = database(), owner(user)
     row = document(client, user_id, document_id, full=True)
-    materials, _ = saved_material(client, user_id)
+    materials, _ = saved_material(client, user_id, document_id=str(document_id))
     entries = materials.get(row["id"], [])
     return {**row, "materials": entries, "summary_id": next((item["id"] for item in entries if item["mode"] == "summary" and not item.get("plan_id")), None)}
 

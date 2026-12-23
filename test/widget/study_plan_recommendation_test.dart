@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:summarizeai/app/theme/app_spacing.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
 import 'package:summarizeai/core/network/dio_client.dart';
-import 'package:summarizeai/core/widgets/app_button.dart';
 import 'package:summarizeai/features/study_plan/data/repositories/api_study_plan_repository.dart';
 import 'package:summarizeai/features/study_plan/domain/models/study_plan_model.dart';
 import 'package:summarizeai/features/study_plan/domain/models/study_recommendation.dart';
@@ -103,7 +102,7 @@ void chooseSource(
 }
 
 Future<void> tapStep(WidgetTester tester, String label) async {
-  final button = find.text(label);
+  final button = label == 'Back' ? find.byTooltip('Back') : find.text(label);
   await tester.ensureVisible(button);
   await tester.tap(button);
   await tester.pumpAndSettle();
@@ -159,60 +158,20 @@ void main() {
       );
       await tester.pumpAndSettle();
       final card = find.byType(StudyRecommendationCard);
-      Finder inCard(Finder finder) =>
-          find.descendant(of: card, matching: finder);
-      final localizations = MaterialLocalizations.of(tester.element(card));
-      final end = DateTime(start.year, start.month, start.day + days - 1);
-      final dateRange = days == 1
-          ? localizations.formatShortMonthDay(start)
-          : '${localizations.formatShortMonthDay(start)} – ${localizations.formatShortMonthDay(end)}';
-      expect(inCard(find.text('Recommended Study Plan')), findsOneWidget);
-      expect(
-        inCard(find.text(days == 1 ? '1 day' : '$days days')),
-        findsOneWidget,
-      );
-      expect(inCard(find.text(dateRange)), findsOneWidget);
-      expect(inCard(find.text('$maximum reminders per day · ${days * 2} planned reminders')), findsOneWidget);
-      expect(
-        inCard(
-          find.text('${localizations.formatDecimal(words)} extracted words'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        inCard(find.textContaining(' topics')),
-        topics == null ? findsNothing : findsOneWidget,
-      );
-      expect(
-        inCard(find.text('Estimated ${complexity.toLowerCase()} complexity')),
-        findsOneWidget,
-      );
-      expect(inCard(find.text('Editable default window.')), findsNothing);
-      final cardRect = tester.getRect(card);
-      final button = inCard(find.byType(AppButton));
-      final buttonRect = tester.getRect(button);
-      final metrics = tester.getRect(inCard(find.textContaining('planned reminders')));
-      expect(
-        buttonRect.left - cardRect.left,
-        closeTo(cardRect.right - buttonRect.right, 0.01),
-      );
-      expect(buttonRect.left, metrics.left);
-      expect(
-        buttonRect.top,
-        greaterThan(
-          tester
-              .getBottomLeft(inCard(find.text('Why this recommendation?')))
-              .dy,
-        ),
-      );
-      await tapStep(tester, 'Why this recommendation?');
-      expect(inCard(find.text('Editable default window.')), findsOneWidget);
-      expect(inCard(find.text('Time window: 10:00 AM – 12:00 PM')), findsOneWidget);
-      expect(inCard(find.text('Minimum interval: $interval min')), findsOneWidget);
-      expect(inCard(find.text('2 learning items per session')), findsOneWidget);
-      expect(inCard(find.textContaining('Study days:')), findsOneWidget);
-      await tapStep(tester, 'Why this recommendation?');
-      expect(inCard(find.text('Editable default window.')), findsNothing);
+      final label = find.text('Recommended duration');
+      final duration = find.text(switch (days) {
+        1 => '1 day',
+        7 => '1 week',
+        14 => '2 weeks',
+        _ => '$days days',
+      });
+      final button = find.widgetWithText(OutlinedButton, 'Apply');
+      expect(label, findsOneWidget);
+      expect(duration, findsOneWidget);
+      expect(button, findsOneWidget);
+      expect(tester.getRect(card).contains(tester.getCenter(button)), isTrue);
+      expect(tester.getRect(duration).right, lessThanOrEqualTo(tester.getRect(button).left));
+      expect(find.text('Editable default window.'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -268,17 +227,15 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pumpAndSettle();
-        final title = tester.widget<Text>(find.textContaining(longName));
-        expect(title.overflow, TextOverflow.ellipsis);
-        expect(find.textContaining('740 extracted words'), findsWidgets);
+        expect(find.text('2 days'), findsOneWidget);
         expect(calls.single.path, '/study-plans/sources/source/recommendation');
         expect(calls.single.data, containsPair('content_type', mode.name));
         expect(calls.single.data, containsPair('timezone', 'Asia/Kathmandu'));
         expect(providers.read(_draft).startDate, isNull);
         expect(providers.read(_draft).maxNotifications, 3);
-        expect(find.text('Applied'), findsNothing);
+        expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Apply')).onPressed, isNotNull);
 
-        await tapStep(tester, 'Use Recommended');
+        await tapStep(tester, 'Apply');
         final applied = providers.read(_draft);
         expect(applied.startDate, start);
         expect(applied.endDate, DateTime(2032, 5, 5));
@@ -289,7 +246,7 @@ void main() {
         expect(applied.customIntervalUnit, StudyIntervalUnit.minutes);
         expect(applied.maxNotifications, 2);
         expect(applied.itemsPerSession, mode == LearningMode.summary ? 1 : 2);
-        expect(find.text('Applied'), findsOneWidget);
+        expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Apply')).onPressed, isNull);
         final footer = tester.getCenter(find.text('Continue')).dy;
         await tapStep(tester, 'Continue');
         await tapStep(tester, 'Continue');
@@ -301,12 +258,9 @@ void main() {
         for (var step = 0; step < 3; step++) {
           await tapStep(tester, 'Back');
         }
-        expect(find.text('Applied'), findsOneWidget);
+        expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Apply')).onPressed, isNull);
         expect(providers.read(_draft).startDate, start);
-        expect(
-          calls.every((item) => item.path.endsWith('/recommendation')),
-          isTrue,
-        );
+        expect(calls, hasLength(1));
         final overrideDate = start.add(const Duration(days: 8));
         final controller = providers.read(_draft.notifier);
         controller
@@ -343,7 +297,7 @@ void main() {
         expect(manual.intervalMinutes, 15);
         expect(manual.maxNotifications, 1);
         expect(manual.itemsPerSession, mode == LearningMode.summary ? 1 : 3);
-        expect(find.text('Use Recommended'), findsOneWidget);
+        expect(find.text('Apply'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
@@ -375,14 +329,9 @@ void main() {
       LearningMode.summary,
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('No suggested schedule fits yet.'), findsOneWidget);
-    final useRecommended = find.widgetWithText(AppButton, 'Use Recommended');
+    expect(find.text('Choose dates manually'), findsOneWidget);
+    final useRecommended = find.widgetWithText(OutlinedButton, 'Apply');
     expect(useRecommended, findsNothing);
-    await tapStep(tester, 'Why this recommendation?');
-    expect(
-      find.text('Choose a longer period to cover all sections.'),
-      findsOneWidget,
-    );
     await tapStep(tester, '1 Week');
     await tapStep(tester, 'Continue');
     expect(providers.read(_draft).totalDays, 7);
@@ -426,7 +375,7 @@ void main() {
         ..setIntervalMinutes(30)
         ..setNotificationCountInput('2');
       await tester.pumpAndSettle();
-      expect(find.textContaining('Analyzing'), findsOneWidget);
+      expect(find.text('Finding a duration…'), findsOneWidget);
       response.complete(
         StudyRecommendation.fromJson(fixture(requests.single, suggested)),
       );
@@ -435,7 +384,7 @@ void main() {
       expect(providers.read(_draft).maxNotifications, 2);
       chooseSource(controller, 'second', LearningMode.flashcards);
       await tester.pumpAndSettle();
-      expect(find.textContaining('915 extracted words'), findsWidgets);
+      expect(find.text('2 days'), findsOneWidget);
       expect(requests.map((key) => key.sourceId), ['first', 'second']);
       expect(providers.read(_draft).startDate, manual);
       expect(providers.read(_draft).activeStartHour, 11);
@@ -472,10 +421,10 @@ void main() {
     await tester.pumpAndSettle();
     now = DateTime(2032, 10, 5, 10, 3);
     await tester.pump(const Duration(seconds: 2));
-    await tapStep(tester, 'Use Recommended');
+    await tapStep(tester, 'Apply');
     expect(requests, 2);
     expect(providers.read(_draft).startDate, isNull);
-    await tapStep(tester, 'Use Recommended');
+    await tapStep(tester, 'Apply');
     expect(providers.read(_draft).startDate, tomorrow);
     await tester.pumpWidget(const SizedBox.shrink());
   });

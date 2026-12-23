@@ -43,10 +43,10 @@ Future<bool> confirmLibraryDeletion(BuildContext context, WidgetRef ref, {String
     ));
     if (accepted != true || !context.mounted || ref.read(authNotifierProvider).valueOrNull?.id != account.id) return false;
     await ref.read(documentsNotifierProvider.notifier).deleteConfirmed(ids, preview);
-    if (context.mounted) context.showSnackBar(documentId == null ? 'Library cleared.' : 'Document deleted.');
+    if (context.mounted) context.showSnackBar(documentId == null ? 'Library cleared.' : 'Document deleted.', tone: FeedbackTone.success);
     return true;
   } catch (_) {
-    if (context.mounted) context.showSnackBar('Could not complete Library deletion. Refresh and review the affected records again.');
+    if (context.mounted) context.showSnackBar('Could not complete Library deletion. Refresh and review the affected records again.', isError: true);
     return false;
   }
 }

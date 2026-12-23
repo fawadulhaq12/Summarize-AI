@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../shared/providers/core_providers.dart';
@@ -42,15 +43,21 @@ final studyRecommendationTimezoneProvider = Provider<Future<String> Function()>(
 final studyRecommendationProvider = FutureProvider.autoDispose
     .family<StudyRecommendation, StudyRecommendationKey>((ref, key) async {
       final api = ref.watch(studyPlanApiProvider);
+      final cancelToken = CancelToken();
+      ref.onDispose(cancelToken.cancel);
       final timezone = await ref.watch(studyRecommendationTimezoneProvider)();
-      return api.recommend(key.sourceId, key.mode, timezone);
+      return api.recommend(key.sourceId, key.mode, timezone,
+          cancelToken: cancelToken);
     });
 
 final configuredStudyRecommendationProvider = FutureProvider.autoDispose.family<StudyRecommendation, ({StudyRecommendationKey key, String settings})>((ref, input) async {
   final api = ref.watch(studyPlanApiProvider);
+  final cancelToken = CancelToken();
+  ref.onDispose(cancelToken.cancel);
   final timezone = await ref.watch(studyRecommendationTimezoneProvider)();
   return api.recommend(input.key.sourceId, input.key.mode, timezone,
-      preferences: Map<String, dynamic>.from(jsonDecode(input.settings) as Map));
+      preferences: Map<String, dynamic>.from(jsonDecode(input.settings) as Map),
+      cancelToken: cancelToken);
 });
 
 String _planId() {
@@ -67,10 +74,31 @@ String _planId() {
 class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
   final Ref _ref;
   bool _editing = false;
+  StudyPlanModel? _originalPlan;
   bool _saving = false;
+  bool _creationUnconfirmed = false;
+  String? _submissionOwner;
+  bool get creationUnconfirmed => _creationUnconfirmed;
   List<DateTime> _savedSchedule = const [];
 
   List<DateTime> get savedSchedule => _savedSchedule;
+
+  bool get remindersOnlyChanged {
+    final original = _originalPlan;
+    if (original == null || original.notificationsEnabled == state.notificationsEnabled) return false;
+    final a = original;
+    final b = state;
+    return a.documentId == b.documentId && a.contentType == b.contentType &&
+        a.effectiveStartDate == b.effectiveStartDate && a.effectiveEndDate == b.effectiveEndDate &&
+        setEquals(a.weekdays, b.weekdays) && setEquals(a.selectedTopics, b.selectedTopics) &&
+        a.activeStartHour == b.activeStartHour && a.activeStartMinute == b.activeStartMinute &&
+        a.activeEndHour == b.activeEndHour && a.activeEndMinute == b.activeEndMinute &&
+        a.intervalMinutes == b.intervalMinutes && a.customIntervalUnit == b.customIntervalUnit &&
+        a.maxNotifications == b.maxNotifications && a.quizQuestionCount == b.quizQuestionCount &&
+        a.quizDifficulty == b.quizDifficulty && a.difficultyLocked == b.difficultyLocked &&
+        a.quizQuestionType == b.quizQuestionType && a.flashcardCount == b.flashcardCount &&
+        a.summaryLength == b.summaryLength && a.keyPointCount == b.keyPointCount;
+  }
 
   StudyPlanSetupNotifier(this._ref, String? documentId)
     : super(StudyPlanModel(
@@ -84,10 +112,16 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     final loaded = await _ref.read(studyPlanApiProvider).getPlan(id);
     if (!mounted) return;
     _editing = true;
+    _originalPlan = loaded;
     state = loaded;
   }
 
-  Future<void> prepareSource({UploadFileInfo? file, String? documentId, String? summaryId}) async {
+  Future<void> prepareSource({
+    UploadFileInfo? file,
+    String? documentId,
+    String? summaryId,
+    void Function(int sent, int total)? onSendProgress,
+  }) async {
     final repository = _ref.read(studyPlanRepositoryProvider);
     if (repository is! ApiStudyPlanRepository && documentId != null) {
       final existing = await repository.getStudyPlanForDocument(documentId);
@@ -98,6 +132,7 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     }
     final source = await _ref.read(studyPlanApiProvider).prepare(
       file: file, documentId: documentId, summaryId: summaryId,
+      onSendProgress: onSendProgress,
     );
     if (!mounted) return;
     setDocument(
@@ -108,7 +143,7 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
       wordCount: source.words,
       topics: source.topicIds.keys.toList(),
     );
-    state = state.copyWith(topicIds: source.topicIds, topicRequirements: source.topicRequirements, topicWordCounts: source.topicWordCounts);
+    state = state.copyWith(topicIds: source.topicIds, topicRequirements: source.topicRequirements, topicWordCounts: source.topicWordCounts, topicDistinctItems: source.topicDistinctItems, topicEvidence: source.topicEvidence);
     _ref.invalidate(documentsNotifierProvider);
     _ref.invalidate(documentDetailsProvider(source.id));
   }
@@ -151,7 +186,9 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
   void setDateRange(DateTime? start, DateTime? end) {
     final rules = currentStudySchedule(_ref);
     if ((start != null && !rules.allowsDate(start)) ||
-        (end != null && !rules.allowsDate(end))) {
+        (end != null && !rules.allowsDate(end)) ||
+        (start != null && end != null &&
+            StudyScheduleRules.day(end).isBefore(StudyScheduleRules.day(start)))) {
       return;
     }
     final applicable = StudyPlanModel.weekdaysInRange(start, end);
@@ -211,9 +248,26 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     state = state.copyWith(weekdays: days, confirmedSlots: const []);
   }
 
+  void selectAllStudyDays() {
+    final days = state.applicableWeekdays;
+    if (days.isEmpty || setEquals(days, state.weekdays)) return;
+    state = state.copyWith(weekdays: days, confirmedSlots: const []);
+  }
+
   void setIntervalMinutes(int minutes) {
     if (state.customIntervalUnit == null && state.intervalMinutes == minutes) return;
     state = state.copyWith(intervalMinutes: minutes, confirmedSlots: const []);
+  }
+
+  void setCustomInterval(StudyIntervalUnit unit, String input) {
+    if (state.customIntervalUnit == unit && state.customIntervalInput == input) {
+      return;
+    }
+    state = state.copyWith(
+      customIntervalUnit: unit,
+      customIntervalInput: input,
+      confirmedSlots: const [],
+    );
   }
 
   void selectCustomInterval() {
@@ -310,12 +364,64 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
     state = state.copyWith(keyPointCount: count);
   }
 
+  Future<void> warmFirstSession({CancelToken? cancelToken}) async {
+    final repo = _ref.read(studyPlanRepositoryProvider);
+    final draft = state;
+    if (_editing || repo is! ApiStudyPlanRepository || draft.documentId == null ||
+        draft.selectedTopics.isEmpty || !draft.selectedTopics.every(draft.topicIds.containsKey)) {
+      return;
+    }
+    final rules = currentStudySchedule(_ref);
+    final preview = rules.preview(draft);
+    if (preview.error != null || preview.sessionCount < 2 ||
+        preview.slots.first.isAfter(rules.now.add(const Duration(minutes: 3)))) {
+      return;
+    }
+    try {
+      final timezone = await StudyReminders.timezone();
+      if (mounted && identical(draft, state) && cancelToken?.isCancelled != true) {
+        await repo.warmFirstSession(draft, timezone, cancelToken: cancelToken);
+      }
+    } on Exception catch (error) {
+      debugPrint('Study preview preparation deferred: ${error.runtimeType}');
+    }
+  }
+
   Future<bool> savePlan({void Function(StudySaveStage)? onStage}) async {
     if (_saving || state.contentType == null) return false;
     final repo = _ref.read(studyPlanRepositoryProvider);
     final config = state;
     _saving = true;
+    final owner = _ref.read(authNotifierProvider).valueOrNull?.id;
+    void publishReceipt(List<ReviewEventModel> events) {
+      if (mounted && owner != null && _ref.read(authNotifierProvider).valueOrNull?.id == owner) {
+        _ref.read(_savedPlanReceiptProvider(owner).notifier).state =
+            (events: events, expires: DateTime.now().add(const Duration(seconds: 20)));
+      }
+    }
     try {
+      if (_creationUnconfirmed && repo is ApiStudyPlanRepository) {
+        if (owner != _submissionOwner) throw const StudyPlanAuthException();
+        final events = await repo.reconcileCreation(config.id);
+        if (!mounted) return false;
+        _creationUnconfirmed = false;
+        if (events != null) {
+          _savedSchedule = events.map((event) => event.scheduledDateTime).toList();
+          _editing = true;
+          publishReceipt(events);
+          _ref.invalidate(calendarEventsProvider);
+          return true;
+        }
+      }
+      if (remindersOnlyChanged && repo is ApiStudyPlanRepository) {
+        onStage?.call(StudySaveStage.updating);
+        _savedSchedule = await repo.setPlanReminders(config.id, config.notificationsEnabled);
+        if (mounted) {
+          _originalPlan = config;
+          _ref.invalidate(calendarEventsProvider);
+        }
+        return true;
+      }
       final rules = currentStudySchedule(_ref);
       final issue = rules.windowError(config);
       if (issue != null) throw StudyPlanRequestException(issue);
@@ -329,15 +435,18 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
         final zone = await StudyReminders.timezone();
         if (!mounted) return false;
         final rules = currentStudySchedule(_ref);
-        final issue = rules.dateError(config) ?? rules.windowError(config);
+        final preview = rules.preview(config);
+        final issue = preview.error ?? (preview.needsConfirmation(config)
+            ? 'The available reminders changed. Review and confirm the schedule in Step 5.'
+            : null);
         if (issue != null) throw StudyPlanRequestException(issue);
         _savedSchedule = await repo.submit(
-          config,
+          config.copyWith(confirmedSlots: preview.timestamps),
           zone,
           editing: _editing,
           deviceTime: rules.now,
           onStage: onStage,
-          shouldPoll: () => mounted,
+          onPersisted: publishReceipt,
         );
         _editing = true;
       } else {
@@ -352,6 +461,13 @@ class StudyPlanSetupNotifier extends StateNotifier<StudyPlanModel> {
         }
       }
       return true;
+    } on StudyPlanUnconfirmedException {
+      _creationUnconfirmed = true;
+      _submissionOwner = owner;
+      rethrow;
+    } on StudyPlanCreationFailedException {
+      _creationUnconfirmed = false;
+      rethrow;
     } finally {
       _saving = false;
     }
@@ -425,6 +541,13 @@ final calendarViewNotifierProvider =
       return CalendarViewNotifier();
     });
 
+// Only a completion acknowledged by the server can enter this account-scoped cache.
+final confirmedStudyCompletionsProvider = StateProvider.family<Set<String>, String?>((ref, owner) => const {});
+
+final _savedPlanReceiptProvider = StateProvider.family<({List<ReviewEventModel> events, DateTime expires})?, String>(
+  (ref, owner) => null,
+);
+
 final calendarEventsProvider = FutureProvider<List<ReviewEventModel>>((
   ref,
 ) async {
@@ -433,5 +556,32 @@ final calendarEventsProvider = FutureProvider<List<ReviewEventModel>>((
       ref.watch(authNotifierProvider.select((state) => state.valueOrNull?.id)) == null) {
     return [];
   }
+  if (repo is ApiStudyPlanRepository) {
+    final cancelToken = CancelToken();
+    ref.onDispose(cancelToken.cancel);
+    return repo.getReviewEvents(cancelToken: cancelToken);
+  }
   return repo.getReviewEvents();
+});
+
+final syncedStudyEventsProvider = Provider<AsyncValue<List<ReviewEventModel>>>((ref) {
+  final owner = ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id));
+  final confirmed = ref.watch(confirmedStudyCompletionsProvider(owner));
+  final calendar = ref.watch(calendarEventsProvider);
+  final receipt = owner == null ? null : ref.watch(_savedPlanReceiptProvider(owner));
+  final visible = calendar.isLoading && receipt != null && receipt.expires.isAfter(DateTime.now())
+      ? AsyncData([...receipt.events, ...?calendar.valueOrNull])
+      : calendar;
+  return visible.whenData((events) {
+    final sessions = <String, ReviewEventModel>{};
+    for (final event in events) {
+      final key = event.sessionKey;
+      if (sessions[key]?.status == ReviewSessionStatus.completed) continue;
+      final canComplete = event.planStatus != 'deleted' && event.status != ReviewSessionStatus.cancelled;
+      sessions[key] = canComplete && confirmed.contains(key)
+          ? event.copyWith(status: ReviewSessionStatus.completed)
+          : event;
+    }
+    return sessions.values.toList(growable: false);
+  });
 });

@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 
 enum RecallItemType {
@@ -27,9 +28,9 @@ enum RecallItemType {
       case RecallItemType.keyConcept:
         return Icons.lightbulb_rounded;
       case RecallItemType.mcqChallenge:
-        return Icons.quiz_rounded;
+        return LearningCategoryIcons.quiz;
       case RecallItemType.flashcard:
-        return Icons.style_rounded;
+        return LearningCategoryIcons.flashcards;
       case RecallItemType.weakConcept:
         return Icons.warning_amber_rounded;
       case RecallItemType.dailyReport:

@@ -50,6 +50,9 @@ void main() {
             name: RouteNames.studyPlanSetup,
             builder: (context, state) {
               final extra = state.extra as Map<String, dynamic>?;
+              expect(state.uri.queryParameters['id'], mockSummary.documentId);
+              expect(state.uri.queryParameters['summaryId'], mockSummary.id);
+              expect(state.uri.queryParameters['step'], '1');
               final step = extra?['step'] as int? ?? 0;
               final title = extra?['title'] as String?;
               return Scaffold(
@@ -94,9 +97,7 @@ void main() {
             return notifier;
           }),
         ],
-        child: MaterialApp.router(
-          routerConfig: router,
-        ),
+        child: MaterialApp.router(routerConfig: router),
       );
     }
 
@@ -112,18 +113,15 @@ void main() {
         await tester.pumpAndSettle();
 
         // Verify summary screen is visible
-        expect(find.text('Generated Summary'), findsOneWidget);
-        expect(find.text('Schedule Notifications'), findsOneWidget);
+        expect(find.text('Summary'), findsOneWidget);
+        expect(find.text('Create study plan'), findsOneWidget);
 
         // Tap Schedule Notifications
-        await tester.tap(find.text('Schedule Notifications'));
+        await tester.tap(find.text('Create study plan'));
         await tester.pumpAndSettle();
 
         // Verify direct landing on Step 1 configuration without returning to upload screen
-        expect(
-          find.text('Landed on Study Plan Setup Step 1'),
-          findsOneWidget,
-        );
+        expect(find.text('Landed on Study Plan Setup Step 1'), findsOneWidget);
         expect(
           find.text('Preloaded: Deep Learning and Neural Architecture.pptx'),
           findsOneWidget,

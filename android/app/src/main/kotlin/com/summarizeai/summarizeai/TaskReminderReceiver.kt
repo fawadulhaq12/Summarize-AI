@@ -53,6 +53,18 @@ internal object TaskAlarms {
     }
 
     private fun scheduled(context: Context) = JSONObject(prefs(context).getString("tasks", "{}") ?: "{}")
+    private fun history(context: Context, owner: String) = JSONObject(prefs(context).getString("history.$owner", "{}") ?: "{}")
+    private fun historyKey(id: String, at: Long) = "task:$id:$at"
+
+    fun inboxHistory(context: Context, owner: String?): List<Map<String, Any>> {
+        if (owner == null || prefs(context).getString("owner", null) != owner) return emptyList()
+        val records = history(context, owner)
+        return records.keys().asSequence().mapNotNull { key ->
+            val record = records.optJSONObject(key) ?: return@mapNotNull null
+            mapOf("id" to key, "task_id" to record.getString("task_id"),
+                "received_ms" to record.getLong("received_ms"), "read" to record.optBoolean("read"))
+        }.toList()
+    }
     private fun tag(id: String) = "task:$id"
 
     private fun alarmIntent(context: Context, id: String) =
@@ -129,6 +141,7 @@ internal object TaskAlarms {
             data = Uri.Builder().scheme("summarizeai").authority("open-task").appendPath(id).build()
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("owner", owner)
+            putExtra("at", at)
         }
         val pending = PendingIntent.getActivity(context, 0, open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -152,16 +165,25 @@ internal object TaskAlarms {
             .setAutoCancel(true)
             .build()
         notifications(context).notify(tag(id), NOTIFICATION_ID, notification)
+        val records = history(context, owner)
+        val key = historyKey(id, at)
+        if (!records.has(key)) {
+            records.put(key, JSONObject().put("task_id", id).put("received_ms", now).put("read", false))
+            prefs(context).edit().putString("history.$owner", records.toString()).apply()
+        }
     }
 
     @Suppress("DEPRECATION")
     private fun builder(context: Context): Notification.Builder =
         if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
 
-    fun rememberTap(context: Context, owner: String, task: String, complete: Boolean) {
+    fun rememberTap(context: Context, owner: String, task: String, complete: Boolean, at: Long) {
         val preferences = prefs(context)
         if (preferences.getString("owner", null) == owner) {
-            preferences.edit().putString("pending_owner", owner).putString("pending_task", task).putBoolean("pending_complete", complete).apply()
+            val records = history(context, owner)
+            records.optJSONObject(historyKey(task, at))?.put("read", true)
+            preferences.edit().putString("pending_owner", owner).putString("pending_task", task).putBoolean("pending_complete", complete)
+                .putString("history.$owner", records.toString()).apply()
         }
     }
 

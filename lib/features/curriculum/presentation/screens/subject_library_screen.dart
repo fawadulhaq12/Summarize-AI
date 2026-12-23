@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -160,19 +161,44 @@ class SubjectLibraryScreen extends ConsumerWidget {
                           _showDeleteConfirmation(context, ref, subject),
                       onExplore: () async {
                         try {
-                          final documents = await ref.read(documentsNotifierProvider.future);
+                          final documents = await ref.read(
+                            documentsNotifierProvider.future,
+                          );
                           if (!context.mounted) return;
                           if (documents.isEmpty) {
                             context.goNamed(RouteNames.documents);
                             return;
                           }
-                          final selected = await showDialog<String>(context: context, builder: (dialog) => SimpleDialog(
-                            title: Text('Choose study material for ${subject.name}'),
-                            children: documents.map((doc) => SimpleDialogOption(onPressed: () => Navigator.pop(dialog, doc.id), child: Text(doc.title))).toList(),
-                          ));
-                          if (selected != null && context.mounted) context.pushNamed(RouteNames.chapters, pathParameters: {'id': selected});
+                          final selected = await showDialog<String>(
+                            context: context,
+                            builder: (dialog) => SimpleDialog(
+                              title: Text(
+                                'Choose study material for ${subject.name}',
+                              ),
+                              children: documents
+                                  .map(
+                                    (doc) => SimpleDialogOption(
+                                      onPressed: () =>
+                                          Navigator.pop(dialog, doc.id),
+                                      child: Text(doc.title),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          );
+                          if (selected != null && context.mounted) {
+                            context.pushNamed(
+                              RouteNames.chapters,
+                              pathParameters: {'id': selected},
+                            );
+                          }
                         } catch (_) {
-                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not load your documents. Please try again.')));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showFeedback(
+                              'Could not load your documents. Please try again.',
+                              tone: FeedbackTone.error,
+                            );
+                          }
                         }
                       },
                     );
@@ -301,10 +327,9 @@ class SubjectLibraryScreen extends ConsumerWidget {
                         colorValue: selectedColor,
                       );
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Subject "$name" created successfully!'),
-                      ),
+                    ScaffoldMessenger.of(context).showFeedback(
+                      'Subject "$name" created successfully!',
+                      tone: FeedbackTone.success,
                     );
                   }
                 },
@@ -459,8 +484,9 @@ class SubjectLibraryScreen extends ConsumerWidget {
                   .read(subjectsNotifierProvider.notifier)
                   .deleteSubject(subject.id);
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Subject "${subject.name}" deleted.')),
+                ScaffoldMessenger.of(context).showFeedback(
+                  'Subject "${subject.name}" deleted.',
+                  tone: FeedbackTone.success,
                 );
               }
             },

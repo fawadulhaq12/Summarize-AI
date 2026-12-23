@@ -5,9 +5,9 @@ class ApiEndpoints {
   ApiEndpoints._();
 
   /// Resolves the base URL dynamically based on platform and `--dart-define=API_BASE_URL`.
-  /// Android emulator maps `10.0.2.2` to host machine `127.0.0.1`.
+  /// Development Android builds use ADB reverse on both phones and emulators.
   /// A deployed web build can use a same-origin path such as `/api/v1`.
-  /// Web and other platforms otherwise use `127.0.0.1` (localhost).
+  /// Deployed web builds default to same-origin HTTPS.
   static String get baseUrl {
     const definedUrl = String.fromEnvironment('API_BASE_URL');
     if (definedUrl.isNotEmpty) {
@@ -17,11 +17,19 @@ class ApiEndpoints {
       return definedUrl;
     }
 
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000/api/v1';
+    if (kIsWeb &&
+        !const {'localhost', '127.0.0.1', '::1'}.contains(Uri.base.host)) {
+      return Uri.base.resolve('/api/v1').toString();
     }
     return 'http://127.0.0.1:8000/api/v1';
   }
+
+  static bool usesAndroidReverse(Uri uri) =>
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      uri.scheme == 'http' &&
+      uri.port == 8000 &&
+      const {'127.0.0.1', 'localhost'}.contains(uri.host);
 
   // Auth endpoints
   static const String login = '/auth/login';

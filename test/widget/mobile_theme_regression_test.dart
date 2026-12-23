@@ -16,6 +16,8 @@ import 'package:summarizeai/features/dashboard/presentation/screens/dashboard_sc
 import 'package:summarizeai/features/navigation/presentation/widgets/app_bottom_nav.dart';
 import 'package:summarizeai/features/notifications/presentation/providers/notifications_provider.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_plan_provider.dart';
+import 'package:summarizeai/features/study_plan/domain/models/review_event_model.dart';
+import 'package:summarizeai/features/study_plan/domain/models/study_plan_model.dart';
 import 'package:summarizeai/features/study_plan/presentation/screens/revision_calendar_screen.dart';
 import 'package:summarizeai/shared/providers/theme_provider.dart';
 
@@ -277,5 +279,43 @@ void main() {
     expect(loads, 2);
     expect(find.text('No study plans yet.'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Study Planner keeps its loaded schedule during failed resume', (
+    tester,
+  ) async {
+    var loads = 0;
+    final now = DateTime.now();
+    final event = ReviewEventModel(
+      id: 'event',
+      planId: 'plan',
+      documentId: 'source',
+      documentTitle: 'Saved study material',
+      mode: LearningMode.summary,
+      scheduledDateTime: now,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authNotifierProvider.overrideWith(_SignedOut.new),
+          calendarEventsProvider.overrideWith((ref) async {
+            if (++loads == 2) throw Exception('Offline');
+            return [event];
+          }),
+        ],
+        child: const MaterialApp(home: RevisionCalendarScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Saved study material'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Saved study material'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(loads, 3);
+    expect(find.text('Saved study material'), findsOneWidget);
   });
 }

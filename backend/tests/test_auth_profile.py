@@ -1,8 +1,10 @@
 import io
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from app.core.security import get_current_user
 from app.main import app
+from app.services import profile_service
 
 client = TestClient(app)
 
@@ -16,6 +18,55 @@ MOCK_USER = {
 
 def override_get_current_user():
     return MOCK_USER
+
+
+def test_configured_profile_storage_failure_is_not_reported_as_success(monkeypatch):
+    monkeypatch.setattr(profile_service, "is_supabase_configured", lambda: True)
+
+    def denied():
+        raise RuntimeError("storage access denied")
+
+    monkeypatch.setattr(profile_service, "get_supabase_admin_client", denied)
+    with pytest.raises(HTTPException) as read_error:
+        profile_service.get_or_create_profile(MOCK_USER["id"], MOCK_USER["email"])
+    assert read_error.value.status_code == 503
+    with pytest.raises(HTTPException) as write_error:
+        profile_service.update_profile(MOCK_USER["id"], {"theme_mode": "dark"})
+    assert write_error.value.status_code == 503
+
+
+def test_profile_initialization_keeps_row_created_by_concurrent_request(monkeypatch):
+    from types import SimpleNamespace
+
+    existing = {"id": MOCK_USER["id"], "email": MOCK_USER["email"], "full_name": "Saved name"}
+
+    class Table:
+        response = None
+        reads = 0
+
+        def select(self, columns):
+            assert columns == "*"
+            self.reads += 1
+            self.response = [] if self.reads == 1 else [existing]
+            return self
+
+        def eq(self, field, value):
+            assert (field, value) == ("id", MOCK_USER["id"])
+            return self
+
+        def upsert(self, row, *, on_conflict, ignore_duplicates):
+            assert row["id"] == MOCK_USER["id"]
+            assert on_conflict == "id" and ignore_duplicates
+            self.response = []
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=self.response)
+
+    table = Table()
+    monkeypatch.setattr(profile_service, "is_supabase_configured", lambda: True)
+    monkeypatch.setattr(profile_service, "get_supabase_admin_client", lambda: SimpleNamespace(table=lambda _: table))
+    assert profile_service.get_or_create_profile(MOCK_USER["id"], MOCK_USER["email"]).full_name == "Saved name"
 
 
 def test_protected_endpoints_require_auth():
@@ -274,15 +325,15 @@ def test_authenticated_profile_and_settings_endpoints():
         )
         assert bad_avatar_resp.status_code == 400
 
-        # POST profile/avatar - Accept PNG
+        # A valid upload must fail honestly when durable storage is unavailable.
         png_file = io.BytesIO(b"\x89PNG\r\n\x1a\n" + b"\x00" * 100)
         avatar_resp = client.post(
             "/api/v1/profile/avatar",
             files={"file": ("avatar.png", png_file, "image/png")},
         )
-        assert avatar_resp.status_code == 200
-        avatar_data = avatar_resp.json()
-        assert avatar_data["avatar_url"] is not None
+        assert avatar_resp.status_code == 503
+        assert client.patch("/api/v1/profile/me", json={"avatar_url": ""}).status_code == 503
+        assert client.patch("/api/v1/profile/me", json={"avatar_url": "https://example.com/photo.png"}).status_code == 400
 
         # POST auth/logout
         logout_resp = client.post("/api/v1/auth/logout")

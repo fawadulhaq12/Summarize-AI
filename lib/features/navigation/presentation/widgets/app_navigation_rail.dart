@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_brand_mark.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -103,25 +104,20 @@ class AppNavigationRail extends ConsumerWidget {
             padding: const EdgeInsets.all(AppSpacing.lg),
             child: Row(
               children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
-                    borderRadius: AppSpacing.roundedSm,
-                  ),
-                  child: const Icon(
-                    Icons.psychology_rounded,
-                    color: Colors.white,
-                    size: 24,
-                  ),
-                ),
+                const AppBrandMark(size: 38),
                 const SizedBox(width: AppSpacing.sm),
-                Text(
-                  'RecallAI',
-                  style: AppTypography.of(context).headlineMedium!.copyWith(
-                    color: AppColors.of(context).primaryAccent,
-                    fontWeight: FontWeight.w800,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      'Summarize AI',
+                      style: AppTypography.of(context).headlineMedium!.copyWith(
+                        color: AppColors.of(context).primaryAccent,
+                        fontWeight: FontWeight.w800,
+                      ),
+                      maxLines: 1,
+                    ),
                   ),
                 ),
               ],

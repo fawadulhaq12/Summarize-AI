@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:summarizeai/core/storage/storage_service.dart';
+import 'package:summarizeai/features/settings/presentation/providers/settings_provider.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
 import 'package:summarizeai/features/concepts/data/repositories/mock_concepts_repository.dart';
 import 'package:summarizeai/features/concepts/presentation/providers/concepts_provider.dart';
@@ -114,6 +117,8 @@ QuizSession createSampleSession({
   );
 }
 
+late StorageService _taskFixtureStorage;
+
 Widget wrapWithProviders(
   Widget child, {
   TestDocumentsRepository? docsRepo,
@@ -136,6 +141,9 @@ Widget wrapWithProviders(
       studyPlanRepositoryProvider.overrideWithValue(sRepo),
       tasksRepositoryProvider.overrideWithValue(tRepo),
       tasksOwnerProvider.overrideWithValue('task-fixture-owner'),
+      notificationPreferenceProvider.overrideWith(
+        (_) => NotificationPreferenceNotifier(_taskFixtureStorage),
+      ),
       conceptsRepositoryProvider.overrideWithValue(MockConceptsRepository()),
     ],
     child: MaterialApp(theme: AppTheme.lightTheme, home: child),
@@ -144,6 +152,10 @@ Widget wrapWithProviders(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    _taskFixtureStorage = StorageService(await SharedPreferences.getInstance());
+  });
 
   group('Screens 17-24 Widget Tests', () {
     testWidgets(
@@ -288,7 +300,7 @@ void main() {
 
         expect(find.text('Create Study Plan'), findsOneWidget);
         expect(find.text('Step 1 of 7'), findsOneWidget);
-        expect(find.text('Add Study Material'), findsOneWidget);
+        expect(find.text('Add study material'), findsOneWidget);
       },
     );
 
@@ -306,17 +318,18 @@ void main() {
     );
 
     testWidgets(
-      'Screen 24: Tasks Screen renders progress, overdue banner, filter chips, and Add Task FAB',
+      'Screen 24: Tasks Screen renders daily progress, filters and Add Task action',
       (tester) async {
         await tester.pumpWidget(wrapWithProviders(const TasksScreen()));
         await tester.pumpAndSettle();
 
         expect(find.text('Daily Tasks'), findsOneWidget);
-        expect(find.text('Daily Progress'), findsOneWidget);
+        expect(find.text('Daily progress'), findsOneWidget);
+        expect(find.text('1 of 3 completed'), findsOneWidget);
         expect(find.text('Add Task'), findsOneWidget);
         expect(find.text('All'), findsOneWidget);
-        expect(find.text('Pending'), findsOneWidget);
-        expect(find.text('Completed'), findsOneWidget);
+        expect(find.text('Pending'), findsNWidgets(2));
+        expect(find.text('Completed'), findsNWidgets(2));
         expect(find.textContaining('Biological Neural Models'), findsOneWidget);
       },
     );

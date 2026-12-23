@@ -3,6 +3,7 @@ package com.summarizeai.summarizeai
 import androidx.annotation.NonNull
 import android.Manifest
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +18,14 @@ class MainActivity : FlutterActivity() {
     private var taskReminderChannel: MethodChannel? = null
     private var permissionResult: MethodChannel.Result? = null
     private var permissionCheck: (() -> Boolean)? = null
+    private val studyProgressListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == StudyAlarms.QUIZ_SAVED) reminderChannel?.invokeMethod("quizSaved", null)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        StudyAlarms.preferences(this).unregisterOnSharedPreferenceChangeListener(studyProgressListener)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         rememberTap(intent)
@@ -34,7 +43,7 @@ class MainActivity : FlutterActivity() {
         if (intent != null && (intent.action == TaskAlarms.TAP || intent.action == TaskAlarms.COMPLETE_TAP)) {
             val owner = intent.getStringExtra("owner")
             val task = intent.data?.lastPathSegment
-            if (owner != null && task != null) TaskAlarms.rememberTap(this, owner, task, intent.action == TaskAlarms.COMPLETE_TAP)
+            if (owner != null && task != null) TaskAlarms.rememberTap(this, owner, task, intent.action == TaskAlarms.COMPLETE_TAP, intent.getLongExtra("at", -1))
             intent.action = null
             intent.data = null
             return
@@ -42,7 +51,9 @@ class MainActivity : FlutterActivity() {
         if (intent?.action != StudyAlarms.TAP) return
         val plan = intent.getStringExtra("planId") ?: return
         val session = intent.getStringExtra("sessionId") ?: return
-        StudyAlarms.preferences(this).edit().putString("pending", "$plan/$session").commit()
+        val question = intent.getStringExtra("questionId")?.takeIf { it.isNotEmpty() }
+        val pending = if (question == null) "$plan/$session" else "$plan/$session/$question"
+        StudyAlarms.preferences(this).edit().putString("pending", pending).commit()
         intent.action = null
         intent.data = null
     }
@@ -51,6 +62,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         GeneratedPluginRegistrant.registerWith(flutterEngine)
         reminderChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "summarizeai/study_reminders")
+        StudyAlarms.preferences(this).registerOnSharedPreferenceChangeListener(studyProgressListener)
         reminderChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "timezone" -> result.success(TimeZone.getDefault().id)
@@ -101,6 +113,7 @@ class MainActivity : FlutterActivity() {
                     result.error("TASK_REMINDERS_FAILED", "Android could not register task reminders.", null)
                 }
                 "consumeTap" -> result.success(TaskAlarms.consumeTap(this, call.arguments<String>()))
+                "history" -> result.success(TaskAlarms.inboxHistory(this, call.arguments<String>()))
                 else -> result.notImplemented()
             }
         }

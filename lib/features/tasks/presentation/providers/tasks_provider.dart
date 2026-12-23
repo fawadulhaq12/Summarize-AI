@@ -162,7 +162,6 @@ class TasksNotifier extends StateNotifier<TasksState> {
 
   void _watchClock() {
     _clockTimer?.cancel();
-    if (state.tasks.isEmpty) return;
     final current = now();
     final tomorrow = DateTime(current.year, current.month, current.day + 1);
     // Also poll for manual clock or timezone changes while the app remains open.
@@ -254,17 +253,30 @@ class TasksNotifier extends StateNotifier<TasksState> {
     );
   });
 
-  Future<bool> setTaskCompleted(String id, bool completed) =>
-      _mutate(id, () async {
+  Future<bool> setTaskCompleted(String id, bool completed) async {
+    if (!mounted) return false;
+    final previous = state.tasks.where((task) => task.id == id).firstOrNull;
+    if (previous == null || previous.isCompleted == completed) return false;
+    return _mutate(id, () async {
+      _replaceTask(previous.withCompletion(completed, now()));
+      try {
         final saved = await _repository.setTaskCompleted(id, completed);
-        if (!mounted) return;
-        state = state.copyWith(
-          tasks: List.unmodifiable(
-            state.tasks.map((task) => task.id == id ? saved : task),
-          ),
-          now: now(),
-        );
-      });
+        if (mounted) _replaceTask(saved);
+      } catch (_) {
+        if (mounted) _replaceTask(previous);
+        rethrow;
+      }
+    });
+  }
+
+  void _replaceTask(TaskModel record) {
+    state = state.copyWith(
+      tasks: List.unmodifiable(
+        state.tasks.map((task) => task.id == record.id ? record : task),
+      ),
+      now: now(),
+    );
+  }
 
   Future<bool> _mutate(String id, Future<void> Function() operation) async {
     if (!mounted ||

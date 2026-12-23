@@ -30,8 +30,8 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
     final lengthMode = length == SummaryLength.short
         ? 'short'
         : length == SummaryLength.long
-            ? 'lengthy'
-            : 'medium';
+        ? 'lengthy'
+        : 'medium';
 
     try {
       final formData = FormData();
@@ -63,20 +63,21 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
       }
 
       if (fileBytes != null && fileBytes.isNotEmpty) {
-        final name = fileName ?? (documentTitle.isNotEmpty ? documentTitle : 'document.pdf');
+        final name =
+            fileName ??
+            (documentTitle.isNotEmpty ? documentTitle : 'document.pdf');
         formData.files.add(
-          MapEntry(
-            'file',
-            MultipartFile.fromBytes(fileBytes, filename: name),
-          ),
+          MapEntry('file', MultipartFile.fromBytes(fileBytes, filename: name)),
         );
       } else if (webUrl != null && webUrl.trim().isNotEmpty) {
         formData.fields.add(MapEntry('url', webUrl.trim()));
-      } else if (sourceType == SummarySourceType.document && RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(documentId) && rawText != null) {
+      } else if (sourceType == SummarySourceType.document &&
+          RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(documentId)) {
         formData.fields.add(MapEntry('source_document_id', documentId));
       } else if (rawText != null && rawText.trim().isNotEmpty) {
         final trimmed = rawText.trim();
-        final isHttpUrl = (trimmed.startsWith('http://') || trimmed.startsWith('https://')) &&
+        final isHttpUrl =
+            (trimmed.startsWith('http://') || trimmed.startsWith('https://')) &&
             !trimmed.contains('\n') &&
             !trimmed.contains(' ');
         if (isHttpUrl) {
@@ -107,8 +108,10 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
         final data = response.data as Map<String, dynamic>;
         final id = data['id'];
         final overview = data['overview'];
-        if (id is! String || id.trim().isEmpty ||
-            overview is! String || overview.trim().isEmpty ||
+        if (id is! String ||
+            id.trim().isEmpty ||
+            overview is! String ||
+            overview.trim().isEmpty ||
             data['key_points'] is! List) {
           throw const FormatException(
             'The server returned an incomplete summary. Please try again.',
@@ -122,7 +125,9 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
         );
         return summary;
       }
-      throw Exception('Server returned unexpected status code: ${response.statusCode}');
+      throw Exception(
+        'Server returned unexpected status code: ${response.statusCode}',
+      );
     } catch (e, stack) {
       developer.log(
         'Summarizer API failed: $e',
@@ -135,20 +140,25 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
         String? serverError;
         final resData = e.response?.data;
         if (e.response?.statusCode == 401 || e.response?.statusCode == 403) {
-          serverError = 'Your session could not be verified. Sign in again and retry.';
+          serverError =
+              'Your session could not be verified. Sign in again and retry.';
         } else if (resData is Map && resData['detail'] is String) {
           serverError = resData['detail'] as String;
         } else if (e.type == DioExceptionType.receiveTimeout ||
             e.type == DioExceptionType.sendTimeout) {
           serverError = 'Summary generation timed out. Please try again.';
         } else if (e.response == null) {
-          serverError = 'Could not reach the summarization server. Check your connection and retry.';
+          serverError =
+              'Could not reach the summarization server. Check your connection and retry.';
         } else if (resData is String && resData.isNotEmpty) {
           serverError = resData;
         } else if (e.message != null && e.message!.isNotEmpty) {
           serverError = e.message;
         }
-        throw Exception(serverError ?? 'AI summarization failed. Please check your document or connection.');
+        throw Exception(
+          serverError ??
+              'AI summarization failed. Please check your document or connection.',
+        );
       }
 
       rethrow;
@@ -168,11 +178,16 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
 
       if (response.statusCode == 200 && response.data is List) {
         final list = (response.data as List)
-            .map((item) => SummaryModel.fromJson(Map<String, dynamic>.from(item as Map)))
+            .map(
+              (item) =>
+                  SummaryModel.fromJson(Map<String, dynamic>.from(item as Map)),
+            )
             .toList();
         return list;
       }
-      throw const FormatException('Unexpected response while loading summaries.');
+      throw const FormatException(
+        'Unexpected response while loading summaries.',
+      );
     } catch (e) {
       developer.log(
         'Could not fetch remote summaries',
@@ -185,16 +200,22 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
   @override
   Future<SummaryModel?> getSummaryForDocument(String documentId) async {
     try {
-      final response = await _dioClient.dio.get('${ApiEndpoints.summaries}/$documentId');
+      final response = await _dioClient.dio.get(
+        '${ApiEndpoints.summaries}/$documentId',
+      );
       if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
         return SummaryModel.fromJson(response.data as Map<String, dynamic>);
       }
-      throw const FormatException('Unexpected summary response from the server.');
+      throw const FormatException(
+        'Unexpected summary response from the server.',
+      );
     } on DioException catch (error) {
       if (error.response?.statusCode == 404) {
         return null;
       }
-      throw Exception(error.message ?? 'Unable to load this summary. Please try again.');
+      throw Exception(
+        error.message ?? 'Unable to load this summary. Please try again.',
+      );
     }
   }
 
@@ -226,7 +247,8 @@ class SummarizerRepositoryImpl implements SummarizerRepository {
         serverError = e.message;
       }
       throw Exception(
-        serverError ?? 'Could not update saved state. Please check your connection.',
+        serverError ??
+            'Could not update saved state. Please check your connection.',
       );
     }
   }

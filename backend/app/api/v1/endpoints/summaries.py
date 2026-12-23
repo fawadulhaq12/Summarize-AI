@@ -53,7 +53,14 @@ def generate_summary(
     existing_document_id = None
     document_kind = None
 
+    inputs = [file is not None, bool(url and url.strip()), bool(raw_text and raw_text.strip()),
+              bool(source_summary_id), bool(source_document_id)]
+    if sum(inputs) > 1:
+        raise HTTPException(400, "Choose exactly one document, link, or text source.")
+
     if file and file.filename:
+        if file.size is not None and file.size > 50 * 1024 * 1024:
+            raise HTTPException(413, "The document exceeds the 50 MB upload limit.")
         source_type = "document"
         extracted_text, title_hint, ext = extractor_service.extract_from_upload(file, preserve_structure=True)
         document_kind = ext
@@ -82,12 +89,14 @@ def generate_summary(
         source_type = original.source_type
         existing_document_id = original.document_id
     elif source_document_id:
-        document = summary_storage_service.get_document_metadata(user_id, source_document_id)
-        original_text = summary_storage_service.get_document_text(user_id, source_document_id, require_complete=True) if document else None
+        document = summary_storage_service.get_complete_document(user_id, source_document_id)
+        original_text = document["extracted_text"] if document else None
         if not original_text:
             raise HTTPException(404, "The original document is unavailable.")
         extracted_text = extractor_service.validate_content_length(original_text)
         title_hint = document["title"]
+        document_kind = document.get("type")
+        source_type = document.get("source_type") or "document"
         existing_document_id = source_document_id
     else:
         raise HTTPException(

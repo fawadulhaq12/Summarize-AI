@@ -55,24 +55,10 @@ class ApiTasksRepository implements TasksRepository {
 
   @override
   Future<List<TaskModel>> getTasks() => _request(() async {
-    Future<Response<List<dynamic>>> fetch() =>
-        client.dio.get<List<dynamic>>(_path, options: _options);
-    Response<List<dynamic>> response;
-    try {
-      response = await fetch();
-    } on DioException catch (error) {
-      final transient =
-          const {
-            DioExceptionType.connectionError,
-            DioExceptionType.connectionTimeout,
-            DioExceptionType.receiveTimeout,
-          }.contains(error.type) ||
-          const {502, 503, 504}.contains(error.response?.statusCode);
-      if (!transient) rethrow;
-      // Only retry the read, once. Mutations retain their existing idempotency and explicit retry flow.
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      response = await fetch();
-    }
+    final response = await client.dio.get<List<dynamic>>(
+      _path,
+      options: _options,
+    );
     return [
       for (final row in response.data!)
         TaskModel.fromJson(row as Map<String, dynamic>),
@@ -84,9 +70,19 @@ class ApiTasksRepository implements TasksRepository {
     final response = await client.dio.post<Map<String, dynamic>>(
       _path,
       data: {'id': task.id, ...task.toInput()},
-      options: _options,
+      options: _options.copyWith(extra: const {DioClient.retrySafe: true}),
     );
     return TaskModel.fromJson(response.data!);
+  });
+
+  Future<List<Map<String, dynamic>>> getReminderHistory() => _request(() async {
+    final response = await client.dio.get<List<dynamic>>(
+      '$_path/reminder-history',
+      options: _options,
+    );
+    return response.data!
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
   });
 
   @override

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,8 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../../core/widgets/learning_category_icon.dart';
+import '../../../notifications/presentation/providers/notifications_provider.dart';
 import '../providers/dashboard_provider.dart';
 import '../widgets/continue_activity_card.dart';
 import '../widgets/dashboard_header.dart';
@@ -16,28 +20,100 @@ import '../../../study_plan/presentation/providers/study_plan_provider.dart';
 import '../../../study_plan/domain/models/review_event_model.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
 
-/// Summarize AI Home Dashboard
-///
-/// Refined with botanical sage, olive and cream design language:
-/// 1. Elegant Header (Greeting, Streak, Notifications, Avatar)
-/// 2. Large Learning Hero Card ("Learn Smarter. Achieve More.")
-/// 3. Quick Actions (Summary, Study Planner, Task Manager — ALWAYS HORIZONTAL)
-/// 4. Minimalist Continue Activity Card
-class DashboardScreen extends ConsumerWidget {
+final homeClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen>
+    with WidgetsBindingObserver {
+  late DateTime _now;
+  Timer? _clockTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _now = ref.read(homeClockProvider)();
+    WidgetsBinding.instance.addObserver(this);
+    _startClock();
+  }
+
+  void _startClock() {
+    _clockTimer?.cancel();
+    final untilNextMinute =
+        const Duration(minutes: 1) -
+        Duration(
+          seconds: _now.second,
+          milliseconds: _now.millisecond,
+          microseconds: _now.microsecond,
+        );
+    _clockTimer = Timer(untilNextMinute, () {
+      setState(() => _now = ref.read(homeClockProvider)());
+      _startClock();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      setState(() => _now = ref.read(homeClockProvider)());
+      _startClock();
+    } else {
+      _clockTimer?.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    await ref.read(dashboardDataProvider.notifier).refresh();
+    if (!mounted) return;
+    ref.invalidate(notificationsListProvider);
+    ref.invalidate(calendarEventsProvider);
+    try {
+      await ref.read(calendarEventsProvider.future);
+    } catch (_) {
+      // The schedule area displays the request failure and a retry action.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final dashboardAsync = ref.watch(dashboardDataProvider);
     final user = ref.watch(authNotifierProvider).valueOrNull;
-    final eventsState = ref.watch(calendarEventsProvider);
+    final eventsState = ref.watch(syncedStudyEventsProvider);
     final events = eventsState.valueOrNull ?? const <ReviewEventModel>[];
-    final active = events.where((event) => event.planStatus == 'active' && event.status != ReviewSessionStatus.completed).toList()
-      ..sort((a, b) => a.scheduledDateTime.compareTo(b.scheduledDateTime));
-    final next = active.firstOrNull;
-    final planEvents = next == null ? const <ReviewEventModel>[] : events.where((event) => event.planId == next.planId).toList();
-    final progress = planEvents.isEmpty ? 0.0 : planEvents.where((event) => event.status == ReviewSessionStatus.completed).length / planEvents.length;
+    final active =
+        events
+            .where(
+              (event) =>
+                  event.planStatus == 'active' &&
+                  event.status != ReviewSessionStatus.cancelled,
+            )
+            .toList()
+          ..sort((a, b) => a.scheduledDateTime.compareTo(b.scheduledDateTime));
+    final next = active
+        .where(
+          (event) =>
+              event.status != ReviewSessionStatus.completed &&
+              event.status != ReviewSessionStatus.paused,
+        )
+        .firstOrNull;
+    final plan = next ?? active.lastOrNull;
+    final progress = StudyPlanSessionProgress.fromEvents(
+      events.where((event) => event.planId == plan?.planId),
+      countQuizQuestions: true,
+    );
 
     return AppScaffold(
       body: dashboardAsync.when(
@@ -50,7 +126,7 @@ class DashboardScreen extends ConsumerWidget {
         data: (data) {
           return RefreshIndicator(
             color: AppColors.strongAccent(colors),
-            onRefresh: () => ref.read(dashboardDataProvider.notifier).refresh(),
+            onRefresh: _refresh,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
@@ -60,11 +136,11 @@ class DashboardScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 1. Header (Top Actions: Notifications, Profile; Greeting & Streak)
+                      // 1. Header, greeting and account actions
                       DashboardHeader(
                         userName: data.userName,
-                        avatarUrl: user?.avatarUrl ?? '',
-                        streakDays: _studyStreak(events, DateTime.now()),
+                        avatarUrl: user?.avatarUrl,
+                        now: _now,
                       ),
                       const SizedBox(height: 18),
 
@@ -88,45 +164,68 @@ class DashboardScreen extends ConsumerWidget {
                       const SizedBox(height: 12),
 
                       // 4. Primary Features (Horizontal Row across all viewports)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: PrimaryFeatureCard(
-                              title: 'Summary',
-                              icon: Icons.auto_stories_rounded,
-                              onTap: () =>
-                                  context.pushNamed(RouteNames.summarize),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: PrimaryFeatureCard(
+                                title: 'Summary',
+                                category: LearningCategory.summary,
+                                onTap: () =>
+                                    context.pushNamed(RouteNames.summarize),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: PrimaryFeatureCard(
-                              title: 'Study Planner',
-                              icon: Icons.calendar_month_rounded,
-                              onTap: () => context.goNamed(RouteNames.study),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: PrimaryFeatureCard(
+                                title: 'Study Planner',
+                                icon: Icons.calendar_month_rounded,
+                                onTap: () => context.goNamed(RouteNames.study),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: PrimaryFeatureCard(
-                              title: 'Task Manager',
-                              icon: Icons.checklist_rounded,
-                              onTap: () => context.goNamed(RouteNames.tasks),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: PrimaryFeatureCard(
+                                title: 'Task Manager',
+                                category: LearningCategory.tasks,
+                                onTap: () => context.goNamed(RouteNames.tasks),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 22),
 
                       // 5. Lightweight Secondary Area: Continue Studying
-                      if (next == null)
+                      if (plan == null)
                         ContinueActivityCard(
-                          title: eventsState.isLoading ? 'Loading study plans…' : eventsState.hasError ? 'Study plans unavailable' : 'No study plan yet',
-                          subtitle: eventsState.isLoading ? 'Checking your scheduled sessions' : eventsState.hasError ? 'Tap to retry in Study Planner' : 'Create a plan to start revising',
+                          title: eventsState.isLoading
+                              ? 'Loading study plans…'
+                              : eventsState.hasError
+                              ? 'Study plans unavailable'
+                              : 'No study plan yet',
+                          subtitle: eventsState.isLoading
+                              ? 'Checking your scheduled sessions'
+                              : eventsState.hasError
+                              ? 'Tap to retry in Study Planner'
+                              : 'Create a plan to start revising',
                         )
                       else
-                        ContinueActivityCard(title: next.documentTitle, subtitle: next.mode.label,
-                          progress: progress, onTap: () => context.goNamed(RouteNames.study)),
+                        ContinueActivityCard(
+                          title: plan.documentTitle,
+                          subtitle: plan.mode.label,
+                          progress: progress.fraction,
+                          onTap: next == null || !next.contentReady
+                              ? null
+                              : () => context.pushNamed(
+                                  'studySession',
+                                  pathParameters: {
+                                    'planId': next.planId,
+                                    'sessionId': next.sessionId ?? next.id,
+                                  },
+                                ),
+                        ),
                       const SizedBox(height: 36),
                     ],
                   ),
@@ -137,19 +236,5 @@ class DashboardScreen extends ConsumerWidget {
         },
       ),
     );
-  }
-
-  int _studyStreak(List<ReviewEventModel> events, DateTime now) {
-    DateTime day(DateTime value) => DateTime.utc(value.year, value.month, value.day);
-    final completed = events.where((event) => event.status == ReviewSessionStatus.completed)
-      .map((event) => day(event.scheduledDateTime.toLocal())).toSet();
-    var cursor = day(now);
-    if (!completed.contains(cursor)) cursor = cursor.subtract(const Duration(days: 1));
-    var streak = 0;
-    while (completed.contains(cursor)) {
-      streak++;
-      cursor = cursor.subtract(const Duration(days: 1));
-    }
-    return streak;
   }
 }

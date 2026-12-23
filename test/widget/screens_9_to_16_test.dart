@@ -158,17 +158,15 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Text Summarizer'), findsOneWidget);
-        expect(find.text('Paste or Type Content'), findsOneWidget);
-        expect(find.text('Upload Document'), findsOneWidget);
-        expect(find.text('Summary Length'), findsOneWidget);
+        expect(find.text('Add your content'), findsOneWidget);
+        expect(find.text('Replace'), findsOneWidget);
+        expect(find.text('Summary length'), findsOneWidget);
         expect(find.text('Short'), findsOneWidget);
         expect(find.text('Medium'), findsOneWidget);
         expect(find.text('Detailed'), findsOneWidget);
-        expect(find.text('Focus & Concepts Extraction'), findsOneWidget);
-        expect(find.text('Key Definitions').first, findsOneWidget);
-        expect(find.text('Formulas & Math'), findsOneWidget);
-        expect(find.text('Exam High-Yield Points'), findsOneWidget);
-        expect(find.text('Generate Summary'), findsOneWidget);
+        expect(find.text('Focus & concepts'), findsOneWidget);
+        expect(find.text('Optional'), findsOneWidget);
+        expect(find.text('Generate summary'), findsOneWidget);
 
         // Verify retired duplicate screen sections & clutter
         expect(find.text('Summary Configuration'), findsNothing);
@@ -178,7 +176,10 @@ void main() {
         expect(find.textContaining('~150 words'), findsNothing);
         expect(find.textContaining('~350 words'), findsNothing);
         expect(find.textContaining('~700 words'), findsNothing);
-        expect(find.text('Auto-Schedule Notification Flashcards'), findsNothing);
+        expect(
+          find.text('Auto-Schedule Notification Flashcards'),
+          findsNothing,
+        );
       },
     );
 
@@ -215,20 +216,26 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Generated Summary'), findsOneWidget);
-        expect(find.text('Executive Overview'), findsOneWidget);
+        expect(find.text('Summary'), findsOneWidget);
+        expect(find.text('Overview'), findsOneWidget);
         expect(find.textContaining('statistical learning'), findsOneWidget);
-        expect(find.text('Core Takeaways & Findings'), findsOneWidget);
-        expect(find.text('Document Source References'), findsOneWidget);
+        expect(find.text('Key points'), findsOneWidget);
+        expect(find.text('Source references'), findsOneWidget);
         expect(find.text('Section 1.1, Page 2'), findsOneWidget);
         expect(find.text('Regenerate'), findsOneWidget);
 
         // Verify ONLY the 2 streamlined Suggested Next Actions cards exist
-        expect(find.text('Suggested Next Actions'), findsOneWidget);
-        expect(find.text('Schedule Notifications'), findsOneWidget);
-        expect(find.text('Set smart study reminders directly from this document'), findsOneWidget);
+        expect(find.text('Suggested Next Actions'), findsNothing);
+        expect(find.text('Create study plan'), findsOneWidget);
+        expect(
+          find.text('Set smart study reminders directly from this document'),
+          findsNothing,
+        );
         expect(find.text('Convert to Tasks'), findsOneWidget);
-        expect(find.text('Turn key points into actionable daily study tasks'), findsOneWidget);
+        expect(
+          find.text('Turn key points into actionable daily study tasks'),
+          findsNothing,
+        );
 
         // Verify the 5 removed cards are completely gone
         expect(find.text('Create Book Study Plan'), findsNothing);

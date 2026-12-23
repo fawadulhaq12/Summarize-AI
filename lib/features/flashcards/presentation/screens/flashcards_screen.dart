@@ -1,3 +1,5 @@
+import '../../../../core/widgets/app_feedback.dart';
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
@@ -26,8 +28,11 @@ class FlashcardsScreen extends ConsumerWidget {
     final notifier = ref.read(flashcardsSessionProvider(documentId).notifier);
     final docAsync = ref.watch(documentDetailsProvider(documentId));
     ref.listen(flashcardsSessionProvider(documentId), (previous, next) {
-      if (next.operationError != null && next.operationError != previous?.operationError) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(next.operationError!)));
+      if (next.operationError != null &&
+          next.operationError != previous?.operationError) {
+        ScaffoldMessenger.of(
+          context,
+        ).showFeedback(next.operationError!, tone: FeedbackTone.error);
       }
     });
 
@@ -45,7 +50,10 @@ class FlashcardsScreen extends ConsumerWidget {
           title: docTitle,
           fallbackRouteName: RouteNames.home,
         ),
-        body: AppErrorView(message: sessionState.error!, onRetry: notifier.loadCards),
+        body: AppErrorView(
+          message: sessionState.error!,
+          onRetry: notifier.loadCards,
+        ),
       );
     }
 
@@ -216,8 +224,8 @@ class FlashcardsScreen extends ConsumerWidget {
                   child: Row(
                     children: [
                       Icon(
-                        Icons.schedule_rounded,
-                        color: AppColors.of(context).primaryAccent,
+                        LearningCategoryIcons.flashcards,
+                        color: LearningCategory.flashcards.foreground(context),
                         size: 20,
                       ),
                       const SizedBox(width: AppSpacing.sm),

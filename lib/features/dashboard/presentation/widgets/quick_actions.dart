@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/router/route_names.dart';
@@ -15,7 +16,7 @@ class QuickActions extends StatelessWidget {
     QuickActionItem(
       id: 'qa_summary',
       title: 'Summarize\nDocument',
-      icon: Icons.auto_stories_rounded,
+      icon: LearningCategoryIcons.summary,
       color: Color(0xFF4355F5),
       backgroundColor: Color(0xFFEEF2FF),
       route: '',
@@ -23,7 +24,7 @@ class QuickActions extends StatelessWidget {
     QuickActionItem(
       id: 'qa_mcqs',
       title: 'Generate\nMCQs',
-      icon: Icons.quiz_rounded,
+      icon: LearningCategoryIcons.quiz,
       color: Color(0xFF8B5CF6),
       backgroundColor: Color(0xFFF5F3FF),
       route: '',
@@ -31,7 +32,7 @@ class QuickActions extends StatelessWidget {
     QuickActionItem(
       id: 'qa_flashcards',
       title: 'Create\nFlashcards',
-      icon: Icons.style_rounded,
+      icon: LearningCategoryIcons.flashcards,
       color: Color(0xFFF59E0B),
       backgroundColor: Color(0xFFFEF3C7),
       route: '',
@@ -128,7 +129,10 @@ class _QuickActionCard extends StatelessWidget {
                   color: item.backgroundColor,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(item.icon, color: item.color, size: 22),
+                child: switch (LearningCategory.forIcon(item.icon)) {
+                  final category? => LearningCategoryIcon(category, size: 44),
+                  null => Icon(item.icon, color: item.color, size: 22),
+                },
               ),
               const SizedBox(height: 8),
               FittedBox(

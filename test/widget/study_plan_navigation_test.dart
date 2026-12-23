@@ -9,25 +9,31 @@ import 'package:summarizeai/app/theme/app_colors.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
 import 'package:summarizeai/core/services/document_picker_service.dart';
 import 'package:summarizeai/core/widgets/app_back_button.dart';
-import 'package:summarizeai/core/widgets/app_button.dart';
 import 'package:summarizeai/features/study_plan/domain/models/study_plan_model.dart';
+import 'package:summarizeai/features/study_plan/data/repositories/mock_study_plan_repository.dart';
 import 'package:summarizeai/features/study_plan/domain/models/study_recommendation.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_plan_provider.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_schedule_clock.dart';
 import 'package:summarizeai/features/study_plan/presentation/screens/study_plan_setup_screen.dart';
 
 final _headerBack = find.byTooltip('Back');
-final _footerBack = find.widgetWithText(AppButton, 'Back');
-final _continue = find.widgetWithText(AppButton, 'Continue');
+final _continue = find.widgetWithText(FilledButton, 'Continue');
 final _draft = studyPlanSetupNotifierProvider(null);
 
 Finder _step(int number) => find.text('Step $number of 7');
+
+class _OriginalMaterialRepository extends MockStudyPlanRepository {
+  @override
+  Future<StudyPlanModel?> getStudyPlanForDocument(String documentId) async =>
+      StudyPlanModel(id: 'draft', documentId: documentId, documentTitle: 'Original notes');
+}
 
 Future<GoRouter> _openWizard(
   WidgetTester tester, {
   int initialStep = 0,
   bool directEntry = false,
   bool browser = false,
+  bool fromSummary = false,
   ThemeMode themeMode = ThemeMode.light,
   void Function(RouteInformation)? capturePrevious,
   Future<DocumentPickerResult> Function()? pickDocument,
@@ -38,7 +44,9 @@ Future<GoRouter> _openWizard(
       GoRoute(
         path: '/',
         name: RouteNames.study,
-        builder: (_, _) => const Scaffold(body: Text('Planner overview')),
+        builder: (_, _) => Scaffold(
+          body: Text(fromSummary ? 'Generated summary' : 'Planner overview'),
+        ),
       ),
       GoRoute(
         path: '/wizard',
@@ -46,6 +54,8 @@ Future<GoRouter> _openWizard(
         builder: (_, state) => StudyPlanSetupScreen(
           key: StudyPlanSetupScreen.routeKey(state),
           initialStep: initialStep,
+          documentId: fromSummary ? 'original-document' : null,
+          summaryId: fromSummary ? 'generated-summary' : null,
         ),
       ),
     ],
@@ -54,6 +64,8 @@ Future<GoRouter> _openWizard(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (fromSummary)
+          studyPlanRepositoryProvider.overrideWithValue(_OriginalMaterialRepository()),
         studyClockProvider.overrideWithValue(() => DateTime(2031, 5, 3)),
         studyRecommendationProvider.overrideWith((ref, key) async {
           return StudyRecommendation.fromJson({
@@ -98,29 +110,42 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
-  testWidgets(
-    'repeated taps on the rendered Step 7 Back button move one step',
-    (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            studyClockProvider.overrideWithValue(() => DateTime(2031, 5, 3)),
-          ],
-          child: const MaterialApp(home: StudyPlanSetupScreen(initialStep: 6)),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Step 7 of 7'), findsOneWidget);
-      final back = find.widgetWithText(AppButton, 'Back');
-      for (var tap = 0; tap < 10; tap++) {
-        await tester.tap(back);
-      }
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      expect(find.text('Step 6 of 7'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+  testWidgets('Back returns from format to Generated Summary when its original source is reused', (
+    tester,
+  ) async {
+    await _openWizard(tester, initialStep: 1, fromSummary: true);
+    expect(_step(2), findsOneWidget);
+    expect(_step(1), findsNothing);
+    final original = studyPlanSetupNotifierProvider('original-document');
+    expect(_container(tester).read(original).documentId, 'original-document');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Generated summary'), findsOneWidget);
+    expect(find.text('Discard changes?'), findsNothing);
+  });
+
+  testWidgets('repeated taps on the Step 7 header Back button move one step', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          studyClockProvider.overrideWithValue(() => DateTime(2031, 5, 3)),
+        ],
+        child: const MaterialApp(home: StudyPlanSetupScreen(initialStep: 6)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Step 7 of 7'), findsOneWidget);
+    final back = _headerBack;
+    for (var tap = 0; tap < 10; tap++) {
+      await tester.tap(back);
+    }
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Step 6 of 7'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   for (final mode in LearningMode.values) {
     testWidgets(
@@ -178,8 +203,9 @@ void main() {
         }
         expect(_continue, findsNothing);
         for (var number = 6; number >= 1; number--) {
-          final back = number.isEven ? _footerBack : _headerBack;
-          await _tap(tester, back);
+          expect(_headerBack, findsOneWidget);
+          expect(find.text('Back'), findsNothing);
+          await _tap(tester, _headerBack);
           expect(_step(number), findsOneWidget);
           expect(container.read(_draft), same(configured));
           expect(find.byType(AlertDialog), findsNothing);
@@ -208,14 +234,14 @@ void main() {
       await tester.pump();
       for (var i = 0; i < 10; i++) {
         await tester.tap(_continue);
-        await tester.tap(_footerBack);
+        await tester.tap(_headerBack);
         await tester.binding.handlePopRoute();
       }
       await tester.pumpAndSettle();
       expect(_step(3), findsOneWidget);
       for (var i = 0; i < 3; i++) {
         final continueFromStep3 = tester
-            .widget<AppButton>(_continue)
+            .widget<FilledButton>(_continue)
             .onPressed!;
         await _tap(tester, _headerBack);
         expect(_step(2), findsOneWidget);
@@ -234,7 +260,7 @@ void main() {
         endMinute: 0,
       );
       await tester.pump();
-      expect(tester.widget<AppButton>(_continue).onPressed, isNull);
+      expect(tester.widget<FilledButton>(_continue).onPressed, isNull);
       notifier.setActiveHours(
         startHour: 9,
         startMinute: 0,
@@ -339,7 +365,8 @@ void main() {
   testWidgets('Back waits for the file picker to return', (tester) async {
     final selection = Completer<DocumentPickerResult>();
     await _openWizard(tester, pickDocument: () => selection.future);
-    await tester.tap(find.text('Browse Files'));
+    await tester.ensureVisible(find.text('Browse files'));
+    await _tap(tester, find.text('Browse files'));
     await tester.pump();
     await tester.tap(_headerBack);
     await tester.binding.handlePopRoute();

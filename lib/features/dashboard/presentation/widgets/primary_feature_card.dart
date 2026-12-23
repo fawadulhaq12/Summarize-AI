@@ -1,3 +1,4 @@
+import '../../../../core/widgets/learning_category_icon.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -12,7 +13,8 @@ import '../../../../app/theme/app_typography.dart';
 class PrimaryFeatureCard extends StatelessWidget {
   final String title;
   final String? description;
-  final IconData icon;
+  final IconData? icon;
+  final LearningCategory? category;
   final Color? accentColor;
   final VoidCallback onTap;
   final String? badge;
@@ -21,7 +23,8 @@ class PrimaryFeatureCard extends StatelessWidget {
     super.key,
     required this.title,
     this.description,
-    required this.icon,
+    this.icon,
+    this.category,
     this.accentColor,
     required this.onTap,
     this.badge,
@@ -50,26 +53,29 @@ class PrimaryFeatureCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisAlignment: MainAxisAlignment.start,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 // Centered Icon in pale sage container with crisp border
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: colors.primary.withValues(alpha: 0.3),
-                      width: 1.0,
+                if (category case final value?)
+                  LearningCategoryIcon(value, size: 48)
+                else
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: colors.primaryContainer,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: colors.primary.withValues(alpha: 0.3),
+                        width: 1.0,
+                      ),
                     ),
+                    child: Icon(icon, color: effectiveAccent, size: 24),
                   ),
-                  child: Icon(icon, color: effectiveAccent, size: 24),
-                ),
                 const SizedBox(height: 9),
 
-                // Concise High-Contrast Single-Line Label
+                // Keep action names readable at larger text scales.
                 Text(
                   title,
                   style: AppTypography.of(context).labelMedium!.copyWith(
@@ -79,7 +85,7 @@ class PrimaryFeatureCard extends StatelessWidget {
                     letterSpacing: -0.2,
                   ),
                   textAlign: TextAlign.center,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ],

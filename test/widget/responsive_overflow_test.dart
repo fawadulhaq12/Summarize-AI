@@ -32,6 +32,9 @@ class MockResponsiveNotificationsRepo implements NotificationsRepository {
   ];
 
   @override
+  Future<void> markAsUnread(String id) async {}
+
+  @override
   Future<void> markAsRead(String id) async {}
 
   @override
@@ -104,7 +107,9 @@ void main() {
   Widget wrapScreen(Widget screen) {
     return ProviderScope(
       overrides: [
-      secureStorageServiceProvider.overrideWithValue(SecureStorageService(useFallback: true)),
+        secureStorageServiceProvider.overrideWithValue(
+          SecureStorageService(useFallback: true),
+        ),
         storageServiceProvider.overrideWithValue(storage),
         dashboardRepositoryProvider.overrideWithValue(
           MockResponsiveDashboardRepo(),
@@ -136,7 +141,7 @@ void main() {
 
         await tester.pumpWidget(wrapScreen(const SplashScreen()));
         await tester.pumpAndSettle();
-        expect(find.text('RecallAI'), findsWidgets);
+        expect(find.text('Summarize AI'), findsWidgets);
       },
     );
 
@@ -214,7 +219,7 @@ void main() {
 
         await tester.pumpWidget(wrapScreen(const NotificationsScreen()));
         await tester.pumpAndSettle();
-        expect(find.text('Notifications (1)'), findsOneWidget);
+        expect(find.text('Notifications'), findsOneWidget);
       },
     );
   }

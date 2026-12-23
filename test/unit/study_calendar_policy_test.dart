@@ -5,7 +5,6 @@ import 'package:summarizeai/features/study_plan/domain/services/study_reminders.
 import 'package:summarizeai/features/study_plan/domain/services/study_schedule_rules.dart';
 
 void main() {
-  const lead = Duration(minutes: 5);
 
   test('inclusive weekdays and exact minute window', () {
     final monday = DateTime(2030, 1, 7);
@@ -16,8 +15,8 @@ void main() {
       activeStartHour: 11, activeStartMinute: 3, activeEndHour: 17,
       intervalMinutes: 5, maxNotifications: 3, weekdays: const {1});
     expect(plan.windowDurationLabel, '5 hours 57 minutes');
-    expect(StudyScheduleRules(DateTime(2030, 1, 6), lead).preview(plan).sessionCount, 3);
-    expect(StudyScheduleRules(DateTime(2030, 1, 7, 17, 1), lead).remainingTodayMinutes(plan), 0);
+    expect(StudyScheduleRules(DateTime(2030, 1, 6)).preview(plan).sessionCount, 3);
+    expect(StudyScheduleRules(DateTime(2030, 1, 7, 17, 1)).remainingTodayMinutes(plan), 0);
   });
 
   test('coverage adjusts with selected format and summary length', () {
@@ -39,6 +38,21 @@ void main() {
     expect(plan.requiredLearningSlots, 2);
     expect(plan.copyWith(summaryLength: 'Medium').requiredLearningSlots, 1);
     expect(plan.copyWith(contentType: LearningMode.quiz).requiredLearningSlots, 3);
+  });
+
+  test('focused duplicate evidence and per-reminder limits are recalculated', () {
+    const plan = StudyPlanModel(id: 'capacity', contentType: LearningMode.quiz,
+      topicIds: {'A': 'a', 'B': 'b', 'C': 'c'}, topicRequirements: {'A': 2, 'B': 0, 'C': 1},
+      topicWordCounts: {'A': 50, 'B': 50, 'C': 30}, topicDistinctItems: {'A': 2, 'B': 0, 'C': 1},
+      topicEvidence: {'A': {'x': true, 'y': true}, 'B': {'x': true, 'y': true}, 'C': {'z': true}},
+      selectedTopics: {'B', 'C'}, quizQuestionCount: 5);
+    expect(plan.requiredLearningSlots, 3);
+    expect(plan.estimatedDistinctItems, 3);
+    expect(plan.capacityError(30), contains('up to 3 distinct items'));
+    expect(plan.copyWith(quizQuestionCount: 2).capacityError(30), contains('3 distinct quiz questions'));
+    expect(plan.copyWith(quizQuestionCount: 2, requireDistinctQuizQuestions: false).capacityError(30), isNull);
+    expect(plan.copyWith(quizQuestionCount: 1).capacityError(3), isNull);
+    expect(plan.copyWith(quizQuestionCount: 2).capacityError(1), contains('2 reminders'));
   });
 
   test('account quiet hours and daily cap bound delivery independently per day', () {
@@ -66,7 +80,6 @@ void main() {
         final end = StudyScheduleRules.endForDuration(date, duration);
         final rules = StudyScheduleRules(
           StudyScheduleRules.day(date, -1),
-          lead,
         );
         final weekdays = {date.weekday, end.weekday};
         final plan = StudyPlanModel(
@@ -101,12 +114,12 @@ void main() {
 
   for (final (now, startMinute, endMinute, count, valid) in [
     (DateTime(2028, 2, 29, 23, 30), 36, 59, 2, true),
-    (DateTime(2031, 12, 31, 23, 30), 36, 59, 3, false),
-    (DateTime(2033, 6, 20, 23, 30), 35, 59, 1, false),
-    (DateTime(2034, 8, 3, 23, 45), 51, 59, 1, false),
+    (DateTime(2031, 12, 31, 23, 30), 36, 59, 4, false),
+    (DateTime(2033, 6, 20, 23, 30), 35, 59, 1, true),
+    (DateTime(2034, 8, 3, 23, 45), 51, 59, 1, true),
   ]) {
     test('remaining time on $now with $count notifications', () {
-      final rules = StudyScheduleRules(now, lead);
+      final rules = StudyScheduleRules(now);
       final plan = StudyPlanModel(
         id: 'tonight',
         startDate: rules.today,
@@ -123,7 +136,7 @@ void main() {
         expect(rules.futureSlots(plan), hasLength(count));
       } else if (startMinute == 36) {
         final preview = rules.preview(plan);
-        expect(preview.sessionCount, 2);
+        expect(preview.sessionCount, 3);
         expect(preview.needsConfirmation(plan), isTrue);
         expect(
           rules.windowError(plan.copyWith(confirmedSlots: preview.timestamps)),
@@ -150,7 +163,7 @@ void main() {
   }
 
   test('a multi-day plan can include today even when only later days fit', () {
-    final rules = StudyScheduleRules(DateTime(2032, 12, 31, 23, 58), lead);
+    final rules = StudyScheduleRules(DateTime(2032, 12, 31, 23, 58));
     final today = rules.today;
     final tomorrow = StudyScheduleRules.day(today, 1);
     final end = StudyScheduleRules.day(today, 2);
@@ -172,6 +185,7 @@ void main() {
       isNull,
     );
     expect(rules.futureSlots(plan), [
+      DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 0, 2),
       DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 0, 4),
       DateTime(end.year, end.month, end.day, 0, 2),
       DateTime(end.year, end.month, end.day, 0, 4),
@@ -180,11 +194,30 @@ void main() {
     expect(plan.effectiveEndDate, end);
   });
 
+  for (final mode in LearningMode.values) {
+    test('next-minute and one-minute reminders for ${mode.name}', () {
+      final now = DateTime(2032, 5, 4, 10, 58, 41);
+      final day = StudyScheduleRules.day(now);
+      final plan = StudyPlanModel(
+        id: mode.name, contentType: mode, startDate: day, endDate: day,
+        activeStartHour: 10, activeStartMinute: 59, activeEndHour: 11,
+        activeEndMinute: 6, maxNotifications: 3, intervalMinutes: 3,
+      );
+      final rules = StudyScheduleRules(now);
+      expect(rules.preview(plan).slots, [
+        DateTime(2032, 5, 4, 10, 59), DateTime(2032, 5, 4, 11, 2), DateTime(2032, 5, 4, 11, 5),
+      ]);
+      expect(rules.preview(plan.copyWith(intervalMinutes: 1, maxNotifications: 8)).sessionCount, 8);
+      final later = StudyScheduleRules(DateTime(2032, 5, 4, 11, 4, 20));
+      expect(later.preview(plan).slots, [DateTime(2032, 5, 4, 11, 5)]);
+      expect(later.preview(plan).needsConfirmation(plan), isTrue);
+    });
+  }
+
   test('the preview rejects a future time that does not exist in the zone', () {
     final date = DateTime(2031, 3, 9);
     final rules = StudyScheduleRules(
       StudyScheduleRules.day(date, -1),
-      lead,
       resolveTimestamp: (date, minute) => minute >= 120 && minute < 180
           ? null
           : DateTime(

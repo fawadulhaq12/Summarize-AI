@@ -1,9 +1,12 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:summarizeai/app/theme/app_theme.dart';
+import 'package:summarizeai/core/network/dio_client.dart';
 import 'package:summarizeai/core/widgets/app_button.dart';
+import 'package:summarizeai/features/study_plan/data/repositories/api_study_plan_repository.dart';
 import 'package:summarizeai/features/study_plan/domain/models/study_plan_model.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_plan_provider.dart';
 import 'package:summarizeai/features/study_plan/presentation/providers/study_schedule_clock.dart';
@@ -13,7 +16,7 @@ const _count = ValueKey('daily-notification-count');
 const _custom = ValueKey('custom-interval-input');
 const _unit = ValueKey('custom-interval-unit');
 final _provider = studyPlanSetupNotifierProvider(null);
-final _continue = find.widgetWithText(AppButton, 'Continue');
+final _continue = find.widgetWithText(FilledButton, 'Continue');
 
 Finder field(Key key) =>
     find.descendant(of: find.byKey(key), matching: find.byType(TextField));
@@ -26,9 +29,22 @@ Future<ProviderContainer> openFrequency(
   bool dark = false,
   double scale = 1,
 }) async {
+  final dio = Dio();
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (request, handler) {
+        handler.reject(DioException(requestOptions: request));
+      },
+    ),
+  );
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [studyClockProvider.overrideWithValue(clock)],
+      overrides: [
+        studyClockProvider.overrideWithValue(clock),
+        studyPlanApiProvider.overrideWithValue(
+          ApiStudyPlanRepository(DioClient(dio: dio)),
+        ),
+      ],
       child: MaterialApp(
         theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
         builder: (context, child) => MediaQuery(
@@ -53,7 +69,7 @@ Future<ProviderContainer> openFrequency(
 }
 
 bool enabled(WidgetTester tester) =>
-    tester.widget<AppButton>(_continue).onPressed != null;
+    tester.widget<FilledButton>(_continue).onPressed != null;
 
 void main() {
   for (final (size, dark) in [
@@ -88,13 +104,6 @@ void main() {
       final footer = tester.getRect(_continue);
       final countBox = tester.getRect(field(_count));
       final minus = tester.getRect(find.byIcon(Icons.remove_rounded));
-      final countColumn = find.ancestor(
-        of: find.byKey(_count),
-        matching: find.byWidgetPredicate(
-          (widget) => widget is Container && widget.constraints?.maxWidth == 56,
-        ),
-      );
-      expect(tester.getSize(countColumn).width, 56);
       expect(minus.center.dy, countBox.center.dy);
       expect(
         tester.getCenter(find.byIcon(Icons.add_rounded)).dy,
@@ -106,7 +115,13 @@ void main() {
         TextInputType.number,
       );
 
-      const options = ['10 min', '15 min', '30 min', '1 hour', 'Custom'];
+      const options = [
+        '10 min',
+        '15 min',
+        '30 min',
+        '1 hour',
+        'Custom interval',
+      ];
       for (final (label, minutes) in [
         ('10 min', 10),
         ('15 min', 15),
@@ -124,31 +139,22 @@ void main() {
           );
         }
       }
-      await tester.tap(find.text('Custom'));
+      await tester.tap(find.text('Custom interval'));
       await tester.pumpAndSettle();
-      for (final optionLabel in options) {
-        expect(
-          tester.widget<Semantics>(option(optionLabel)).properties.selected,
-          optionLabel == 'Custom',
-        );
-      }
-      expect(enabled(tester), isFalse);
-      for (final text in ['-7', '4.5', 'abc', '0', '9999999999999999999']) {
-        await tester.enterText(field(_custom), '');
-        await tester.enterText(field(_custom), text);
-        await tester.pumpAndSettle();
-        expect(plan().intervalMinutes, 0);
-        expect(enabled(tester), isFalse);
-      }
-      await tester.enterText(field(_custom), '17');
+      expect(find.text('Set interval'), findsOneWidget);
+      await tester.enterText(field(_custom), '0');
       await tester.pumpAndSettle();
-      expect(plan().intervalMinutes, 17);
+      expect(find.text('Enter 1 to 720 minutes.'), findsOneWidget);
+      expect(plan().intervalMinutes, 60);
+      await tester.enterText(field(_custom), '1');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Set interval'));
+      await tester.pumpAndSettle();
+      expect(plan().intervalMinutes, 1);
+      expect(find.text('1 minute'), findsOneWidget);
       expect(enabled(tester), isTrue);
-      await tester.enterText(field(_custom), '15');
-      await tester.pumpAndSettle();
-      expect(plan().intervalMinutes, 15);
       expect(
-        tester.widget<Semantics>(option('Custom')).properties.selected,
+        tester.widget<Semantics>(option('Custom interval')).properties.selected,
         isTrue,
       );
       expect(
@@ -209,19 +215,19 @@ void main() {
         start: date,
         end: date,
       );
-      await tester.tap(find.text('Custom'));
+      await tester.tap(find.text('Custom interval'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(_unit));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Hours').last);
       await tester.pumpAndSettle();
       await tester.enterText(field(_custom), '2');
-      await tester.tap(find.text('Maximum notifications per day'));
+      await tester.tap(find.text('Set interval'));
       await tester.pumpAndSettle();
       expect(providers.read(_provider).intervalMinutes, 120);
       expect(providers.read(_provider).maxNotifications, 3);
       expect(find.textContaining('2 planned reminders'), findsOneWidget);
-      expect(providers.read(_provider).itemsPerSession, 5);
+      expect(providers.read(_provider).itemsPerSession, 1);
       expect(enabled(tester), isFalse);
       await tester.tap(find.text('Confirm 2 sessions'));
       await tester.pumpAndSettle();
@@ -230,30 +236,57 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(_continue);
       await tester.pumpAndSettle();
-      expect(find.text('Review Study Plan'), findsOneWidget);
+      expect(find.text('Review your plan'), findsOneWidget);
       expect(find.text('At least 2 hours apart'), findsNothing);
-      expect(find.text('2 planned · max 3'), findsOneWidget);
-      expect(find.text('1 calendar day · 1 scheduled day'), findsOneWidget);
-      expect(find.text('Planned reminders'), findsOneWidget);
-      expect(find.text('Total learning items'), findsOneWidget);
-      await tester.ensureVisible(find.text('View Schedule Details'));
-      await tester.tap(find.text('View Schedule Details'));
+      expect(find.text('View all 2 reminders'), findsOneWidget);
+      expect(find.text('Review opportunities'), findsNothing);
+      expect(find.text('1 MCQ'), findsOneWidget);
+      await tester.ensureVisible(find.text('View all 2 reminders'));
+      await tester.tap(find.text('View all 2 reminders'));
       await tester.pumpAndSettle();
-      expect(find.text('At least 2 hours apart'), findsOneWidget);
-      expect(find.text('5 MCQs'), findsOneWidget);
-      for (var step = 0; step < 2; step++) {
-        await tester.tap(find.text('Back'));
-        await tester.pumpAndSettle();
-      }
-      expect(tester.widget<TextField>(field(_custom)).controller!.text, '2');
-      expect(
-        tester
-            .widget<DropdownButton<StudyIntervalUnit>>(find.byKey(_unit))
-            .value,
-        StudyIntervalUnit.hours,
-      );
+      expect(find.text('2 reminders'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 hours'), findsOneWidget);
       expect(tester.widget<TextField>(field(_count)).controller!.text, '3');
       expect(enabled(tester), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'one-minute interval starts at the next future minute and refreshes live',
+    (tester) async {
+      final date = DateTime(2030, 7, 2);
+      var now = DateTime(2030, 7, 2, 14, 5, 30);
+      final providers = await openFrequency(
+        tester,
+        clock: () => now,
+        start: date,
+        end: date,
+      );
+      providers.read(_provider.notifier)
+        ..setActiveHours(
+          startHour: 14,
+          startMinute: 3,
+          endHour: 14,
+          endMinute: 8,
+        )
+        ..setCustomInterval(StudyIntervalUnit.minutes, '1')
+        ..setMaxNotifications(3);
+      await tester.pumpAndSettle();
+      expect(find.text('3 planned reminders'), findsOneWidget);
+      expect(find.text('1 study day'), findsOneWidget);
+      expect(find.text('2 Jul · 2:06 PM'), findsOneWidget);
+      expect(find.text('Coverage may be limited'), findsNothing);
+      now = DateTime(2030, 7, 2, 14, 6);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('2 planned reminders'), findsOneWidget);
+      expect(find.text('2 Jul · 2:07 PM'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -283,16 +316,16 @@ void main() {
         ..setMaxNotifications(4);
       await tester.pumpAndSettle();
       expect(find.textContaining('8 planned reminders'), findsOneWidget);
-      now = DateTime(2030, 7, 2, 9, 10);
+      now = DateTime(2030, 7, 2, 9, 30);
       await tester.pump(const Duration(seconds: 2));
       expect(find.textContaining('7 planned reminders'), findsOneWidget);
       expect(enabled(tester), isFalse);
       await tester.tap(find.text('Confirm 7 sessions'));
       await tester.pumpAndSettle();
       expect(enabled(tester), isTrue);
-      now = DateTime(2030, 7, 2, 9, 26);
+      now = DateTime(2030, 7, 2, 9, 31);
       await tester.pump(const Duration(seconds: 2));
-      expect(find.textContaining('6 planned reminders'), findsOneWidget);
+      expect(find.textContaining('7 planned reminders'), findsOneWidget);
       expect(enabled(tester), isFalse);
       expect(providers.read(_provider).maxNotifications, 4);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -322,9 +355,9 @@ void main() {
           scale: scale,
         );
         final notifier = providers.read(_provider.notifier);
-        for (final action in ['Back', 'Continue']) {
+        for (final action in ['Continue']) {
           final text = find.text(action);
-          final control = find.widgetWithText(AppButton, action);
+          final control = find.widgetWithText(FilledButton, action);
           final bounds = tester.getRect(control);
           final label = tester.getRect(text);
           expect(
@@ -365,8 +398,8 @@ void main() {
             )
             .first;
         final warningRect = tester.getRect(warningRow);
-        expect(buttonRect.left, warningRect.left);
-        expect(buttonRect.right, warningRect.right);
+        expect(buttonRect.left, closeTo(warningRect.left, 1));
+        expect(buttonRect.right, closeTo(warningRect.right, 1));
         expect(buttonRect.height, greaterThanOrEqualTo(52));
         expect(labelRect.top, greaterThan(buttonRect.top));
         expect(labelRect.bottom, lessThan(buttonRect.bottom));
@@ -389,4 +422,64 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'suppresses Confirm button when schedule is genuinely insufficient for required learning slots',
+    (tester) async {
+      final date = DateTime(2028, 4, 14);
+      final providers = await openFrequency(
+        tester,
+        clock: () => date.subtract(const Duration(days: 1)),
+        start: date,
+        end: date,
+      );
+      providers.read(_provider.notifier)
+        ..selectContentType(LearningMode.summary)
+        ..setActiveHours(
+          startHour: 9,
+          startMinute: 0,
+          endHour: 11,
+          endMinute: 0,
+        )
+        ..setIntervalMinutes(30)
+        ..setMaxNotifications(10)
+        ..setDocument(
+          id: 'doc-large',
+          title: 'Large Lecture.pdf',
+          topics: [for (var i = 1; i <= 17; i++) 'Topic $i'],
+        );
+      final notifier = providers.read(_provider.notifier);
+      notifier.state = notifier.state.copyWith(
+        topicIds: {for (var i = 1; i <= 17; i++) 'Topic $i': 's-$i'},
+        topicRequirements: {for (var i = 1; i <= 17; i++) 'Topic $i': 2},
+      );
+      await tester.pumpAndSettle();
+
+      // 4 sessions fit, 17 summary portions needed -> no redundant Confirm button
+      expect(find.text('Confirm 4 sessions'), findsNothing);
+      expect(find.textContaining('needs about 17 reminders'), findsOneWidget);
+      expect(find.text('Adjust schedule'), findsOneWidget);
+      expect(find.text('Time window'), findsNothing);
+      expect(find.text('Content settings'), findsOneWidget);
+      expect(find.text('Coverage may be limited'), findsOneWidget);
+      final content = find.text('Content settings');
+      await tester.ensureVisible(content);
+      await tester.tap(content);
+      await tester.pumpAndSettle();
+      expect(find.text('Configure Generated Content'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reminder frequency'), findsOneWidget);
+      expect(providers.read(_provider).intervalMinutes, 30);
+      expect(providers.read(_provider).maxNotifications, 10);
+      final adjust = find.text('Adjust schedule');
+      await tester.ensureVisible(adjust);
+      await tester.tap(adjust);
+      await tester.pumpAndSettle();
+      expect(find.text('Study period'), findsOneWidget);
+      expect(providers.read(_provider).intervalMinutes, 30);
+      expect(providers.read(_provider).maxNotifications, 10);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

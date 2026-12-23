@@ -54,6 +54,13 @@ void main() {
     final updated = await repo.getNotifications();
     final item = updated.firstWhere((n) => n.id == firstUnread.id);
     expect(item.isRead, isTrue);
+    await repo.markAsUnread(firstUnread.id);
+    expect(
+      (await repo.getNotifications())
+          .firstWhere((n) => n.id == firstUnread.id)
+          .isRead,
+      isFalse,
+    );
   });
 
   test('Marks all notifications as read', () async {

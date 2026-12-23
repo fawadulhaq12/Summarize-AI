@@ -1,10 +1,24 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:summarizeai/core/network/dio_client.dart';
 import 'package:summarizeai/core/network/request_failure_message.dart';
 import 'package:summarizeai/core/storage/secure_storage_service.dart';
 
 void main() {
+  test('phone debug builds report the local-server dependency', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final localFailure = DioException(
+      requestOptions: RequestOptions(baseUrl: 'http://10.0.2.2:8000/api/v1'),
+      type: DioExceptionType.connectionError,
+    );
+    expect(
+      requestFailureMessage(localFailure, 'Study Planner'),
+      contains('local PC server'),
+    );
+  });
+
   test(
     'separates denied access, unavailable service, timeout and transport',
     () {

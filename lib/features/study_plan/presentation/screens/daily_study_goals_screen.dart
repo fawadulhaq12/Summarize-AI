@@ -315,7 +315,7 @@ class _DailyStudyGoalsScreenState extends ConsumerState<DailyStudyGoalsScreen> {
                   ),
                   const SizedBox(height: 6),
                   Row(
-                    children: TaskPriority.values.map((p) {
+                    children: TaskPriority.values.where((p) => p != TaskPriority.none).map((p) {
                       final isSelected = priority == p;
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),

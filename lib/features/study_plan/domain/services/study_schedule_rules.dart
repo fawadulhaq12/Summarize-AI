@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/study_plan_model.dart';
@@ -39,16 +41,15 @@ class StudySchedulePreview {
 }
 
 class StudyScheduleRules {
-  const StudyScheduleRules(this.now, this.leadTime, {this.resolveTimestamp});
+  const StudyScheduleRules(this.now, {this.resolveTimestamp});
 
   final DateTime now;
-  final Duration leadTime;
   final DateTime? Function(DateTime date, int minute)? resolveTimestamp;
   static const intervalOptions = [10, 15, 30, 60];
   static const int _lastMinute = 1439;
   static const _todayTooShort =
       'There isn’t enough time left today before midnight. Select tomorrow or change the time window or frequency.';
-  DateTime get cutoff => leadTime.isNegative ? now : now.add(leadTime);
+  DateTime get cutoff => now;
   DateTime get today => day(now);
 
   static DateTime day(DateTime value, [int offset = 0]) =>
@@ -98,7 +99,7 @@ class StudyScheduleRules {
     }
     if (plan.totalDays == 1 &&
         day(start) == today &&
-        !_isFuture(today, _lastMinute - 1)) {
+        !_isFuture(today, _lastMinute)) {
       return _todayTooShort;
     }
     return null;
@@ -124,10 +125,36 @@ class StudyScheduleRules {
       return false;
     }
     return _days(plan).any((date) {
-      if (!isStart || plan.totalDays == 1) return _isFuture(date, minute);
-      // A recurring window can start before now if a session can still fit.
+      if (!isStart) return _isFuture(date, minute);
+      // A start earlier today is valid when future minutes still exist.
       return timestamp(date, minute) != null && _isFuture(date, _lastMinute);
     });
+  }
+
+  /// Only newly selected times must be future times. An existing window may
+  /// retain its original start while the schedule uses its remaining minutes.
+  bool allowsPickerTime(StudyPlanModel plan, int minute, {required bool isStart}) {
+    if (minute < (isStart ? 0 : 1) ||
+        minute > (isStart ? _lastMinute - 1 : _lastMinute)) return false;
+    return _days(plan).any((date) => _isFuture(date, minute));
+  }
+
+  String? timeSelectionError(StudyPlanModel plan, int minute, {required bool isStart}) {
+    final other = isStart
+        ? plan.activeEndHour * 60 + plan.activeEndMinute
+        : plan.activeStartHour * 60 + plan.activeStartMinute;
+    if (isStart ? minute >= other : minute <= other) {
+      return isStart
+          ? 'Start time must be before end time. Set a later end time first if needed.'
+          : 'End time must be after start time. Set an earlier start time first if needed.';
+    }
+    if (allowsPickerTime(plan, minute, isStart: isStart)) {
+      if (!isStart || allowsTime(plan, other, isStart: false)) return null;
+      return 'Choose a later end time first, or select tomorrow.';
+    }
+    return plan.totalDays == 1 && _days(plan).contains(today)
+        ? 'Choose a later time today. If there’s no time left, select tomorrow.'
+        : 'This time isn’t available on your selected study days.';
   }
 
   int? remainingTodayMinutes(StudyPlanModel plan) {
@@ -149,14 +176,41 @@ class StudyScheduleRules {
     final start = plan.activeStartHour * 60 + plan.activeStartMinute;
     final window = plan.activeWindowMinutes;
     final interval = plan.intervalMinutes;
-    // Each planned slot is spaced from FROM, and the last is at TO.
+    // Preserve the existing cadence on future dates.
     final count = (window ~/ interval).clamp(0, plan.maxNotifications);
     final byDay = <DateTime, List<DateTime>>{};
     for (final date in _days(plan)) {
       final slots = byDay[date] = [];
-      if (plan.totalDays > 1 && !day(date, 1).isAfter(cutoff)) continue;
       var previous = timestamp(date, start);
+      final end = start + window;
+      final endTime = timestamp(date, end);
       if (previous == null) continue;
+      if (date == today) {
+        if (endTime == null || !endTime.isAfter(cutoff)) continue;
+        var first = max(start, now.hour * 60 + now.minute + 1);
+        while (first <= end && !_isFuture(date, first)) {
+          first++;
+        }
+        final span = end - first;
+        if (span < 0) continue;
+        final amount = min(plan.maxNotifications, 1 + span ~/ interval);
+        final cadence = max(interval, (span + 1 + amount ~/ 2) ~/ amount);
+        final stride = amount == 1 ? 0 : min(cadence, span ~/ (amount - 1));
+        DateTime? last;
+        for (var index = 0; index < amount; index++) {
+          final stamp = timestamp(date, first + index * stride);
+          if (stamp != null && stamp.isAfter(cutoff) &&
+              (last == null || stamp.difference(last).inMinutes >= interval)) {
+            slots.add(stamp);
+            last = stamp;
+          }
+        }
+        continue;
+      }
+      if (count == 0 && previous.isAfter(cutoff) && endTime != null) {
+        slots.add(previous);
+        continue;
+      }
       for (var slot = 1; slot <= count; slot++) {
         final stamp = timestamp(date, start + slot * window ~/ count);
         if (stamp == null ||
@@ -180,11 +234,7 @@ class StudyScheduleRules {
         'This plan exceeds 240 sessions. Reduce the duration or maximum notifications.',
       _ when checkQuantity && items > 1500 =>
         'This plan exceeds 1,500 items. Reduce the duration, maximum notifications, or quantity.',
-      _
-          when checkQuantity &&
-              plan.topicIds.isNotEmpty &&
-              items < plan.requiredLearningSlots =>
-        'Your schedule provides $items learning slots. At least ${plan.requiredLearningSlots} are estimated for the selected material. Add sessions, increase items per session, or narrow Concept Focus.',
+      _ when checkQuantity => plan.capacityError(total),
       _ => null,
     };
     return StudySchedulePreview(slotsByDay: byDay, error: error);
@@ -218,7 +268,7 @@ class StudyScheduleRules {
     if (!allowsTime(plan, from, isStart: true) ||
         !allowsTime(plan, to, isStart: false)) {
       return sameDayToday
-          ? 'The selected time is too soon or has passed. Choose a later time today or select tomorrow.'
+          ? 'No time remains in this window today. Choose a later end time or select tomorrow.'
           : 'Your selected time is unavailable. Choose another time or a future study date.';
     }
     return null;

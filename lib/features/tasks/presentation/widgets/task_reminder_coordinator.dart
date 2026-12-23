@@ -81,11 +81,16 @@ class _TaskReminderCoordinatorState
         final state = owner == null ? null : ref.read(tasksNotifierProvider);
         final enabled =
             owner != null && ref.read(notificationPreferenceProvider);
+        // Completion is optimistic. Keep the registered reminders until the
+        // server accepts the change or the provider rolls it back.
+        if (enabled && state!.busy.isNotEmpty) return;
         if (studyPushSupported) {
           if (!enabled || state!.hasLoaded) {
             await reconcileTaskPush(owner, {
-              if (enabled) for (final task in state!.tasks)
-                if (!task.isCompleted && task.reminderAt != null) task.id: task.reminderAt!.millisecondsSinceEpoch,
+              if (enabled)
+                for (final task in state!.tasks)
+                  if (!task.isCompleted && task.reminderAt != null)
+                    task.id: task.reminderAt!.millisecondsSinceEpoch,
             });
           }
           return;
@@ -113,12 +118,24 @@ class _TaskReminderCoordinatorState
     if (owner == null) return;
     _opening = true;
     try {
-      final pending = await TaskReminders.channel.invokeMapMethod<String, dynamic>(
-        'consumeTap',
-        owner,
-      );
+      final pending = await TaskReminders.channel
+          .invokeMapMethod<String, dynamic>('consumeTap', owner);
       if (mounted && pending != null && ref.read(tasksOwnerProvider) == owner) {
-        widget.router.goNamed(RouteNames.tasks, queryParameters: {'taskId': pending['taskId'] as String, if (pending['complete'] == true) 'completeTask': 'true'});
+        final id = pending['taskId'] as String;
+        if (pending['complete'] == true) {
+          widget.router.goNamed(
+            RouteNames.tasks,
+            queryParameters: {'taskId': id, 'completeTask': 'true'},
+          );
+        } else {
+          final path = widget.router.namedLocation(
+            RouteNames.taskDetails,
+            pathParameters: {'taskId': id},
+          );
+          if (widget.router.routeInformationProvider.value.uri.path != path) {
+            unawaited(widget.router.push<void>(path));
+          }
+        }
       }
     } catch (error) {
       developer.log(
@@ -143,7 +160,9 @@ class _TaskReminderCoordinatorState
       ref.listen(notificationPreferenceProvider, (_, _) => _schedule());
       if (ref.watch(tasksOwnerProvider) != null) {
         ref.listen(
-          tasksNotifierProvider.select((state) => state.tasks),
+          tasksNotifierProvider.select(
+            (state) => (state.tasks, state.hasLoaded, state.busy.isEmpty),
+          ),
           (_, _) => _schedule(),
         );
       }

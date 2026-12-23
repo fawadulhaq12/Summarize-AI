@@ -17,30 +17,45 @@ class StudyNotificationTest {
         .put("options", JSONArray(listOf("A concept", "Another concept", "Charge flow", "Resistance")))
         .put("correct", JSONArray(correct)).put("explanation", "Current describes charge flow.")
 
-    @Test fun testClickableQuizSelectsAndAdvancesWithoutDuplicateAnswers() {
-        val quiz = session("quiz", quizItem("q1", listOf(2)), quizItem("q2", listOf(1)))
+    @Test fun testFourOptionQuizRequiresFullQuizInterface() {
+        val quiz = session("quiz", quizItem("q1", listOf(2)))
         assertNull(StudyNotification.apply(quiz, "choose2"))
-        assertFalse(StudyNotification.apply(quiz, "groupCD")!!.recordProgress)
-        assertTrue(StudyNotification.apply(quiz, "choose2")!!.recordProgress)
-        assertNull(StudyNotification.apply(quiz, "choose2"))
-        assertEquals(2, StudyNotification.progress(quiz).getJSONObject("answers").getJSONArray("q1").getInt(0))
+        assertNull(StudyNotification.apply(quiz, "groupCD"))
+        assertEquals(0, StudyNotification.progress(quiz).getJSONObject("answers").length())
+    }
+
+    @Test fun testThreeOptionQuizAcceptsEachIndependentAnswerOnce() {
+        for (index in 0..2) {
+            val quiz = session("quiz", quizItem("q1", listOf(2))
+                .put("options", JSONArray(listOf("Charge flow", "Voltage", "Resistance"))))
+            assertTrue(StudyNotification.directQuiz(quiz))
+            assertNull(StudyNotification.apply(quiz, "choose3"))
+            assertTrue(StudyNotification.apply(quiz, "choose$index")!!.recordProgress)
+            assertNull(StudyNotification.apply(quiz, "choose$index"))
+            assertEquals(index, StudyNotification.progress(quiz).getJSONObject("answers").getJSONArray("q1").getInt(0))
+        }
+    }
+
+    @Test fun testTwoOptionQuizSelectsAndAdvancesWithoutDuplicateAnswers() {
+        val quiz = session("quiz",
+            quizItem("q1", listOf(1)).put("options", JSONArray(listOf("True", "False"))),
+            quizItem("q2", listOf(0)).put("options", JSONArray(listOf("True", "False"))))
+        assertTrue(StudyNotification.apply(quiz, "choose1")!!.recordProgress)
+        assertNull(StudyNotification.apply(quiz, "choose1"))
+        assertEquals(1, StudyNotification.progress(quiz).getJSONObject("answers").getJSONArray("q1").getInt(0))
         assertFalse(StudyNotification.apply(quiz, "advance")!!.recordProgress)
-        assertNotNull(StudyNotification.apply(quiz, "groupAB"))
         assertTrue(StudyNotification.apply(quiz, "choose0")!!.recordProgress)
         assertNotNull(StudyNotification.apply(quiz, "finish"))
         assertTrue(quiz.getJSONObject("state").getBoolean("complete"))
         assertEquals(2, StudyNotification.progress(quiz).getJSONObject("answers").length())
     }
 
-    @Test fun testMultipleAnswersWaitForExplicitSubmission() {
+    @Test fun testMultipleAnswersRequireFullQuizInterface() {
         val quiz = session("quiz", quizItem("q1", listOf(0, 2)), multiple = true)
-        assertNotNull(StudyNotification.apply(quiz, "groupAB"))
-        assertFalse(StudyNotification.apply(quiz, "choose0")!!.recordProgress)
-        assertNotNull(StudyNotification.apply(quiz, "groupCD"))
-        assertFalse(StudyNotification.apply(quiz, "choose2")!!.recordProgress)
+        assertNull(StudyNotification.apply(quiz, "groupAB"))
+        assertNull(StudyNotification.apply(quiz, "choose0"))
+        assertNull(StudyNotification.apply(quiz, "choose2"))
         assertEquals(0, StudyNotification.progress(quiz).getJSONObject("answers").length())
-        assertTrue(StudyNotification.apply(quiz, "submitChoices")!!.recordProgress)
-        assertEquals("[0,2]", StudyNotification.progress(quiz).getJSONObject("answers").getJSONArray("q1").toString())
     }
 
     @Test fun testFlashcardAndSummaryCannotCompleteBeforeRevealingOrReading() {

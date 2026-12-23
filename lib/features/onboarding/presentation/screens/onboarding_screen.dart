@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_brand_mark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -96,32 +97,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Container(
-                            width: isNarrow ? 30 : 34,
-                            height: isNarrow ? 30 : 34,
-                            decoration: BoxDecoration(
-                              gradient: AppColors.primaryGradient,
-                              borderRadius: BorderRadius.circular(9),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppColors.primary.withValues(
-                                    alpha: 0.22,
-                                  ),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Icon(
-                              Icons.psychology_rounded,
-                              color: Colors.white,
-                              size: isNarrow ? 18 : 20,
-                            ),
-                          ),
+                          AppBrandMark(size: isNarrow ? 30 : 34),
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              'RecallAI',
+                              'Summarize AI',
                               style: AppTypography.of(context).titleMedium!
                                   .copyWith(
                                     color: AppColors.of(

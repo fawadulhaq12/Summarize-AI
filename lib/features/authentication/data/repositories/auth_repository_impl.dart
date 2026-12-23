@@ -91,7 +91,8 @@ class AuthRepositoryImpl implements AuthRepository {
           }
         } catch (_) {}
 
-        return await _localDataSource.getUser();
+        final cached = await _localDataSource.getUser();
+        return cached?.id == session.user.id ? cached : null;
       }
     }
 
@@ -383,6 +384,9 @@ class AuthRepositoryImpl implements AuthRepository {
       await _localDataSource.saveUser(updated);
       return updated;
     } catch (_) {
+      if (avatarUrl != null) {
+        throw const AuthFailure('Could not save your profile photo. Please try again.');
+      }
       // In offline mode, update cached user
       final current = await _localDataSource.getUser();
       ProfileType? parsedProfileType;
@@ -680,8 +684,9 @@ class AuthRepositoryImpl implements AuthRepository {
       await _localDataSource.saveUser(updated);
       return updated;
     } on DioException catch (e) {
-      final msg = e.error?.toString() ?? e.message ?? 'Avatar upload failed.';
-      throw AuthFailure(msg);
+      final data = e.response?.data;
+      final detail = data is Map ? data['detail'] : null;
+      throw AuthFailure(detail is String ? detail : 'Could not upload your photo. Please try again.');
     } catch (e) {
       if (e is Failure) rethrow;
       throw AuthFailure(e.toString());

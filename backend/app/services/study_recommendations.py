@@ -244,7 +244,7 @@ def _propose(
     source_id: UUID, topic_ids: list[str], analysis: StudySourceAnalysis,
     request: StudyRecommendationRequest, now: datetime, today: date,
     availability: Availability, policy: RecommendationPolicy, essential_floor: int = 0,
-    delivery: dict | None = None, existing_plans: list[dict] | None = None, used_today: int = 0,
+    delivery: dict | None = None, existing_plans: list[dict] | None = None, used_today: int = 0, distinct_limit: int | None = None,
 ) -> RecommendedStudySchedule | None:
     duration, daily_cap = _workload(analysis, request.content_type, policy)
     max_duration = policy.max_days
@@ -257,13 +257,22 @@ def _propose(
     coverage_floor = max(1, essential_floor)
     budget = max(coverage_floor, min(max(evidence, essential_floor), max(coverage_floor, word_budget)))
     maximum_items = max(1, effort.items_per_session - (1 if analysis.complexity == "Complex" else 0))
+    if distinct_limit is not None:
+        maximum_items = min(maximum_items, distinct_limit)
     preferences = request.preferences
     summary_length = preferences.summary_length if preferences else 'Short'
     requested_quantity = preferences.items_per_session if preferences and request.content_type != 'summary' else None
+    if request.content_type == "quiz" and requested_quantity in {None, 1}:
+        maximum_items = requested_quantity = 1
+        # A single short question needs less time than a batch. Keep short
+        # documents from stretching over weeks when several reminders fit.
+        daily_cap = max(daily_cap, min(6, ceil(coverage_floor / max(1, duration))))
     daily_cap = min(daily_cap, availability.saved_maximum or daily_cap)
     quantity_field = {"quiz": "quiz_count", "flashcards": "flashcard_count", "keyPoints": "key_point_count"}
     window = availability.window_end - availability.window_start
     if requested_quantity is not None and requested_quantity > (20 if request.content_type == "keyPoints" else 50):
+        return None
+    if requested_quantity is not None and distinct_limit is not None and requested_quantity > distinct_limit:
         return None
     if window < effort.minutes_per_item:
         return None
@@ -298,7 +307,7 @@ def _propose(
                 quantity = min(maximum_items, ceil(budget / (eligible * frequency)), spacing // effort.minutes_per_item)
                 if requested_quantity is not None:
                     quantity = requested_quantity
-                    if quantity * effort.minutes_per_item > spacing:
+                    if quantity * effort.minutes_per_item > spacing or (distinct_limit is not None and quantity > distinct_limit):
                         continue
                 if quantity < 1 or quantity * eligible * frequency < coverage_floor:
                     continue
@@ -336,7 +345,9 @@ def _propose(
                     counts = Counter(stamp.date() for stamp in local_slots)
                     if limit and any(count + booked[day] > limit for day, count in counts.items()):
                         continue
-                if len(slots) * quantity < coverage_floor:
+                if (len(slots) * quantity < coverage_floor
+                        or (request.content_type == "quiz" and distinct_limit is not None
+                            and len(slots) * quantity > distinct_limit)):
                     continue
                 recommendation = RecommendedStudySchedule(
                     duration_days=days, start_date=start, end_date=end, weekdays=selected_days,
@@ -397,10 +408,11 @@ def recommend_study(
         maximum = min(availability.saved_maximum or 60, limit) if limit else availability.saved_maximum
         availability = Availability(availability.weekdays, start, end, availability.saved_interval, maximum)
     source_id = UUID(str(source["id"]))
-    from app.services.study_coverage import coverage_sections, workload_floor
+    from app.services.study_coverage import coverage_sections, workload_floor, distinct_item_limit, inventory
     topics = [section["id"] for section in source["sections"]]
     summary_length = preferences.summary_length if preferences else "Short"
     effective = coverage_sections(source["sections"], request.content_type, summary_length)
+    limit = distinct_item_limit(effective, request.content_type, summary_length)
     floor = sum(workload_floor(effective, request.content_type, summary_length).values())
     result = None
     assumptions = [
@@ -413,11 +425,21 @@ def recommend_study(
     ]
     if delivery:
         assumptions.append("Account Quiet Hours and daily reminder capacity include existing active study plans.")
-    if analysis.complexity is None:
+    if analysis.complexity is None or not inventory(effective):
         explanation = "There is insufficient readable material to estimate a workload."
     else:
         result = _propose(source_id, topics, analysis, request, now.astimezone(timezone.utc), today,
-                          availability, policy, floor, delivery, existing_plans, used_today)
+                          availability, policy, floor, delivery, existing_plans, used_today, limit)
+        if result is None and preferences and preferences.items_per_session and request.content_type != "summary":
+            revised = request.model_copy(update={
+                "preferences": preferences.model_copy(update={"items_per_session": None}),
+            })
+            result = _propose(source_id, topics, analysis, revised, now.astimezone(timezone.utc), today,
+                              availability, policy, floor, delivery, existing_plans, used_today, limit)
+            if result is not None:
+                assumptions.append(
+                    f"Recommends {result.items_per_session} items per session to fit the source and study window."
+                )
         topic = (f"{analysis.topic_count} identifiable topics" if analysis.topic_count is not None
                  else f"{analysis.section_count} source sections")
         explanation = f"{analysis.word_count:,} extracted words, {topic}, and estimated {analysis.complexity.lower()} complexity."

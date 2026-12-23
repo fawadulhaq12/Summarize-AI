@@ -35,7 +35,15 @@ class StudyReminderReceiver : BroadcastReceiver() {
                         context.getSystemService(KeyguardManager::class.java).isDeviceLocked)) return
                 val at = parts[1].toLongOrNull() ?: return
                 val version = parts[2].toIntOrNull() ?: return
-                StudyAlarms.interact(context, parts[0], at, version, parts[3])
+                val pending = goAsync()
+                Thread {
+                    try {
+                        val app = context.applicationContext
+                        StudyAlarms.interact(app, parts[0], at, version, parts[3])?.let {
+                            StudyProgressSync.submit(app, it, timeout = 2500)
+                        }
+                    } finally { pending.finish() }
+                }.start()
             }
         }
     }
@@ -48,6 +56,7 @@ object StudyAlarms {
     const val TAP = "com.summarizeai.summarizeai.STUDY_TAP"
     const val DELIVER = "com.summarizeai.summarizeai.STUDY_DELIVER"
     const val INTERACT = "com.summarizeai.summarizeai.STUDY_INTERACT"
+    const val QUIZ_SAVED = "quiz_saved"
     fun preferences(context: Context) = context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE)
 
     fun ensureChannel(context: Context) {
@@ -118,7 +127,7 @@ object StudyAlarms {
             return
         }
         if (force || state.optLong("nextAlarmAt") != at) {
-            val wake = maxOf(at, now + 1000)
+            val wake = if (at > now) at else now + 1000
             if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
                 try { alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wake, operation) }
                 catch (_: SecurityException) { alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wake, operation) }
@@ -211,11 +220,19 @@ object StudyAlarms {
             state.remove("previewPlanSet")
         }
         val newById = prepared.associateBy { it.getString("id") }
-        write(context, state.put("sessions", JSONArray(prepared)))
+        val confirmed = previous.filter {
+            it.getString("id") !in newById && it.getLong("expiresAt") > now &&
+                it.optJSONObject("state")?.optString("syncStatus") == "confirmed"
+        }
+        val confirmedIds = confirmed.map { it.getString("id") }.toSet()
+        write(context, state.put("sessions", JSONArray(prepared + confirmed)))
         try {
             previous.forEach { old ->
                 val id = old.getString("id")
-                if (newById[id]?.optLong("at") != old.getLong("at")) cancel(context, id)
+                val replacement = newById[id]
+                if (replacement?.optLong("at") != old.getLong("at") && id !in confirmedIds) {
+                    cancel(context, id)
+                }
             }
             register(context, read(context), true)
         } catch (error: Exception) {
@@ -359,16 +376,17 @@ object StudyAlarms {
     }
 
     @Synchronized
-    fun interact(context: Context, id: String, at: Long, version: Int, action: String) {
+    fun interact(context: Context, id: String, at: Long, version: Int, action: String): JSONObject? {
         val store = read(context)
-        val session = (sessions(store) + previews(store)).firstOrNull { it.getString("id") == id } ?: return
-        val state = session.optJSONObject("state") ?: return
+        val session = (sessions(store) + previews(store)).firstOrNull { it.getString("id") == id } ?: return null
+        val state = session.optJSONObject("state") ?: return null
         val now = System.currentTimeMillis()
         if (at != session.getLong("at") || now !in at until session.getLong("expiresAt") || !allowed(context) ||
-            state.getInt("version") != version || state.optBoolean("complete")) return
-        val change = StudyNotification.apply(session, action) ?: return
+            state.getInt("version") != version || state.optBoolean("complete")) return null
+        val change = StudyNotification.apply(session, action) ?: return null
         state.put("version", version + 1)
         val synchronize = change.recordProgress && !session.optBoolean("preview")
+        var immediate: JSONObject? = null
         if (synchronize) {
             state.put("syncStatus", "pending")
             val existing = outbox(store).filterNot { it.getString("session") == id }
@@ -379,10 +397,15 @@ object StudyAlarms {
                 .put("grant", session.getJSONObject("material").getString("grant"))
                 .put("payload", StudyNotification.progress(session))
             store.put("outbox", JSONArray(existing + entry))
+            if (StudyNotification.directQuiz(session)) {
+                entry.put("includeResult", true)
+                immediate = entry
+            }
         }
         write(context, store)
         if (synchronize) StudyProgressSync.schedule(context)
         updateNotification(context, session)
+        return immediate
     }
 
     private fun updateNotification(context: Context, session: JSONObject) {
@@ -396,19 +419,25 @@ object StudyAlarms {
     fun queued(context: Context): List<JSONObject> = outbox(read(context))
 
     @Synchronized
-    fun acknowledge(context: Context, version: String, submitted: Boolean) {
+    fun acknowledge(context: Context, version: String, submitted: Boolean, answers: JSONObject? = null) {
         val state = read(context)
         val entries = outbox(state)
         val entry = entries.firstOrNull { it.getString("version") == version } ?: return
         val id = entry.getString("session")
         val session = sessions(state).firstOrNull { it.getString("id") == id }
         val progress = session?.optJSONObject("state")
-        if (submitted) progress?.remove("syncStatus") else progress?.put("syncStatus", "rejected")
+        if (progress != null && entry.optBoolean("includeResult")) {
+            progress.put("answers", answers ?: JSONObject())
+            progress.put("syncStatus", if (submitted) "confirmed" else "rejected")
+        } else if (submitted) progress?.remove("syncStatus") else progress?.put("syncStatus", "rejected")
         write(context, state.put("outbox", JSONArray(entries.filterNot { it === entry })))
         val manager = context.getSystemService(NotificationManager::class.java)
         if (session != null && progress != null && System.currentTimeMillis() < session.getLong("expiresAt") &&
             allowed(context) && manager.activeNotifications.any { it.tag == id && it.id == 0 }) {
             updateNotification(context, session)
+        }
+        if (submitted && entry.optBoolean("includeResult")) {
+            preferences(context).edit().putString(QUIZ_SAVED, version).apply()
         }
     }
 }

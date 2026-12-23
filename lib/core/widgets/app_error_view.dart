@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import 'app_button.dart';
+import 'app_feedback.dart';
 
 class AppErrorView extends StatelessWidget {
   final String title;
@@ -51,7 +52,7 @@ class AppErrorView extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              message,
+              feedbackMessage(message),
               style: AppTypography.of(
                 context,
               ).bodyMedium!.copyWith(color: colors.onSurfaceVariant),

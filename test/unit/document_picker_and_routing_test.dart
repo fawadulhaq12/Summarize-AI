@@ -95,7 +95,7 @@ void main() {
       );
     });
 
-    test('UploadFileInfo extracts grounded text and topics from document name', () {
+    test('UploadFileInfo leaves binary text extraction to the backend', () {
       final info = UploadFileInfo.fromSelection(
         name: 'Clinical_Pharmacology.pdf',
         sizeBytes: 1024 * 300,
@@ -103,8 +103,7 @@ void main() {
       );
 
       expect(info.isValid, isTrue);
-      expect(info.extractedText, isNotNull);
-      expect(info.extractedText, contains('Clinical Pharmacology'));
+      expect(info.extractedText, isNull);
       expect(info.extractedTopics.isNotEmpty, isTrue);
       expect(info.extractedTopics.first, contains('Clinical Pharmacology'));
     });

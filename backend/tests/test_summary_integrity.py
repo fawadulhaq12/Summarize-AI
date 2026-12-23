@@ -2,10 +2,14 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
+from google.genai.errors import ServerError
+from httpcore import ReadTimeout as CoreReadTimeout
+from httpx import ReadTimeout
 
 from app.schemas.summary import SummarySchema
 from app.services import summary_service
-from app.services.summarizer_service import SummarizerService, priority_evidence
+from app.services.summarizer_service import SUMMARY_CANDIDATE_MODELS, SummarizerService, priority_evidence
+from app.core.config import settings
 
 
 def test_summary_deletion_is_owner_scoped_in_local_and_remote_storage(monkeypatch):
@@ -68,3 +72,79 @@ def test_daily_quota_has_explicit_error():
         SummarizerService(client=provider).generate_summary("Electric current is the rate at which charge moves through a conductor.")
     assert error.value.status_code == 429
     assert "daily quota" in error.value.detail.lower()
+
+
+@pytest.mark.parametrize("failure", [
+    ServerError(500, {"error": {"message": "internal failure"}}),
+    ReadTimeout("read deadline"),
+    CoreReadTimeout("read deadline"),
+])
+def test_summary_uses_stable_fallback_and_skips_recent_failed_model(monkeypatch, failure):
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "gemini-flash-latest")
+    response = MagicMock(parsed=SummarySchema(
+        title="Circuits", overview="Current measures the flow of electric charge.",
+        key_points=["Resistance limits current in a circuit."],
+    ))
+    provider = MagicMock()
+    provider.models.generate_content.side_effect = [failure, response, response]
+    service = SummarizerService(client=provider)
+    source = "Current measures the flow of charge. Resistance limits current in a circuit."
+    assert service.generate_summary(source).title == "Circuits"
+    assert service.generate_summary(source).title == "Circuits"
+    calls = [entry.kwargs for entry in provider.models.generate_content.call_args_list]
+    assert [entry["model"] for entry in calls] == [
+        "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite",
+    ]
+    assert all(entry["config"].http_options.timeout <= 10_000 for entry in calls)
+    assert all(source in entry["contents"] for entry in calls)
+
+
+def test_complete_medium_summary_needs_only_one_provider_call(monkeypatch):
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "gemini-flash-latest")
+    source = " ".join(["When a sediment layer is buried, pressure compacts it and minerals may cement grains."] * 24)
+    provider = MagicMock()
+    provider.models.generate_content.return_value.parsed = SummarySchema(
+        title="Sedimentary layers", overview="Compaction and cementation contribute to the formation of sedimentary rock. " * 8,
+        key_points=["Buried sediment experiences pressure.", "Minerals can cement separate grains.", "Compaction changes the structure of sediment."],
+    )
+    result = SummarizerService(client=provider).generate_summary(source, length="medium")
+    assert len(result.key_points) == 3
+    provider.models.generate_content.assert_called_once()
+
+
+def test_provider_outage_returns_retryable_error_and_respects_cooldown(monkeypatch):
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "gemini-flash-latest")
+    provider = MagicMock()
+    provider.models.generate_content.side_effect = ServerError(503, {"error": {"message": "unavailable"}})
+    service = SummarizerService(client=provider)
+    source = (
+        "Slide 1: Resistance\nResistance is the opposition to the flow of electric charge.\n"
+        "Ohm's law relates voltage, current and resistance in a circuit.\n"
+        "Slide 2: Voltage\nVoltage is the difference in electric potential between two points.\n"
+        "A voltmeter measures potential difference between two selected points.\n"
+        "Slide 3: Measurement\nA series circuit contains one continuous path for current.\n"
+        "Measurement readings must specify the units of the quantity being measured."
+    )
+    for _ in range(2):
+        with pytest.raises(HTTPException) as error:
+            service.generate_summary(source, "Circuits", length="medium", focus_areas=["key_definitions"])
+        assert error.value.status_code == 503
+    assert [call.kwargs["model"] for call in provider.models.generate_content.call_args_list] == [
+        "gemini-flash-latest", *SUMMARY_CANDIDATE_MODELS,
+    ]
+
+
+@pytest.mark.parametrize("length, mode", [("short", "SHORT"), ("medium", "MEDIUM"), ("detailed", "LENGTHY")])
+@pytest.mark.parametrize("difficulty", ["beginner", "intermediate"])
+def test_requested_length_and_difficulty_reach_provider(length, mode, difficulty):
+    source = "Electric current measures the rate of charge flow. Resistance opposes that flow."
+    provider = MagicMock()
+    provider.models.generate_content.return_value.parsed = SummarySchema(
+        title="Circuits", overview="Current tells us how quickly electric charge moves.",
+        key_points=["Resistance makes it harder for charge to move."],
+    )
+    SummarizerService(client=provider).generate_summary(source, length=length, difficulty=difficulty)
+    prompt = provider.models.generate_content.call_args.kwargs["contents"]
+    assert source in prompt
+    assert f"SUMMARY LENGTH SPECIFICATION: {mode} MODE" in prompt
+    assert f"DIFFICULTY LEVEL: {difficulty.upper()}" in prompt

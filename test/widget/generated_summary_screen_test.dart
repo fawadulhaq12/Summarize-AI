@@ -23,7 +23,6 @@ class _FakeExportService extends SummaryExportService {
   String? lastFileName;
   int callCount = 0;
 
-
   @override
   Future<SummaryExportResult> exportMarkdown({
     required String content,
@@ -164,49 +163,55 @@ SummaryModel _buildRichSummary({
 
 void main() {
   group('SummaryExportFormatter Unit Tests', () {
-    test('toPlainText and toMarkdown include ONLY active selected sections', () {
-      final full = _buildRichSummary(
-        focusAreas: const ['key_definitions', 'exam_high_yield'],
-      );
+    test(
+      'toPlainText and toMarkdown include ONLY active selected sections',
+      () {
+        final full = _buildRichSummary(
+          focusAreas: const ['key_definitions', 'exam_high_yield'],
+        );
 
-      final plain = SummaryExportFormatter.toPlainText(full);
-      final md = SummaryExportFormatter.toMarkdown(full);
+        final plain = SummaryExportFormatter.toPlainText(full);
+        final md = SummaryExportFormatter.toMarkdown(full);
 
-      // Included active sections
-      expect(plain, contains('OVERVIEW'));
-      expect(plain, contains('CORE TAKEAWAYS & FINDINGS'));
-      expect(plain, contains('KEY DEFINITIONS & VOCABULARY'));
-      expect(plain, contains('Linearizability (Strong Consistency)'));
-      expect(plain, contains('EXAM HIGH-YIELD POINTS'));
-      expect(plain, contains('DOCUMENT SOURCE REFERENCES'));
+        // Included active sections
+        expect(plain, contains('OVERVIEW'));
+        expect(plain, contains('CORE TAKEAWAYS & FINDINGS'));
+        expect(plain, contains('KEY DEFINITIONS & VOCABULARY'));
+        expect(plain, contains('Linearizability (Strong Consistency)'));
+        expect(plain, contains('EXAM HIGH-YIELD POINTS'));
+        expect(plain, contains('DOCUMENT SOURCE REFERENCES'));
 
-      expect(md, contains('# ${full.documentTitle}'));
-      expect(md, contains('## Overview'));
-      expect(md, contains('## Key Definitions & Vocabulary'));
-      expect(md, contains('## Exam High-Yield Points'));
-      expect(md, contains('## Document Source References'));
+        expect(md, contains('# ${full.documentTitle}'));
+        expect(md, contains('## Overview'));
+        expect(md, contains('## Key Definitions & Vocabulary'));
+        expect(md, contains('## Exam High-Yield Points'));
+        expect(md, contains('## Document Source References'));
 
-      // Unselected sections MUST NOT be exported or copied
-      expect(plain, isNot(contains('FORMULAS & MATH')));
-      expect(plain, isNot(contains('SIMPLE EXPLANATION')));
-      expect(plain, isNot(contains('STEP-BY-STEP EXPLANATION')));
-      expect(md, isNot(contains('## Formulas & Math')));
-      expect(md, isNot(contains('## Simple Explanation')));
-      expect(md, isNot(contains('## Step-by-Step Explanation')));
-    });
+        // Unselected sections MUST NOT be exported or copied
+        expect(plain, isNot(contains('FORMULAS & MATH')));
+        expect(plain, isNot(contains('SIMPLE EXPLANATION')));
+        expect(plain, isNot(contains('STEP-BY-STEP EXPLANATION')));
+        expect(md, isNot(contains('## Formulas & Math')));
+        expect(md, isNot(contains('## Simple Explanation')));
+        expect(md, isNot(contains('## Step-by-Step Explanation')));
+      },
+    );
 
-    test('buildSanitizedFilename removes extension and unsafe chars cleanly', () {
-      expect(
-        SummaryExportFormatter.buildSanitizedFilename(
-          'Lecture 9: Raft/Consensus <Cloud>?.pdf',
-        ),
-        'Lecture_9_Raft_Consensus_Cloud_summary.md',
-      );
-      expect(
-        SummaryExportFormatter.buildSanitizedFilename('   '),
-        'study_summary.md',
-      );
-    });
+    test(
+      'buildSanitizedFilename removes extension and unsafe chars cleanly',
+      () {
+        expect(
+          SummaryExportFormatter.buildSanitizedFilename(
+            'Lecture 9: Raft/Consensus <Cloud>?.pdf',
+          ),
+          'Lecture_9_Raft_Consensus_Cloud_summary.md',
+        );
+        expect(
+          SummaryExportFormatter.buildSanitizedFilename('   '),
+          'study_summary.md',
+        );
+      },
+    );
 
     test('estimateReadingMinutes accounts for all active sections', () {
       final withoutFocus = _buildRichSummary(focusAreas: const []);
@@ -222,6 +227,48 @@ void main() {
   });
 
   group('GeneratedSummaryScreen Responsive & Functional Tests', () {
+    testWidgets(
+      'Renders formatted headings, lists, inline formulas and tables',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final summary = _buildRichSummary().copyWith(
+          content: '''## Circuit concepts
+- **Voltage** describes potential difference.
+1. Apply `V = I × R`.
+
+| Quantity | Symbol |
+| --- | --- |
+| Current | I |''',
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              summaryGenerationNotifierProvider.overrideWith(
+                (ref) => SummaryGenerationNotifier(ref)..setSummary(summary),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const GeneratedSummaryScreen(documentId: 'doc-rich-1'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Circuit concepts'), findsOneWidget);
+        expect(
+          find.text('Voltage describes potential difference.'),
+          findsOneWidget,
+        );
+        expect(find.text('Apply V = I × R.'), findsOneWidget);
+        expect(find.byType(Table), findsOneWidget);
+        expect(find.text('Quantity'), findsOneWidget);
+      },
+    );
+
     for (final width in [320.0, 360.0, 390.0, 430.0, 1024.0]) {
       testWidgets(
         'Renders cleanly with zero overflow at width $width (all 5 focus areas)',
@@ -249,20 +296,17 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(tester.takeException(), isNull);
-          expect(find.text('Generated Summary'), findsOneWidget);
+          expect(find.text('Summary'), findsOneWidget);
           expect(find.text(rich.documentTitle), findsOneWidget);
-          expect(find.text('AI-generated study notes'), findsOneWidget);
-          expect(find.text('Executive Overview'), findsOneWidget);
-          expect(find.text('Core Takeaways & Findings'), findsOneWidget);
-          expect(find.text('Key Definitions & Vocabulary'), findsOneWidget);
-          expect(find.text('Formulas & Math'), findsOneWidget);
-          expect(find.text('Exam High-Yield Points'), findsOneWidget);
-          expect(
-            find.text('Simple Explanation (Plain English)'),
-            findsOneWidget,
-          );
-          expect(find.text('Step-by-Step Explanation'), findsOneWidget);
-          expect(find.text('Document Source References'), findsOneWidget);
+          expect(find.text('Create study plan'), findsOneWidget);
+          expect(find.text('Overview'), findsOneWidget);
+          expect(find.text('Key points'), findsOneWidget);
+          expect(find.text('Key definitions'), findsOneWidget);
+          expect(find.text('Formulas & math'), findsOneWidget);
+          expect(find.text('Exam key points'), findsOneWidget);
+          expect(find.text('Simple explanation'), findsOneWidget);
+          expect(find.text('Step-by-step explanation'), findsOneWidget);
+          expect(find.text('Source references'), findsOneWidget);
           expect(find.text('Regenerate'), findsOneWidget);
           expect(find.text('Save Summary'), findsOneWidget);
         },
@@ -289,9 +333,9 @@ void main() {
             child: MaterialApp(
               theme: AppTheme.darkTheme,
               builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  textScaler: const TextScaler.linear(1.6),
-                ),
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.6)),
                 child: child!,
               ),
               home: const GeneratedSummaryScreen(documentId: 'doc-rich-1'),
@@ -339,17 +383,22 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.byIcon(Icons.bookmark_border_rounded), findsOneWidget);
+        expect(find.byTooltip('Save Summary'), findsOneWidget);
         expect(find.text('Save Summary'), findsOneWidget);
 
         // Tap header Bookmark icon
-        await tester.tap(find.byTooltip('Save Summary'));
+        await tester.ensureVisible(find.text('Save Summary'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save Summary'));
         await tester.pumpAndSettle();
 
         // Both header bookmark and bottom button synchronize to Saved state
-        expect(find.byIcon(Icons.bookmark_rounded), findsNWidgets(2));
+        expect(find.byTooltip('Remove from Saved'), findsOneWidget);
         expect(find.text('Saved'), findsOneWidget);
-        expect(find.text('Summary saved to library collection.'), findsOneWidget);
+        expect(
+          find.text('Summary saved to library collection.'),
+          findsOneWidget,
+        );
 
         // Reopen screen cleanly using a fresh ProviderScope backed by the same repo (simulates reopen)
         debugPrint('TEST2: mounting reopened ProviderScope');
@@ -412,12 +461,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Save Summary'));
+      await tester.ensureVisible(find.text('Save Summary'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Summary'));
       await tester.pumpAndSettle();
 
       // Still unsaved and shows error message
       expect(find.text('Save Summary'), findsOneWidget);
-      expect(find.textContaining('Database connection unavailable'), findsOneWidget);
+      expect(
+        find.textContaining('Database connection unavailable'),
+        findsOneWidget,
+      );
     });
 
     testWidgets(
@@ -431,12 +485,12 @@ void main() {
         final List<String> clipboardWrites = [];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-          if (call.method == 'Clipboard.setData') {
-            final args = call.arguments as Map;
-            clipboardWrites.add(args['text']?.toString() ?? '');
-          }
-          return null;
-        });
+              if (call.method == 'Clipboard.setData') {
+                final args = call.arguments as Map;
+                clipboardWrites.add(args['text']?.toString() ?? '');
+              }
+              return null;
+            });
         addTearDown(() {
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
               .setMockMethodCallHandler(SystemChannels.platform, null);
@@ -493,7 +547,10 @@ void main() {
         expect(fakeExport.callCount, 1);
         expect(fakeExport.lastFileName, 'Lecture_9_Consensus_summary.md');
         expect(fakeExport.lastContent, contains('# Lecture 9: Consensus.pdf'));
-        expect(fakeExport.lastContent, contains('## Key Definitions & Vocabulary'));
+        expect(
+          fakeExport.lastContent,
+          contains('## Key Definitions & Vocabulary'),
+        );
         expect(fakeExport.lastContent, contains('## Step-by-Step Explanation'));
         expect(fakeExport.lastContent, isNot(contains('## Formulas & Math')));
         expect(find.textContaining('Exported '), findsOneWidget);
@@ -582,13 +639,13 @@ void main() {
         expect(recordingRepo.generateCount, 1);
         expect(recordingRepo.lastLength, SummaryLength.short);
         expect(recordingRepo.lastDifficulty, StudyDifficulty.beginner);
-        expect(
-          recordingRepo.lastFocusOptions,
-          const ['key_definitions', 'exam_high_yield'],
-        );
+        expect(recordingRepo.lastFocusOptions, const [
+          'key_definitions',
+          'exam_high_yield',
+        ]);
 
         // 2. Suggested Action 1: Schedule Notifications -> Study Planner
-        final scheduleCard = find.text('Schedule Notifications');
+        final scheduleCard = find.text('Create study plan');
         await tester.ensureVisible(scheduleCard);
         await tester.tap(scheduleCard);
         await tester.pumpAndSettle();

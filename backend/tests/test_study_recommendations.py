@@ -108,6 +108,11 @@ def test_short_slides_receive_feasible_recommendation_to_cover_physical_sections
         assert proposed.duration_days <= 3
         from app.services.study_coverage import coverage_sections, workload_floor
         assert proposed.session_count >= sum(workload_floor(coverage_sections(source['sections'], mode), mode).values())
+    elif mode == "quiz":
+        proposed = validate_suggestion(source, result, now)
+        assert proposed.duration_days <= 3
+        assert proposed.items_per_session == 1
+        assert proposed.session_count >= len(source["sections"])
     else:
         proposed = validate_suggestion(source, result, now)
         assert proposed.duration_days == 1
@@ -201,7 +206,8 @@ def test_enhancement_reuses_analysis_by_source_version(monkeypatch, gemini_fails
     source = material(prose(52))
     first = recommendations.recommend_study(source, request("quiz"), lambda: clock[0])
     other_mode = recommendations.recommend_study(source, request("flashcards"), clock[0])
-    assert first.recommendation.start_date == clock[0].date() + timedelta(days=1)
+    assert first.recommendation.start_date == clock[0].date()
+    assert first.recommendation.session_times[0] > clock[0]
     assert first.analysis.method == ("basic" if gemini_fails else "enhanced")
     assert other_mode.analysis == first.analysis
     assert len(calls) == 1
@@ -318,6 +324,20 @@ def test_changed_draft_quantity_and_window_recalculate_recommendation():
     proposed = validate_suggestion(source, recommendations.recommend_study(source, req, now), now)
     assert (proposed.window_start, proposed.window_end, proposed.interval, proposed.items_per_session) == (600, 720, 30, 3)
     assert proposed.frequency <= 2
+
+
+def test_excessive_draft_quantity_offers_feasible_recommendation():
+    source = material(prose(9))
+    now = datetime(2031, 4, 12, 3, tzinfo=timezone.utc)
+    req = StudyRecommendationRequest(content_type="keyPoints", timezone="UTC", preferences={
+        "window_start": 600, "window_end": 720, "frequency": 3,
+        "interval": 30, "items_per_session": 50,
+    })
+    result = recommendations.recommend_study(source, req, now)
+    proposed = validate_suggestion(source, result, now)
+    assert proposed.items_per_session < req.preferences.items_per_session
+    assert any("items per session to fit" in note for note in result.assumptions)
+    assert (proposed.window_start, proposed.window_end, proposed.interval) == (600, 720, 30)
 
 
 def test_existing_active_plan_consumes_global_daily_capacity():

@@ -18,6 +18,11 @@ enum ReviewSessionStatus {
     AppColors.primary,
   );
 
+  bool get countsTowardProgress => switch (this) {
+    paused || cancelled || suppressed || failed => false,
+    _ => true,
+  };
+
   final String label;
   final IconData icon;
   final Color color;
@@ -40,6 +45,21 @@ class ReviewEventModel {
   final bool reminders;
   final String planStatus;
   final Map<String, dynamic>? notification;
+  final String contentState;
+  final String? contentError;
+  final int? contentErrorCode;
+  final String? deliveryReason;
+  final Map<String, dynamic>? quizPreview;
+  final int quizQuestionCount;
+  final int quizAnsweredCount;
+  final int quizScore;
+  final String learningPreview;
+  final int assignedCount;
+  final int reviewedCount;
+  final DateTime? originalScheduledTime;
+  bool get contentReady => contentState == 'ready';
+
+  String get sessionKey => '$planId/${sessionId ?? id}';
 
   const ReviewEventModel({
     required this.id,
@@ -57,6 +77,18 @@ class ReviewEventModel {
     this.reminders = false,
     this.planStatus = 'active',
     this.notification,
+    this.contentState = 'ready',
+    this.contentError,
+    this.contentErrorCode,
+    this.deliveryReason,
+    this.quizPreview,
+    this.quizQuestionCount = 0,
+    this.quizAnsweredCount = 0,
+    this.quizScore = 0,
+    this.learningPreview = '',
+    this.assignedCount = 0,
+    this.reviewedCount = 0,
+    this.originalScheduledTime,
   });
 
   ReviewEventModel copyWith({
@@ -86,6 +118,77 @@ class ReviewEventModel {
       reminders: reminders,
       planStatus: planStatus,
       notification: notification,
+      contentState: contentState,
+      contentError: contentError,
+      contentErrorCode: contentErrorCode,
+      deliveryReason: deliveryReason,
+      quizPreview: quizPreview,
+      quizQuestionCount: quizQuestionCount,
+      quizAnsweredCount: quizAnsweredCount,
+      quizScore: quizScore,
+      learningPreview: learningPreview,
+      assignedCount: assignedCount,
+      reviewedCount: reviewedCount,
+      originalScheduledTime: originalScheduledTime,
     );
   }
+}
+
+class StudyPlanSessionProgress {
+  const StudyPlanSessionProgress({
+    required this.completed,
+    required this.total,
+    this.questions = false,
+  });
+
+  factory StudyPlanSessionProgress.fromEvents(
+    Iterable<ReviewEventModel> events, {
+    bool countQuizQuestions = false,
+  }) {
+    final planned = events.where(
+      (event) =>
+          event.status != ReviewSessionStatus.cancelled &&
+          event.planStatus != 'deleted',
+    );
+    final unique = <String, ReviewEventModel>{};
+    for (final event in planned) {
+      if (unique[event.sessionKey]?.status != ReviewSessionStatus.completed ||
+          event.status == ReviewSessionStatus.completed) {
+        unique[event.sessionKey] = event;
+      }
+    }
+    final questions =
+        countQuizQuestions &&
+        unique.isNotEmpty &&
+        unique.values.every((event) => event.mode == LearningMode.quiz);
+    return StudyPlanSessionProgress(
+      completed: unique.values.fold(
+        0,
+        (sum, event) =>
+            sum +
+            (questions
+                ? event.status == ReviewSessionStatus.completed
+                      ? event.quizQuestionCount.clamp(1, 50)
+                      : event.quizAnsweredCount.clamp(
+                          0,
+                          event.quizQuestionCount,
+                        )
+                : event.status == ReviewSessionStatus.completed
+                ? 1
+                : 0),
+      ),
+      total: questions
+          ? unique.values.fold(
+              0,
+              (sum, event) => sum + event.quizQuestionCount.clamp(1, 50),
+            )
+          : unique.length,
+      questions: questions,
+    );
+  }
+
+  final int completed;
+  final int total;
+  final bool questions;
+  double get fraction => total == 0 ? 0 : completed / total;
 }

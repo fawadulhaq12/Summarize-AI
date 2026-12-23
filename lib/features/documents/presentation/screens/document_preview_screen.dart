@@ -290,7 +290,7 @@ class _DocumentPreviewScreenState extends ConsumerState<DocumentPreviewScreen> {
                     const Divider(height: 24, color: Colors.black12),
                     Center(
                       child: Text(
-                        'RecallAI Study Engine  •  Page $_currentPage of $totalPages',
+                        'Summarize AI Study Engine  •  Page $_currentPage of $totalPages',
                         style: AppTypography.of(context).bodySmall!.copyWith(
                           color: Colors.grey.shade500,
                           fontSize: 11,

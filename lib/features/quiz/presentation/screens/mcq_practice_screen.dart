@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -406,10 +407,18 @@ class McqPracticeScreen extends ConsumerWidget {
       try {
         final saved = await notifier.submitQuiz();
         if (saved && context.mounted) {
-          context.pushNamed(RouteNames.practiceResults, pathParameters: {'sessionId': session.id});
+          context.pushNamed(
+            RouteNames.practiceResults,
+            pathParameters: {'sessionId': session.id},
+          );
         }
       } catch (_) {
-        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not save your quiz. Please try again.')));
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showFeedback(
+            'Could not save your quiz. Please try again.',
+            tone: FeedbackTone.error,
+          );
+        }
       }
     }
   }
