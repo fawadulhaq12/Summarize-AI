@@ -2,9 +2,9 @@
 
 ## Purpose and current state
 
-Summarize AI is a final-year project for document-based learning and personal productivity. Its primary feature is Smart Study Notifications: a student chooses a document, a learning format and a schedule, then receives source-grounded revision material at the chosen times. The project also provides summarization, document management, practice, study progress and Daily Tasks. This document supersedes outdated architectural and branding descriptions in the existing README where they conflict with the current implementation.
+Summarize AI is a final-year project for document-based learning and personal productivity. Its primary feature is Smart Study Notifications: a student chooses a document, a learning format and a schedule, then receives source-grounded revision material at the chosen times. The project also provides summarization, document management, practice, study progress and Daily Tasks.
 
-Repository: [fawadulhaq12/Summarize-AI](https://github.com/fawadulhaq12/Summarize-AI). The active branch is `main`, tracking `origin/main`. The application baseline before this documentation commit was `7bda2d987c27545cc87f7ee4106e1866b474fd7d` (Improve study planner UX, recommendations and scheduling reliability). Local and remote baseline hashes matched when checked. Subsequent application work described below was present in the local working tree but was not yet published. The documentation is committed separately so it does not accidentally include unrelated pending application changes. Use `git status --short` and `git log -5 --oneline` to establish the live state before further development.
+Repository: [fawadulhaq12/Summarize-AI](https://github.com/fawadulhaq12/Summarize-AI). See the [README](../README.md) for the project structure and local startup instructions.
 
 ## Architecture and technology
 
@@ -76,7 +76,7 @@ Calendar-day policy: a one-day plan ends on its selected date. Multi-day duratio
 
 Content and coverage: `study_coverage.py` inventories source evidence, removes duplicate statements and identifies important definitions, formulas and other substantive material. Short summary sections can be grouped into bounded portions. `study_material.py` generates and validates typed Gemini outputs against source evidence; source excerpts can recover supported formats under certain failures. Quiz questions must use the configured answer structure and difficulty. Selected source sections and essential content remain covered. Learning content must never be fabricated to satisfy a quantity.
 
-**Latest local changes (not yet included in baseline above):** the previous planner tried to fill each source section with the entire per-reminder quantity. In the current working tree, generation uses a shared, verified learning bank across selected source sections, with distinct items within each reminder and purposeful repetition between reminders. The source API returns estimated distinct-item capacity and evidence identifiers; client estimates recalculate when Concept Focus changes. The scheduler rejects excessive items per reminder while permitting repeated review opportunities. Quantity controls expose feasible values and the estimated minimum. The review labels the overall count as “Review opportunities”; concise warnings appear once, details are expandable, and deterministic content failures offer adjustments instead of a generic Retry. Further local changes include a grouped revision-calendar overview with plan/session actions, associated regression test, and explicit MaterialApp branding. Those pre-existing grouped-overview changes have not been reverified in the latest targeted test run.
+**Content allocation:** the previous planner tried to fill each source section with the entire per-reminder quantity. In the current working tree, generation uses a shared, verified learning bank across selected source sections, with distinct items within each reminder and purposeful repetition between reminders. The source API returns estimated distinct-item capacity and evidence identifiers; client estimates recalculate when Concept Focus changes. The scheduler rejects excessive items per reminder while permitting repeated review opportunities. Quantity controls expose feasible values and the estimated minimum. The review labels the overall count as “Review opportunities”; concise warnings appear once, details are expandable, and deterministic content failures offer adjustments instead of a generic Retry. Further local changes include a grouped revision-calendar overview with plan/session actions, associated regression test, and explicit MaterialApp branding. Those pre-existing grouped-overview changes have not been reverified in the latest targeted test run.
 
 ### Smart notifications and history
 
@@ -113,6 +113,8 @@ The SQL schema is maintained through `supabase_setup.sql` and `backend/migration
 | `007_study_delivery_policy.sql` | Account notification preferences, delivery log and atomic reservation function |
 | `008_task_reminder_backend_access.sql` | Restricted service-role task-reminder access |
 | `009_library_atomic_deletion.sql` | Owner-scoped atomic deletion preview and confirmed linked academic deletion |
+| `010_task_priority_none.sql` | Support tasks with no priority |
+| `011_profile_owner_and_task_worker_access.sql` | Profile owner permissions and task reminder worker access |
 
 A fresh Supabase project must have the base setup and applicable migrations applied in order. On an existing project, check schema and grants before applying missing migrations using the SQL Editor or supported migration workflow. Do not reset the database, disable RLS, or assume migration application from the presence of a file. Previous conversations recorded successful application of selected migrations, including 009. A complete current database-wide migration audit was not repeated for this context document. Actual recent Supabase study-source retrieval and plan persistence succeeded. Profile and task-dispatch grant issues remain listed below.
 
@@ -167,11 +169,11 @@ adb -s <device-id> reverse tcp:8000 tcp:8000
 flutter run -d <device-id> --dart-define=API_BASE_URL=http://127.0.0.1:8000/api/v1
 ```
 
-For the Android emulator (when requested) the default API resolves to `10.0.2.2:8000/api/v1`. For a physical device, use the reverse mapping or a secure LAN connection with the correct API prefix. Do not use external tunneling for ordinary local Android tests. Chrome is the default when the user requests laptop-only testing. An Android build or install is not part of documentation work.
+Development phones and emulators use loopback through ADB reverse by default. On Windows, use the Android Studio run configuration or `start_defense.ps1` for an installed debug build.
 
 A phone build using `http://127.0.0.1:8000/api/v1` requires both the PC FastAPI process and an active `adb reverse tcp:8000 tcp:8000` mapping. The mapping may be lost when wireless debugging disconnects, the phone changes Wi-Fi address, or ADB restarts. After reconnecting, check `adb reverse --list` and restore the mapping if needed. Test `/api/v1/health` on the PC before troubleshooting authentication. Automatic app retries cannot recreate a PC-side ADB tunnel. Independent mobile use needs a continuously available HTTPS backend and a build configured with that endpoint.
 
-## Tests and verified status
+## Historical test results
 
 Commands for focused regression:
 
@@ -201,12 +203,12 @@ Latest documented Study Planner verification (local application work):
 
 Earlier recommendation work on the previous baseline ran 104 backend tests and 31 Flutter tests, passed targeted Flutter analysis, and completed an authenticated upload and all-format recommendation API check. Do not merge these counts into a single full-suite total. Current documented tests were performed on local application changes and are historical results, not a fresh run for this documentation commit.
 
-## Unresolved defects and next verification priorities
+## Historical findings and verification priorities
 
-1. **Database grants:** latest live integration logged PostgreSQL `42501` for `public.profiles` service access and a separate task-reminder dispatch API error. Study-source and plan persistence worked. Investigate current schema/grants and ownership-scoped query failures before saying these subsystems are fully healthy. Migrations 003 and 008 are relevant; no permission changes were made in the latest planner work.
+1. **Database grants:** latest live integration logged PostgreSQL `42501` for `public.profiles` service access and a separate task-reminder dispatch API error. Study-source and plan persistence worked. Investigate current schema/grants and ownership-scoped query failures before saying these subsystems are fully healthy. Check migrations 003, 008 and 011 against the target database.
 2. **Actual delivery:** verify near-future scheduled delivery, registration after plan edits, permission denial, background/app termination, device restart, duplicate interaction prevention and offline synchronization on the physical Android phone. Previous immediate previews reached the phone, but a low-memory kill affected the earlier scheduled-delivery test and wireless ADB repeatedly disconnected. A fully observed native end-to-end delivery after the latest build remains pending.
 3. **Chrome and iOS:** check actual presentation and interactions with current service worker and authenticated push subscription. Production deployment and iPhone Safari push support remain unverified. The local web push service requires the backend process; do not equate database rows, accepted dispatch or previews with observed OS notifications.
-4. **Pending local application changes:** publish separately when requested after reviewing the complete Git diff, including the grouped revision overview. A new remote checkout of the documentation commit may not contain those changes. Current coverage counts remain estimates, and model output may still require genuine temporary retries or a user-confirmed reduction in overambitious per-reminder quantities. Recheck unusual documents and narrow Concept Focus choices.
+4. **Coverage:** Current coverage counts remain estimates, and model output may still require genuine temporary retries or a user-confirmed reduction in overambitious per-reminder quantities. Recheck unusual documents and narrow Concept Focus choices.
 5. **Other features:** full regression of social authentication, app-wide dark theme, offline sync, all Library deletion variants and all Task lifecycle scenarios was not rerun in the latest planner work. Existing source-based/local auxiliary modules and the generic placeholder route need individual verification for any claims of completeness. The root README contains legacy references and is out of date; this context reflects the inspected code.
 
 ## Development constraints and handoff rules

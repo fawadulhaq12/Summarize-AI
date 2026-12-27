@@ -14,36 +14,17 @@ High-performance, modular backend service for **Summarize AI** providing RESTful
 ---
 
 ## Directory Layout
-```
-backend/
-├── app/
-│   ├── __init__.py
-│   ├── main.py                     # FastAPI application setup, CORS, error handling
-│   ├── api/
-│   │   ├── __init__.py
-│   │   └── v1/
-│   │       ├── __init__.py
-│   │       ├── router.py           # Central v1 route aggregator
-│   │       └── endpoints/
-│   │           ├── __init__.py
-│   │           └── health.py       # Health check (GET /api/v1/health)
-│   ├── core/
-│   │   ├── __init__.py
-│   │   ├── config.py               # Pydantic BaseSettings (.env loader)
-│   │   └── supabase_client.py      # Supabase client helper and factory
-│   ├── models/                     # Database models (Auth, Profiles, Documents, etc.)
-│   ├── schemas/                    # Pydantic request/response schemas
-│   └── services/                   # Business logic and external service integrations
-├── tests/
-│   ├── __init__.py
-│   └── test_health.py              # Health check and endpoint tests
-├── .env.example                    # Environment template
-├── .gitignore                      # Git ignore rules for Python / virtual environments
-├── requirements.txt                # Production and test dependencies
-└── README.md                       # Setup and developer guide
-```
 
----
+| Path | Responsibility |
+| --- | --- |
+| [app/main.py](app/main.py) | FastAPI startup, middleware and worker lifecycle |
+| [app/api/v1/endpoints](app/api/v1/endpoints) | Auth, profile, documents, summaries, study plans, practice, notifications and tasks |
+| [app/core](app/core) | Configuration, authentication and Supabase access |
+| [app/schemas](app/schemas) | Request and response contracts |
+| [app/services](app/services) | Document extraction, Gemini, scheduling, persistence and delivery |
+| [migrations](migrations) | Numbered SQL updates after the [base schema](../supabase_setup.sql) |
+| [scripts](scripts) | Notification preview and fixture tools |
+| [tests](tests) | Regression and integration tests |
 
 ## Getting Started
 
@@ -73,25 +54,21 @@ pip install -r requirements.txt
 ```
 
 ### 4. Configure Environment Variables
-Copy `.env.example` to `.env`:
-```bash
-cp .env.example .env
-```
-*(On Windows PowerShell: `Copy-Item .env.example .env`)*
+Create `backend/.env` locally. Replace the placeholders with your project settings. Never commit this file or put service-role or Gemini keys in Flutter.
 
-Update the `.env` file with your actual Supabase project URL and keys when ready:
 ```env
 APP_NAME=Summarize AI API
 APP_ENV=development
 SUPABASE_URL=https://your-project-id.supabase.co
 SUPABASE_ANON_KEY=your-actual-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-actual-service-role-key
-CORS_ORIGINS=http://localhost:3000,http://localhost:8080,http://127.0.2.2:8000
+GEMINI_API_KEY=your-gemini-api-key
+CORS_ORIGINS=["http://localhost:7357","http://127.0.0.1:7357"]
 ```
 
 ### 5. Run the Local Development Server
 ```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 - **Interactive API Docs (Swagger UI):** [http://localhost:8000/docs](http://localhost:8000/docs)
@@ -112,7 +89,7 @@ For a standalone Android app, host FastAPI at a stable HTTPS address reachable f
 flutter build apk --release --dart-define=API_BASE_URL=https://<api-host>/api/v1
 ```
 
-For local USB development only, run FastAPI on port 8000 and use `adb reverse tcp:8000 tcp:8000` with `--dart-define=API_BASE_URL=http://127.0.0.1:8000/api/v1`. The USB build depends on the PC server and the reverse mapping. The default debug address `10.0.2.2` is for the Android emulator.
+For local USB development only, run FastAPI on port 8000 and use `adb reverse tcp:8000 tcp:8000` with `--dart-define=API_BASE_URL=http://127.0.0.1:8000/api/v1`. The USB build depends on the PC server and the reverse mapping. Emulators use the same reverse mapping by default.
 
 ---
 
